@@ -40,6 +40,13 @@ inputs:
     description: ceiling from the repository (observe, propose, act, auto); empty means no ceiling, ADR 0040
     validation:
       pattern: '^(observe|propose|act|auto)?$'
+  - name: classify
+    type: string
+    required: false
+    default: "on"
+    description: off skips the classification, so the autonomy ceiling alone decides (ADR 0054)
+    validation:
+      pattern: '^(on|off)$'
   - name: identity
     type: string
     required: false
@@ -387,7 +394,7 @@ states:
     command: |
       set -eu
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
-      [ -n "{{.inputs.autonomy}}" ] || { echo SKIP; exit 0; }
+      [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" != off ] || { echo SKIP; exit 0; }
       br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
       case "$br" in fix/[0-9]*-*) ;; *) echo SKIP; exit 0 ;; esac
       n=${br#fix/}; n=${n%%-*}
@@ -660,7 +667,7 @@ states:
       # set, a missing or invalid class on such a branch is 3 (fail closed). Other
       # branches carry no class: only the ceiling counts.
       item_class=
-      if [ -n "{{.inputs.autonomy}}" ]; then
+      if [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" != off ]; then
         br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
         case "$br" in
           fix/[0-9]*-*)
@@ -824,7 +831,7 @@ states:
       # set, a missing or invalid class on such a branch is 3 (fail closed). Other
       # branches carry no class: only the ceiling counts.
       item_class=
-      if [ -n "{{.inputs.autonomy}}" ]; then
+      if [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" != off ]; then
         br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
         case "$br" in
           fix/[0-9]*-*)
@@ -904,7 +911,7 @@ states:
       # set, a missing or invalid class on such a branch is 3 (fail closed). Other
       # branches carry no class: only the ceiling counts.
       item_class=
-      if [ -n "{{.inputs.autonomy}}" ]; then
+      if [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" != off ]; then
         br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
         case "$br" in
           fix/[0-9]*-*)

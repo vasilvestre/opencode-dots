@@ -26,6 +26,13 @@ inputs:
     description: ceiling from the repository (observe, propose, act, auto); empty means no ceiling, ADR 0040
     validation:
       pattern: '^(observe|propose|act|auto)?$'
+  - name: classify
+    type: string
+    required: false
+    default: "on"
+    description: off skips the classification, so the autonomy ceiling alone decides (ADR 0054)
+    validation:
+      pattern: '^(on|off)$'
   - name: identity
     type: string
     required: false
@@ -160,7 +167,11 @@ states:
     type: step
     command: |
       set -eu
-      if [ -n "{{.inputs.autonomy}}" ]; then printf CLASSIFY; else printf LEGACY; fi
+      if [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" = off ]; then
+        # No rating: an empty item_class reaches the gate as no class, only the ceiling counts (ADR 0054).
+        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+        mkdir -p "$d"; : > "$d/item_class"; printf LEGACY
+      elif [ -n "{{.inputs.autonomy}}" ]; then printf CLASSIFY; else printf LEGACY; fi
     timeout: 30
     transitions:
       - when: 'states.classify_check.Output contains "CLASSIFY"'
