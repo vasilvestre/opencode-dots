@@ -407,6 +407,15 @@ func TestExampleFileGenerates(t *testing.T) {
 	if got := strings.Count(string(files[FileAwfGh]), "workflow:"); got < 6 {
 		t.Errorf("the example generates %d rules, it should show every shape", got)
 	}
+	uncommented := strings.Replace(string(data), "    # ignore_first_contribution: true\n", "    ignore_first_contribution: true\n", 1)
+	files, err = Build([]byte(uncommented), t.TempDir(), Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awf := string(files[FileAwfGh])
+	if got, want := strings.Count(awf, "ignore_first_contribution: true"), strings.Count(awf, "workflow: review-pr"); got != want {
+		t.Errorf("the uncommented example applies ignore_first_contribution to %d of %d review rules", got, want)
+	}
 }
 
 const executorDoc = "version: 1\nsettings:\n  executors:\n    pc: http://127.0.0.1:2512\nrepos:\n" +
