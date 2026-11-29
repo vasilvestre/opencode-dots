@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# bin/sandbox-prune offline, with a fake engine: new and the newest-N images stay, old extras go.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+old=$(date -d '30 days ago' -Iseconds); new=$(date -Iseconds)
+cat >"$w/fake" <<E3
+#!/usr/bin/env bash
+case "\$1" in
+  images) printf 'dots-a:3\ndots-a:2\ndots-a:1\ndots-a:0\ndots-b:9\n' ;;
+  image) if [ "\$2" = inspect ]; then case "\${@: -1}" in dots-a:3) echo $new ;; *) echo $old ;; esac; fi ;;
+  rmi) echo "\$2" >>$w/removed ;;
+esac
+E3
+chmod +x "$w/fake"
+DOTS_SANDBOX_ENGINE=$w/fake bin/sandbox-prune >/dev/null
+if [ "$(cat "$w/removed" 2>/dev/null)" = "dots-a:1
+dots-a:0" ]; then echo "ok   keeps the newest 2 per repo, removes the old extras"; else echo "FAIL: $(cat "$w/removed" 2>/dev/null)"; exit 1; fi

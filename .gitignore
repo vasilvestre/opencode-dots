@@ -60,3 +60,5 @@ notifications.json.*.bak
 *.bak
 *.bak-*
 !bin/sandbox-build
+!bin/sandbox-prune
+!bin/test-sandbox-prune

@@ -117,7 +117,7 @@ is on. `bin/sandbox-build WORKDIR OWNER/REPO PATH` does it:
   its owner merged is. A change that edits the Dockerfile is tested on the old image until it is merged.
   The build context is the default branch's tree (`git archive`), not the working copy.
 - **Built once per merge.** The image is `dots-<owner>-<repo>:<12 characters of the tree>`, so the cache
-  answers until the default branch changes. Old tags stay: free the disk with `podman image prune`.
+  answers until the default branch changes. Old tags stay until `bin/sandbox-prune` (a daily tick task on a server) removes them: per repository the newest 2 are kept, the others go once older than 7 days (`DOTS_SANDBOX_KEEP`, `DOTS_SANDBOX_PRUNE_DAYS`), so a build is never undone right away.
 - **Fails closed.** No engine, no Dockerfile on the default branch, an unknown default branch or a build
   over `DOTS_SANDBOX_BUILD_TIMEOUT` (1200 s) refuses the push.
 - **Then the tests are the same as before:** the change's files, no network, read-only root. The image
