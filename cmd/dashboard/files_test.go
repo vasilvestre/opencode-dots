@@ -15,6 +15,7 @@ func TestResolveEditable(t *testing.T) {
 	ok := []string{
 		"workflows/review-pr.yaml",
 		"workflows/a_b-9.yaml",
+		"prompts/review-pr-review.md",
 		"./workflows/reply-pr.yaml",
 		"awf-gh.yaml",
 		"awf-gh.workstation.yaml",
@@ -31,6 +32,10 @@ func TestResolveEditable(t *testing.T) {
 		"workflows/../secrets.yaml",
 		"../awf-gh.yaml",
 		"workflows/nested/x.yaml",
+		"prompts/../repos.yaml",
+		"prompts/nested/x.md",
+		"prompts/x.yaml",
+		"prompts/.hidden.md",
 		"workflows/x.yml",
 		"workflows/.hidden.yaml",
 		"state/logs/x.jsonl",

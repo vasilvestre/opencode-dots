@@ -1,6 +1,15 @@
 import { h } from "./dom.js";
 import { stepLabel } from "./steps.js";
 import { t } from "./i18n.js";
+import { openModal } from "./modal.js";
+import { createEditor } from "./editor.js";
+
+// A step with prompt_file keeps its prompt in prompts/NAME.md: edit it in place.
+async function editPrompt(file) {
+  const path = `prompts/${file.split("/").pop()}`;
+  const ed = await createEditor({ path, kind: "prompt" });
+  openModal({ title: path, body: ed.el, width: "min(900px, 95vw)", onClose: () => ed.destroy() });
+}
 
 // A workflow drawn as a diagram: one box per step, one arrow per transition,
 // laid out in rows from the initial step downwards. Everything comes from the
@@ -407,6 +416,10 @@ function detailNodes(n, model, wfName, select) {
           n.out.map(edge),
           n.failsTo.map((to) => edge({ kind: "failure", to, label: t("flow.ends_the_run") }))))
       : h("p", { class: "muted" }, t("flow.ends_the_run_here")),
+    s.Agent?.PromptFile
+      ? h("p", {}, h("button", { class: "btn sm", onclick: () => editPrompt(s.Agent.PromptFile) },
+        `${t("common.prompt")}: ${s.Agent.PromptFile.split("/").pop()}`))
+      : null,
     code
       ? h("details", {},
         h("summary", {}, s.Agent ? t("common.prompt") : t("flow.command")),

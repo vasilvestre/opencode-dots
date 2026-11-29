@@ -128,6 +128,7 @@ run_case() {
   S=$T/$label
   mkdir -p "$S/state" "$S/home/.config" "$S/dots/bin" "$S/dots/workflows" "$S/proj/.awf"
   cp -r "$ROOT/workflows" "$S/proj/.awf/workflows"
+  cp -r "$ROOT/prompts" "$S/proj/.awf/prompts"
   ln -s "$ROOT/bin/publish-gate" "$S/dots/bin/publish-gate"
   ln -s "$ROOT/bin/dot-sign" "$S/dots/bin/dot-sign"
   ln -s "$ROOT/test/e2e/fakes/held" "$S/dots/bin/held"

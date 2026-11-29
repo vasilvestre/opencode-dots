@@ -4,6 +4,8 @@ The workflows live in `workflows/`. Each one is a small state machine that `awf`
 of them by hand; `awf-gh`, `bin/tend` and the dashboard decide when. On a team's server they reach a worker through the
 job queue ([remote.md](remote.md)) instead of running where they are triggered.
 
+Long agent prompts live in `prompts/`; a step loads one with `prompt_file: "{{.awf.prompts_dir}}/NAME.md"`. awf looks in `.awf/prompts/` and `~/.config/awf/prompts/`, so the folder is mounted or linked next to `workflows/`.
+
 | Workflow | Trigger | Spends an agent pass | Can push code |
 | --- | --- | --- | --- |
 | `review-pr` | `awf-gh`, on `pr-opened`, `pr-updated`, `checks-failed` | yes | no |

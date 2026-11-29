@@ -38,6 +38,7 @@ services:
       - ./agent:/home/agent/.config/opencode
       - .:/work:ro
       - ./workflows:/home/agent/.config/awf/workflows:ro
+      - ./prompts:/home/agent/.config/awf/prompts:ro
       - ${HOME}/projects:/workspace
       # Workflows look a repository up in repos.map by absolute host path, so
       # that same path has to resolve inside the container.

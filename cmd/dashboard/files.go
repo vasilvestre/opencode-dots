@@ -47,6 +47,9 @@ const maxEditSize = 1 << 20
 
 var workflowFileRE = regexp.MustCompile(`^[A-Za-z0-9_-]+\.yaml$`)
 
+// promptFileRE names a prompt file a workflow loads with prompt_file.
+var promptFileRE = regexp.MustCompile(`^[A-Za-z0-9_-]+\.md$`)
+
 // localFiles are the configs that live in the repository root. repos.yaml is the
 // one to edit; the others are generated from it (see internal/repos) and stay
 // readable here, but a save of one is refused while repos.yaml exists.
@@ -116,6 +119,9 @@ func (d *dash) resolveEditable(rel string) (string, bool) {
 	if name, ok := strings.CutPrefix(rel, "workflows/"); ok && workflowFileRE.MatchString(name) {
 		return filepath.Join(d.root, "workflows", name), true
 	}
+	if name, ok := strings.CutPrefix(rel, "prompts/"); ok && promptFileRE.MatchString(name) {
+		return filepath.Join(d.root, "prompts", name), true
+	}
 	return "", false
 }
 
@@ -124,6 +130,9 @@ func (d *dash) files(w http.ResponseWriter, r *http.Request) {
 	for _, name := range listFiles(filepath.Join(d.root, "workflows"), ".yaml") {
 		rel := "workflows/" + name
 		out = append(out, editableFile{Path: rel, Label: strings.TrimSuffix(name, ".yaml"), Kind: "workflow"})
+	}
+	for _, name := range listFiles(filepath.Join(d.root, "prompts"), ".md") {
+		out = append(out, editableFile{Path: "prompts/" + name, Label: strings.TrimSuffix(name, ".md"), Kind: "prompt"})
 	}
 	for _, f := range localFiles {
 		out = append(out, editableFile{Path: f.Path, Label: f.Label, Kind: f.Kind, Generated: f.Generated, Optional: f.Optional})
