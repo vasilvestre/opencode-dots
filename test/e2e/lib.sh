@@ -49,6 +49,7 @@ case_new() {
   T=$(mktemp -d "$E2E_TMP/case.XXXXXX")
   mkdir -p "$T/proj/.awf" "$T/state" "$T/work" "$T/home" "$T/fake/gh" "$T/dots/bin" "$T/remotes/tester"
   cp -r "$wf" "$T/proj/.awf/workflows"
+  cp -r "$REPO_ROOT/prompts" "$T/proj/.awf/prompts"
   : > "$T/repos.map"
   ln -s "$REPO_ROOT/bin/publish-gate" "$T/dots/bin/publish-gate"
   ln -s "$REPO_ROOT/bin/where" "$T/dots/bin/where"

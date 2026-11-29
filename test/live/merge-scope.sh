@@ -23,6 +23,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/state" "$T/work" "$T/home" "$T/stub" "$T/dots/bin" "$T/dots/workflows" "$T/proj/.awf" "$T/fake"
 cp -r "$ROOT/workflows" "$T/proj/.awf/workflows"
+cp -r "$ROOT/prompts" "$T/proj/.awf/prompts"
 ln -s "$ROOT/bin/publish-gate" "$T/dots/bin/publish-gate"
 ln -s "$ROOT/bin/dot-sign" "$T/dots/bin/dot-sign"
 ln -s "$ROOT/test/e2e/fakes/held" "$T/dots/bin/held"

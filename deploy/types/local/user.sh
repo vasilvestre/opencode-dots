@@ -72,6 +72,7 @@ clone_repo() {
   fi
   mkdir -p "$HOME/.config/awf"
   ln -sfn "$DOTS_HOME/workflows" "$HOME/.config/awf/workflows"
+  ln -sfn "$DOTS_HOME/prompts" "$HOME/.config/awf/prompts"
 }
 
 # The dashboard writes (notifications, models, files, repository settings) only for a loopback
