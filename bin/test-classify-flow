@@ -79,4 +79,19 @@ check 3 comment 4
 check 2 merge 5
 check 1 push 0
 
+# review-pr class_check: reclassify only a fix/<N>-* branch with no item_class here.
+rc() {
+  awk '$0 == "  class_check:" {r=1; next} r && /^    command: \|/ {c=1; next} c && /^    [a-z_]+:/ {exit} c {sub(/^      /, ""); print}' workflows/review-pr.yaml \
+    | sed -e 's/{{\.inputs\.repo}}/acme\/demo/g' -e 's/{{\.inputs\.pr}}/5/g' -e 's/{{\.inputs\.sha}}/abc/g' -e "s/{{\.inputs\.autonomy}}/$1/g"
+}
+rd=$tmp/rs/reviews/pr5-abc; mkdir -p "$rd"
+echo '{"headRefName":"fix/73-x"}' > "$rd/meta.json"
+[ "$(rc auto | STATE_DIR=$tmp/rs bash)" = CLASSIFY ] && ok "fix branch without class is reclassified" || bad "fix branch without class is reclassified"
+[ "$(rc '' | STATE_DIR=$tmp/rs bash)" = SKIP ] && ok "no ceiling, no reclassification" || bad "no ceiling, no reclassification"
+mkdir -p $tmp/rs/fix/acme/demo/issue-73; echo 2 > $tmp/rs/fix/acme/demo/issue-73/item_class
+[ "$(rc auto | STATE_DIR=$tmp/rs bash)" = SKIP ] && ok "existing class is kept" || bad "existing class is kept"
+echo '{"headRefName":"feature/x"}' > "$rd/meta.json"; rm $tmp/rs/fix/acme/demo/issue-73/item_class
+[ "$(rc auto | STATE_DIR=$tmp/rs bash)" = SKIP ] && ok "other branches are left alone" || bad "other branches are left alone"
+
+
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

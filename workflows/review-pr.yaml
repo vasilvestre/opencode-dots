@@ -374,8 +374,73 @@ states:
         printf 'delegation ignored: not written by me\n' >> "$d/owned"
       fi
     timeout: 300
-    on_success: wait
+    on_success: class_check
     on_failure: release_error
+
+  # The class of a fix/<N>-* branch is written by the machine that ran fix-issue on
+  # issue N. When this machine never did, the file is missing and the gate would read
+  # level 3, so nothing would be posted. With a ceiling set, classify the issue here
+  # instead (ADR 0040). A failed classification writes nothing: the gate still reads 3
+  # and the next run tries again.
+  class_check:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
+      [ -n "{{.inputs.autonomy}}" ] || { echo SKIP; exit 0; }
+      br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
+      case "$br" in fix/[0-9]*-*) ;; *) echo SKIP; exit 0 ;; esac
+      n=${br#fix/}; n=${n%%-*}
+      case "$n" in *[!0-9]*) echo SKIP; exit 0 ;; esac
+      [ -s "${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-$n/item_class" ] && { echo SKIP; exit 0; }
+      echo CLASSIFY
+    timeout: 30
+    transitions:
+      - when: 'states.class_check.Output contains "CLASSIFY"'
+        goto: class_text
+    on_success: wait
+    on_failure: wait
+
+  class_text:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
+      br=$(jq -r .headRefName "$d/meta.json"); n=${br#fix/}; n=${n%%-*}
+      rm -f "${STATE_DIR:-/state}/classify/{{.inputs.repo}}/pr-{{.inputs.pr}}.json" "${STATE_DIR:-/state}/classify/{{.inputs.repo}}/pr-{{.inputs.pr}}.agent_failed"
+      gh issue view "$n" --repo {{.inputs.repo}} --json title,body,comments \
+        | jq -r '"# \(.title)\n\n\(.body // "")\n\n" + ([.comments[]? | "--\n\(.body // "")"] | join("\n"))' | head -c 8000
+    timeout: 60
+    on_success: class_run
+    on_failure: wait
+
+  class_run:
+    type: call_workflow
+    workflow: _classify-item
+    inputs:
+      repo: "{{.inputs.repo}}"
+      key: "pr-{{.inputs.pr}}"
+      text: "{{.states.class_text.Output}}"
+    timeout: 1000
+    on_success: class_level
+    on_failure: wait
+
+  class_level:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
+      br=$(jq -r .headRefName "$d/meta.json"); n=${br#fix/}; n=${n%%-*}
+      f=${STATE_DIR:-/state}/classify/{{.inputs.repo}}/pr-{{.inputs.pr}}.json
+      lvl=$(jq -r '.level | select(type == "number") | tostring' "$f" 2>/dev/null || true)
+      case "$lvl" in 1|2|3) ;; *) echo "classification gave no valid level, the gate keeps reading 3"; exit 0 ;; esac
+      o=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-$n
+      mkdir -p "$o"
+      echo "$lvl" > "$o/item_class"
+      echo "issue $n classified $lvl here"
+    timeout: 30
+    on_success: wait
+    on_failure: wait
 
   # A commit whose checks still run is not ready to judge: the verdict would
   # describe a state that is not final, and checks-failed would bring a second

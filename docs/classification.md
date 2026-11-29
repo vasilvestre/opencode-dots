@@ -111,6 +111,11 @@ the gate turns every comment, push and pull request into a note. Level 2: allowe
 up to the ceiling, never merged. The deleted result in step 2 means a failed
 classification cannot reuse an old, lower level.
 
+`review-pr` reads the same file for a `fix/<N>-*` branch. When it is missing on this machine
+(`fix-issue` ran on another one), the steps `class_check` to `class_level` classify issue N
+there and write the file. A failed classification writes nothing, so the gate still reads 3 and
+the next run tries again.
+
 `tend-repo` is not wired: it files findings of its own and works from no outside
 item.
 

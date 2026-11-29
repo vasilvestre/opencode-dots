@@ -388,14 +388,21 @@ section_review() {
     case_new "review-pr class $cls at auto"
     SEED_CLASS=$cls seed_pr 7 fix/7-20260101-0000 "$LOGIN"
     [ "$cls" = none ] || printf '%s\n' "$cls" > "$T/state/fix/$REPO/issue-7/item_class"
-    FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=auto
+    FAKE_CLASS=junk FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=auto
     check "class file '$cls' on a fix/7-* branch, auto: fails closed, not merged" gh_none '^gh pr merge'
     check "class file '$cls' on a fix/7-* branch, auto: treated as class 3" grep -q 'class 3, a human diagnosis' "$T/out.log"
     case_done
   done
+  # Another machine ran fix-issue: the class is missing here, so review-pr classifies the issue itself.
+  case_new "review-pr reclassifies a missing class"
+  SEED_CLASS=none seed_pr 7 fix/7-20260101-0000 "$LOGIN"
+  FAKE_CLASS=1 FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=auto
+  check "missing class file: the issue is classified here" test "$(cat "$T/state/fix/$REPO/issue-7/item_class" 2>/dev/null)" = 1
+  check "missing class file: the review is posted, not a note" gh_once '^gh pr comment 7'
+  case_done
   case_new "review-pr class missing at act"
   SEED_CLASS=none seed_pr 7 fix/7-20260101-0000 "$LOGIN"
-  FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=act
+  FAKE_CLASS=junk FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=act
   check "missing class file, act: fails closed, the review is a note" bash -c "[ $(note_of comment) = 1 ] && ! grep -q '^gh pr comment' $T/fake/gh.log"
   case_done
   case_new "review-pr class missing, legacy"
