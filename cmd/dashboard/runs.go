@@ -185,19 +185,14 @@ func (d *dash) notifyRun(id, workflow, status string) {
 	if !cfg.Discord.Enabled || cfg.Discord.Webhook == "" {
 		return
 	}
-	stateRead := false
+	// A dry run says nothing to Discord. A run whose state cannot be read is
+	// notified as before: a missing file must not silence every workflow.
 	for _, dir := range d.transcriptDirs() {
 		var st runState
-		if !loadJSONOK(filepath.Join(filepath.Dir(dir), "states", id+".json"), &st) {
-			continue
-		}
-		stateRead = true
+		loadJSON(filepath.Join(filepath.Dir(dir), "states", id+".json"), &st)
 		if st.Inputs["dry_run"] == "true" {
 			return
 		}
-	}
-	if !stateRead {
-		return
 	}
 	post := d.discordPost
 	if post == nil {

@@ -224,7 +224,7 @@ func TestNotifyRunSkipsDryRuns(t *testing.T) {
 	}
 }
 
-func TestNotifyRunSkipsMissingOrCorruptState(t *testing.T) {
+func TestNotifyRunStillPostsWithoutReadableState(t *testing.T) {
 	root := t.TempDir()
 	cfg, _ := json.Marshal(notificationConfig{Discord: discordNotification{Enabled: true, Webhook: testWebhook}})
 	if err := os.WriteFile(filepath.Join(root, "notifications.json"), cfg, 0o644); err != nil {
@@ -246,8 +246,8 @@ func TestNotifyRunSkipsMissingOrCorruptState(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.notifyRun("corrupt-state-1", "review-pr", "failed")
-	if len(sent) != 0 {
-		t.Fatalf("sent %v, want no notification without readable run state", sent)
+	if len(sent) != 2 {
+		t.Fatalf("sent %v, want both runs notified without readable state", sent)
 	}
 }
 
