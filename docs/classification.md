@@ -116,6 +116,10 @@ classification cannot reuse an old, lower level.
 there and write the file. A failed classification writes nothing, so the gate still reads 3 and
 the next run tries again.
 
+`classify: off` on a repository (ADR 0054) skips all of this: `fix-issue` writes an empty
+`item_class`, `review-pr` leaves the class empty, and the gate lets the ceiling decide. Refused
+under trust `client` and `strict`.
+
 `tend-repo` is not wired: it files findings of its own and works from no outside
 item.
 
