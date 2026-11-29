@@ -62,6 +62,7 @@ script-tests: ## run bin/test-publish-gate, bin/test-classify, bin/test-sandbox,
 	bin/test-dot-sign
 	bin/test-budget
 	bin/test-pickup
+	bin/test-sandbox-prune
 	bin/test-tick
 	bin/test-pause
 	bin/test-gate-sandbox

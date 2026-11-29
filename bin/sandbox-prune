@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Frees the disk the test images take, slowly: a build is cached per merge (bin/sandbox-build), so
+# an image is only removed once it is old AND newer ones exist, never right after a build.
+#
+#   bin/sandbox-prune
+#
+# Per repository, the newest DOTS_SANDBOX_KEEP images (default 2) are kept whatever their age; the
+# others go when they are older than DOTS_SANDBOX_PRUNE_DAYS days (default 7). An image a
+# container still uses is left alone (no -f). Then the dangling layers older than the same delay.
+# Run daily by deploy/tick/server.tasks.
+set -uo pipefail
+engine=${DOTS_SANDBOX_ENGINE:-docker}
+command -v "$engine" >/dev/null 2>&1 || exit 0
+keep=${DOTS_SANDBOX_KEEP:-2} days=${DOTS_SANDBOX_PRUNE_DAYS:-7}
+limit=$(( $(date +%s) - days * 86400 ))
+declare -A seen
+# newest first, in docker and podman alike
+while read -r image; do
+  repo=${image%:*}
+  seen[$repo]=$(( ${seen[$repo]:-0} + 1 ))
+  [ "${seen[$repo]}" -gt "$keep" ] || continue
+  created=$("$engine" image inspect -f '{{.Created}}' "$image" 2>/dev/null) || continue
+  [ "$(date -d "$created" +%s 2>/dev/null || echo "$limit")" -lt "$limit" ] || continue
+  "$engine" rmi "$image" >/dev/null 2>&1 && echo "sandbox-prune: removed $image"
+done < <("$engine" images --filter 'reference=dots-*' --format '{{.Repository}}:{{.Tag}}')
+"$engine" image prune -f --filter "until=$((days * 24))h" >/dev/null 2>&1
+exit 0
