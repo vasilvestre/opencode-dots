@@ -16,6 +16,11 @@ inputs:
   - name: event
     type: string
     required: false
+  - name: dry_run
+    type: boolean
+    required: false
+    default: "false"
+    description: show the review, the fix and the merge it would make, without posting, pushing or merging
   - name: review_model
     type: string
     required: false
@@ -128,7 +133,9 @@ states:
   pickup:
     type: step
     command: |
-      "${DOTS_HOME:-/work}/bin/pickup" start "{{.inputs.repo}}" "{{.inputs.pr}}" || true
+      if [ "{{.inputs.dry_run}}" != "true" ]; then
+        "${DOTS_HOME:-/work}/bin/pickup" start "{{.inputs.repo}}" "{{.inputs.pr}}" || true
+      fi
     timeout: 60
     on_success: budget_check
     on_failure: budget_check
@@ -191,6 +198,9 @@ states:
       # reads what was already tried before spending another pass.
       base=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}
       mkdir -p "$base"
+      preview="$base/{{.inputs.repo}}"
+      mkdir -p "$preview"
+      rm -f "$preview/would-comment.md" "$preview/would-fix.patch" "$preview/would-push.md" "$preview/would-push.diff"
       # $base outlives the commit, so a stop from an earlier round is not this one.
       rm -f "$base/stuck.md"
       [ -s "$base/worklog.md" ] && cp "$base/worklog.md" "$d/worklog.md" || true
@@ -607,6 +617,8 @@ states:
     command: |
       set -eu
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
+      base=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}
+      preview="$base/{{.inputs.repo}}"
       test -s "$d/review.md"
       head=$(gh pr view {{.inputs.pr}} --repo {{.inputs.repo}} --json headRefOid --jq .headRefOid)
       if [ "$head" != "{{.inputs.sha}}" ]; then
@@ -679,6 +691,20 @@ states:
                 case "$c" in 1|2|3) item_class=$c ;; *) item_class=3 ;; esac ;;
             esac ;;
         esac
+      fi
+      # A dry run keeps the comment it would post, with the proposed patch when
+      # there is one, so the worktree can go without losing the fix.
+      if [ "{{.inputs.dry_run}}" = "true" ]; then
+        tmp=$(mktemp "$preview/.would-comment.md.XXXXXX")
+        cp "$body" "$tmp"
+        mv -T "$tmp" "$preview/would-comment.md"
+        if [ -s "$d/fix.patch" ]; then
+          tmp=$(mktemp "$preview/.would-fix.patch.XXXXXX")
+          cp "$d/fix.patch" "$tmp"
+          mv -T "$tmp" "$preview/would-fix.patch"
+        fi
+        echo "dry run: would comment on {{.inputs.repo}}#{{.inputs.pr}}, $preview/would-comment.md"
+        exit 0
       fi
       # Autonomy ceiling (ADR 0040): bin/publish-gate decides, an empty input is legacy.
       if [ -n "{{.inputs.autonomy}}" ]; then
@@ -781,6 +807,7 @@ states:
       set -eu
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
       base=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}
+      preview="$base/{{.inputs.repo}}"
       head=$(gh pr view {{.inputs.pr}} --repo {{.inputs.repo}} --json headRefOid --jq .headRefOid)
       [ "$head" = "{{.inputs.sha}}" ] || { echo "SUPERSEDED: head moved to $head, no push"; exit 0; }
       if [ -s "$base/stuck.md" ]; then
@@ -826,6 +853,29 @@ states:
         echo "pull request conflicts with its base, no push"
         exit 0
       fi
+      title=$(head -1 "$d/fixmsg.md")
+      body=$(tail -n +2 "$d/fixmsg.md")
+      if [ "{{.inputs.dry_run}}" = "true" ]; then
+        # Describe the commit and keep the change, then leave the worktree as
+        # it was: nothing is committed or pushed.
+        git -C "$work" add -A -N
+        tmp=$(mktemp "$preview/.would-push.diff.XXXXXX")
+        git -C "$work" diff HEAD > "$tmp"
+        mv -T "$tmp" "$preview/would-push.diff"
+        git -C "$work" reset --quiet
+        tmp=$(mktemp "$preview/.would-push.md.XXXXXX")
+        {
+          printf 'Would commit on `%s` and push:\n\n' "$branch"
+          printf '%s\n' "$title" | sed 's/^/> /'
+          if [ -n "$body" ]; then printf '\n%s\n' "$body" | sed 's/^/> /'; fi
+          printf '\nDiff: %s/would-push.diff\n' "$preview"
+        } > "$tmp"
+        mv -T "$tmp" "$preview/would-push.md"
+        printf 'Would push on %s:%s, %s/would-push.md\n' "$head_repo" "$branch" "$preview"
+        git -C "$work" checkout -- .
+        git -C "$work" clean -fdq
+        exit 0
+      fi
       # The class of the item this pull request came from (ADR 0040). A fix-issue
       # branch is fix/<N>-*: fix-issue wrote the class of issue N. With a ceiling
       # set, a missing or invalid class on such a branch is 3 (fail closed). Other
@@ -856,8 +906,6 @@ states:
           "${DOTS_HOME:-/work}/bin/publish-gate" push || grc=$?
         [ "$grc" = 0 ] || { echo "autonomy: fix not pushed (gate $grc)"; exit 0; }
       fi
-      title=$(head -1 "$d/fixmsg.md")
-      body=$(tail -n +2 "$d/fixmsg.md")
       login=$(gh api user --jq .login)
       uid=$(gh api user --jq .id)
       git -C "$work" config user.name "$login"
@@ -930,7 +978,7 @@ states:
         grc=0
         ITEM_CLASS="$item_class" AUTONOMY="{{.inputs.autonomy}}" GATE_REF="{{.inputs.repo}}#{{.inputs.pr}}" GATE_ARTIFACT="$d/verdict.txt" GATE_REPO="{{.inputs.repo}}" GATE_BUDGET_OVER="$bover" \
         GATE_PR_AUTHOR="$(jq -r '.author.login // empty' "$d/meta.json")" GATE_MERGE_SCOPE="${GATE_MERGE_SCOPE:-}" \
-        GATE_IDENTITY="{{.inputs.identity}}" \
+        GATE_IDENTITY="{{.inputs.identity}}" GATE_DRY_RUN="{{.inputs.dry_run}}" \
         GATE_PR_BODY_MARKED="$(jq -r 'if (.body // "") | contains("<!-- opencode-dots:dot=") then 1 else 0 end' "$d/meta.json")" \
           "${DOTS_HOME:-/work}/bin/publish-gate" merge || grc=$?
         [ "$grc" = 0 ] || { echo "autonomy: not merging (gate $grc)"; exit 0; }
@@ -946,6 +994,10 @@ states:
       else
         gh pr checks {{.inputs.pr}} --repo {{.inputs.repo}} --watch --interval 15 >/dev/null 2>&1 \
           || { echo "automerge: checks failed or never completed, leaving the pull request open"; exit 0; }
+      fi
+      if [ "{{.inputs.dry_run}}" = "true" ]; then
+        echo "dry run: would merge {{.inputs.repo}}#{{.inputs.pr}} with --squash, not merging"
+        exit 0
       fi
       gh pr merge {{.inputs.pr}} --repo {{.inputs.repo}} --squash --delete-branch \
         && echo "automerge: merged #{{.inputs.pr}}"
@@ -973,6 +1025,10 @@ states:
       # decide and push write the stop under $base, the address agent under $d.
       stuck="$d/stuck.md"
       [ -s "$stuck" ] || stuck="$base/stuck.md"
+      if [ "{{.inputs.dry_run}}" = "true" ]; then
+        echo "dry run: no Discord notification"
+        exit 0
+      fi
       if [ -s "$d/pushed.sha" ]; then
         msg="Correction poussée sur {{.inputs.repo}}#{{.inputs.pr}} : $(cat "$d/pushed.sha")
       $title
@@ -1007,7 +1063,9 @@ states:
   release:
     type: step
     command: |
-      "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.pr}}" || true
+      if [ "{{.inputs.dry_run}}" != "true" ]; then
+        "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.pr}}" || true
+      fi
     timeout: 60
     on_success: done
     on_failure: done
@@ -1015,7 +1073,9 @@ states:
   release_error:
     type: step
     command: |
-      "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.pr}}" || true
+      if [ "{{.inputs.dry_run}}" != "true" ]; then
+        "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.pr}}" || true
+      fi
     timeout: 60
     on_success: error
     on_failure: error
