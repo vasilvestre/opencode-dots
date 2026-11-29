@@ -161,8 +161,18 @@ func TestNotifyRunPostsToTheConfiguredWebhook(t *testing.T) {
 	cfg, _ := json.Marshal(notificationConfig{Discord: discordNotification{Enabled: true, Webhook: testWebhook}})
 	os.WriteFile(filepath.Join(root, "notifications.json"), cfg, 0o644)
 
+	dir := t.TempDir()
+	transcripts := filepath.Join(dir, "awf", "transcripts")
+	states := filepath.Join(dir, "awf", "states")
+	if err := os.MkdirAll(states, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"WorkflowName":"review-pr","Inputs":{"dry_run":"false"}}`
+	if err := os.WriteFile(filepath.Join(states, "run-1.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	var sent []string
-	d := &dash{root: root, discordPost: func(webhook, message string) error {
+	d := &dash{root: root, transcripts: transcripts, discordPost: func(webhook, message string) error {
 		sent = append(sent, webhook+"|"+message)
 		return nil
 	}}
@@ -176,6 +186,68 @@ func TestNotifyRunPostsToTheConfiguredWebhook(t *testing.T) {
 	d.notifyRun("run-2", "reply-pr", "completed")
 	if len(sent) != 1 {
 		t.Fatalf("disabled config still sent %v", sent)
+	}
+}
+
+func TestNotifyRunSkipsDryRuns(t *testing.T) {
+	root := t.TempDir()
+	cfg, _ := json.Marshal(notificationConfig{Discord: discordNotification{Enabled: true, Webhook: testWebhook}})
+	if err := os.WriteFile(filepath.Join(root, "notifications.json"), cfg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	transcripts := filepath.Join(dir, "awf", "transcripts")
+	states := filepath.Join(dir, "awf", "states")
+	if err := os.MkdirAll(states, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(id, dry string) {
+		t.Helper()
+		body := `{"WorkflowName":"review-pr","Inputs":{"dry_run":"` + dry + `"}}`
+		if err := os.WriteFile(filepath.Join(states, id+".json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sent []string
+	d := &dash{root: root, transcripts: transcripts, discordPost: func(webhook, message string) error {
+		sent = append(sent, webhook+"|"+message)
+		return nil
+	}}
+	write("dry-completed-01", "true")
+	write("dry-failed-0001", "true")
+	d.notifyRun("dry-completed-01", "review-pr", "completed")
+	d.notifyRun("dry-failed-0001", "review-pr", "failed")
+	write("real-completed-1", "false")
+	d.notifyRun("real-completed-1", "review-pr", "completed")
+	if len(sent) != 1 || sent[0] != testWebhook+"|dots: review-pr completed" {
+		t.Fatalf("sent %v, want only the real-run notification", sent)
+	}
+}
+
+func TestNotifyRunStillPostsWithoutReadableState(t *testing.T) {
+	root := t.TempDir()
+	cfg, _ := json.Marshal(notificationConfig{Discord: discordNotification{Enabled: true, Webhook: testWebhook}})
+	if err := os.WriteFile(filepath.Join(root, "notifications.json"), cfg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	transcripts := filepath.Join(dir, "awf", "transcripts")
+	states := filepath.Join(dir, "awf", "states")
+	if err := os.MkdirAll(states, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	d := &dash{root: root, transcripts: transcripts, discordPost: func(webhook, message string) error {
+		sent = append(sent, webhook+"|"+message)
+		return nil
+	}}
+	d.notifyRun("missing-state-01", "review-pr", "completed")
+	if err := os.WriteFile(filepath.Join(states, "corrupt-state-1.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.notifyRun("corrupt-state-1", "review-pr", "failed")
+	if len(sent) != 2 {
+		t.Fatalf("sent %v, want both runs notified without readable state", sent)
 	}
 }
 

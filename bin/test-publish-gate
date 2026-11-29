@@ -180,6 +180,19 @@ rm -rf "$state/held" "$state/notes"
 STATE_DIR=$state GATE_REF=o/r#7 GATE_ARTIFACT=$state/src/answer.md "$gate" comment 2>/dev/null
 [ ! -e "$state/held" ] && [ ! -e "$state/notes" ] || { echo "FAIL legacy wrote a record"; fail=1; }
 
+# A dry run keeps the gate's decision without leaving a note or held record.
+rm -rf "$state/held" "$state/notes"
+AUTONOMY=observe STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=$state/src/answer.md GATE_DRY_RUN=true "$gate" comment 2>/dev/null
+[ $? = 4 ] || { echo "FAIL dry-run observe decision changed"; fail=1; }
+[ ! -e "$state/notes" ] || { echo "FAIL dry-run observe wrote a note"; fail=1; }
+AUTONOMY=propose STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=$state/src/answer.md GATE_DRY_RUN=true "$gate" push 2>/dev/null
+[ $? = 3 ] || { echo "FAIL dry-run propose decision changed"; fail=1; }
+[ ! -e "$state/held" ] || { echo "FAIL dry-run propose wrote a held record"; fail=1; }
+AUTONOMY=observe STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=$state/src/answer.md GATE_DRY_RUN=false "$gate" comment 2>/dev/null
+[ $? = 4 ] || { echo "FAIL real-run observe decision changed"; fail=1; }
+[ -n "$(ls "$state/notes" 2>/dev/null)" ] || { echo "FAIL real-run observe wrote no note"; fail=1; }
+rm -rf "$state/notes"
+
 # Identity (ADR 0034): the dot's login is not enough once marking is on.
 merge_id() { # IDENTITY MARKED AUTHOR SCOPE WANT
   local got
