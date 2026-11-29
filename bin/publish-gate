@@ -15,6 +15,7 @@
 #                  A held or note record keeps its own copy under held/artifacts/<record name>/
 #                  (or notes/artifacts/...): `artifact:` names the copy, `source:` the original
 #                  (cap GATE_ARTIFACT_CAP bytes, default 5242880; above it no copy is made).
+#   GATE_DRY_RUN  true: keep the same decision but write no note or held record.
 #   GATE_BRANCH, GATE_BASE, GATE_PUSH_REPO, GATE_TITLE, GATE_CLOSES
 #                  optional: written into a held record as `branch`, `base`, `push-repo`,
 #                  `title`, `closes` so workflows/publish-held.yaml can release it
@@ -106,6 +107,7 @@ esac
 # Write one small file saying what was not published and why. Failing to write it
 # must not turn a hold into an allow, so the exit code is the caller's, not this.
 record() { # DIR REASON
+  if [ "${GATE_DRY_RUN:-}" = true ]; then return 0; fi
   local dir=$state/$1 slug file name shown src= size cdir leaf
   slug=$(printf '%s' "$ref" | tr -c 'A-Za-z0-9._-' '_')
   name=$(date -u +%Y%m%dT%H%M%SZ)-$action-$slug

@@ -109,11 +109,15 @@ func listDirs(root string) []string {
 }
 
 func loadJSON(path string, v any) {
+	loadJSONOK(path, v)
+}
+
+func loadJSONOK(path string, v any) bool {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return false
 	}
-	_ = json.Unmarshal(data, v)
+	return json.Unmarshal(data, v) == nil
 }
 
 func readFile(path string, limit int64) string {
