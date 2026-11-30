@@ -28,6 +28,7 @@ func routes(d *dash, ui string, proxy *httputil.ReverseProxy) *http.ServeMux {
 	mux.HandleFunc("/auth/device/poll", d.devicePoll)
 	mux.HandleFunc("/auth/logout", d.logout)
 	mux.HandleFunc("/api/session", d.sessionInfo)
+	mux.HandleFunc("/api/context", d.contextInfo)
 	mux.HandleFunc("/api/hub-token", d.hubToken)
 	mux.HandleFunc("/queue/api/workflows/", d.ownerOnly(d.queueRun))
 	mux.HandleFunc("/queue/api/executions/", d.ownerOnly(d.queueCancel))
