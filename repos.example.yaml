@@ -41,6 +41,9 @@ settings:
 defaults:
   review:
     ignore_authors: ["dependabot[bot]", "renovate[bot]", "github-actions[bot]"]
+    # Case A5: drop the events of an author making their first contribution
+    # here, where prompt injection is likeliest. awf-gh must carry the key.
+    # ignore_first_contribution: true
   reply:
     only_authors: ["your-login"]
   fix_issue:

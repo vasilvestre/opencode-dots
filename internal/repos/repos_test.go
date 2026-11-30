@@ -158,6 +158,7 @@ func TestWatchRefusals(t *testing.T) {
 		{"label on review", "review: {label: dot}", "unknown option label"},
 		{"authors not a list", "review: {only_authors: me}", "only_authors must be a list"},
 		{"inputs not a map", "review: {inputs: [a]}", "inputs must be a mapping"},
+		{"first contribution not a bool", "review: {ignore_first_contribution: [a]}", "ignore_first_contribution must be true or false"},
 		{"empty list", "review: []", "at least one block"},
 		{"scalar", "review: yes please", "must be true, a block or a list"},
 	}
@@ -216,7 +217,7 @@ repos:
     checkout: /src/b
     tend: {auto_merge: true}
     provider: claude
-    review: {ignore_authors: [bot]}
+    review: {ignore_authors: [bot], ignore_first_contribution: true}
   c/d: {tend: true, fix_issue: {label: dot}}
 `), t.TempDir(), Settings{})
 	if err != nil {
@@ -230,6 +231,7 @@ repos:
     workflow: review-pr
     on: [pr-opened, pr-updated, checks-failed]
     ignore_authors: [bot]
+    ignore_first_contribution: true
     inputs:
       provider: claude
   - repo: c/d
@@ -404,6 +406,15 @@ func TestExampleFileGenerates(t *testing.T) {
 	}
 	if got := strings.Count(string(files[FileAwfGh]), "workflow:"); got < 6 {
 		t.Errorf("the example generates %d rules, it should show every shape", got)
+	}
+	uncommented := strings.Replace(string(data), "    # ignore_first_contribution: true\n", "    ignore_first_contribution: true\n", 1)
+	files, err = Build([]byte(uncommented), t.TempDir(), Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awf := string(files[FileAwfGh])
+	if got, want := strings.Count(awf, "ignore_first_contribution: true"), strings.Count(awf, "workflow: review-pr"); got != want {
+		t.Errorf("the uncommented example applies ignore_first_contribution to %d of %d review rules", got, want)
 	}
 }
 
