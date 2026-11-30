@@ -12,8 +12,8 @@ FAKE
 cat > "$w/gh" <<'FAKE'
 #!/usr/bin/env bash
 case "$*" in
-  *'Jira: ABC-1'*) echo '[{"number":5,"state":"MERGED","url":"https://github.com/o/r/pull/5"}]' ;;
-  *'Jira: ABC-2'*) echo '[{"number":6,"state":"OPEN","url":"https://github.com/o/r/pull/6"}]' ;;
+  *'"ABC-1"'*) echo '[{"number":5,"state":"MERGED","url":"https://github.com/o/r/pull/5","body":"x\n\nSource: jira:ABC-1"}]' ;;
+  *'"ABC-2"'*) echo '[{"number":6,"state":"OPEN","url":"https://github.com/o/r/pull/6","body":"Jira: ABC-2"}]' ;;
   *) echo '[]' ;;
 esac
 FAKE

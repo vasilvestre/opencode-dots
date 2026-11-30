@@ -480,7 +480,7 @@ states:
           "${DOTS_HOME:-/work}/bin/publish-gate" open-pr || grc=$?
         [ "$grc" = 0 ] || { echo "autonomy: pull request not opened (gate $grc)"; exit 0; }
       fi
-      if [ -n "{{.inputs.ticket}}" ]; then printf '\n\nJira: %s\n' "$iss" >> "$d/fix.md"
+      if [ -n "{{.inputs.ticket}}" ]; then printf '\n\nSource: jira:%s\n' "$iss" >> "$d/fix.md"
       else printf '\n\nCloses #%s\n' "$iss" >> "$d/fix.md"; fi
       url=$(gh pr create --repo "$repo" --head "$head_ref" --base "$(cat "$d/default_branch")" \
         --title "$title" --body-file "$d/fix.md" | tail -1)

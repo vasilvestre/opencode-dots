@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Follows what happened to the pull request of a ticket bin/jira-take started: when it is merged or
 # closed, one note on the ticket and the label `dots-done`, so it is said once. The pull request is
-# found by the `Jira: KEY` line of its body (fix-issue and publish-held write it). Read only on
+# found by the `Source: jira:KEY` line (`Jira: KEY` on older ones) of its body (fix-issue and publish-held write it). Read only on
 # GitHub; the only Jira writes are the label and the note. No status transition.
 #
 #   bin/jira-follow          one pass
@@ -25,8 +25,10 @@ while read -r project repo _ || [ -n "${project:-}" ]; do
     -H 'Accept: application/json' | jq -r '.issues[]?.key') || { echo "jira-follow: $project: search failed" >&2; failed=1; continue; }
   for key in $keys; do
     [[ $key =~ ^$project-[0-9]+$ ]] || continue
-    pr=$("$gh_bin" pr list --repo "$repo" --state all --search "\"Jira: $key\" in:body" --json number,state,url --limit 1 2>/dev/null \
-      | jq -c '.[0] // empty') || continue
+    pr=$("$gh_bin" pr list --repo "$repo" --state all --search "\"$key\" in:body" --json number,state,url,body --limit 10 2>/dev/null \
+      | jq -c '.[]' | while read -r c; do
+          [ "$(jq -r .body <<<"$c" | bin/source-ref)" = "jira:$key" ] && { jq -c 'del(.body)' <<<"$c"; break; }
+        done) || continue
     [ -n "$pr" ] || continue
     state=$(jq -r .state <<<"$pr"); url=$(jq -r .url <<<"$pr")
     case $state in

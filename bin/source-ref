@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Print the work item a pull request body names, as tracker:key, or nothing.
+# Reads the body on stdin. `Source: tracker:key` is the one line new sources write;
+# `Closes #N` (github) and `Jira: KEY` (jira) stay readable for older pull requests.
+set -euo pipefail
+body=$(cat)
+grep -m1 -oE '^Source: [a-z][a-z0-9-]*:[A-Za-z0-9._@/#-]+' <<<"$body" | sed 's/^Source: //' && exit 0
+grep -m1 -oE '^Jira: [A-Z][A-Z0-9]+-[0-9]+' <<<"$body" | sed 's/^Jira: /jira:/' && exit 0
+grep -m1 -oE 'Closes #[0-9]+' <<<"$body" | sed 's/^Closes #/github:/' && exit 0
+exit 0

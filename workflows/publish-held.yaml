@@ -315,7 +315,7 @@ states:
           prtitle=$(head -1 "$art")
           cp "$art" "$tmp/body.md"
           [ -z "$closes" ] || printf '\n\nCloses #%s\n' "$closes" >> "$tmp/body.md"
-          [ -z "$ticket" ] || printf '\n\nJira: %s\n' "$ticket" >> "$tmp/body.md"
+          [ -z "$ticket" ] || printf '\n\nSource: jira:%s\n' "$ticket" >> "$tmp/body.md"
           url=$(gh pr create --repo "$repo" --head "$branch" --base "$base" \
             --title "$prtitle" --body-file "$tmp/body.md" | tail -1)
           echo "opened $url"

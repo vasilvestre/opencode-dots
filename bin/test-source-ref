@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# bin/source-ref on the body formats it reads.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+fail=0
+check() { local n=$1 want=$2 body=$3 got; got=$(printf '%s' "$body" | bin/source-ref)
+  if [ "$got" = "$want" ]; then echo "ok   $n"; else echo "FAIL $n: '$got'"; fail=1; fi; }
+check source  jira:DOTS-1   $'text\n\nSource: jira:DOTS-1\n'
+check sentry  sentry:123    $'Source: sentry:123'
+check advisory 'advisory:GHSA-x@o/r' $'Source: advisory:GHSA-x@o/r'
+check jira    jira:DOTS-1   $'x\n\nJira: DOTS-1'
+check closes  github:7      $'x\n\nCloses #7'
+check source-wins sentry:9  $'Closes #7\nSource: sentry:9'
+check none    ''            'just text'
+check midline ''            'see Source: jira:ABC-1 inline'
+exit $fail
