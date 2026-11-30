@@ -736,3 +736,17 @@ details.help[open] > summary { margin-bottom: 8px; }
 .peer[data-kind="down"] { opacity: .6; }
 @media (max-width: 760px) { .peer { display: none; } }
 .peer .drift { color: var(--warn, #b7791f); font-weight: 600; font-family: var(--mono, monospace); }
+
+/* A held patch, readable: commit message, stat, then the diff with its lines coloured (ui/diff.js). */
+.patch-subject { margin: 0 0 6px; font-size: 16px; }
+.patch-body { margin: 0 0 8px; white-space: pre-wrap; color: var(--muted); }
+.patch-stat { margin-bottom: 6px; }
+.patch-count { margin: 0 0 6px; font-size: 12px; }
+.diff { white-space: pre; word-break: normal; overflow-x: auto; padding: 0; line-height: 1.45; }
+.diff .l { display: block; padding: 0 12px; }
+.diff .add { background: var(--ok-soft); color: var(--ok); }
+.diff .del { background: var(--err-soft); color: var(--err); }
+.diff .hunk { background: var(--accent-soft); color: var(--accent); }
+.diff .meta { color: var(--muted); }
+.diff .file { font-weight: 600; border-top: 1px solid var(--border-strong); margin-top: 6px; padding-top: 6px; background: var(--surface); }
+.diff .file:first-child { border-top: 0; margin-top: 0; }

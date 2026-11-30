@@ -2,6 +2,7 @@ import { h, mount } from "../dom.js";
 import { getJSON, postJSON, request } from "../api.js";
 import { ago, when } from "../format.js";
 import { openModal } from "../modal.js";
+import { looksLikePatch, renderPatch } from "../diff.js";
 import { toast } from "../toast.js";
 import { failed, skeleton } from "../state.js";
 import { t } from "../i18n.js";
@@ -20,7 +21,12 @@ export function mountAutonomy(el) {
   async function readArtifact(item) {
     try {
       const text = await request(`/api/autonomy/artifact?kind=${encodeURIComponent(item.kind)}&name=${encodeURIComponent(item.name)}`);
-      openModal({ title: item.artifact, body: h("pre", {}, typeof text === "string" ? text : JSON.stringify(text, null, 2)) });
+      const patch = looksLikePatch(text);
+      openModal({
+        title: `${item.ref} · ${item.artifact.split("/").pop()}`,
+        width: patch ? "min(960px, 96vw)" : undefined,
+        body: patch ? renderPatch(text) : h("pre", {}, typeof text === "string" ? text : JSON.stringify(text, null, 2)),
+      });
     } catch (err) {
       openModal({ title: item.artifact, body: h("div", { class: "empty" }, t("autonomy.cannot_read_it", [err.message])) });
     }
@@ -69,7 +75,7 @@ export function mountAutonomy(el) {
           h("td", { title: when(it.at) }, ago(it.at)),
           h("td", {}, it.artifact
             ? (it.readable
-              ? h("a", { href: "#autonomy", title: it.artifact, onclick: (ev) => { ev.preventDefault(); readArtifact(it); } }, "read")
+              ? h("a", { href: "#autonomy", title: it.artifact, onclick: (ev) => { ev.preventDefault(); readArtifact(it); } }, t("autonomy.read"))
               : h("span", { class: "muted", title: it.artifact }, "unavailable"))
             : h("span", { class: "muted" }, "none")),
           release ? h("td", {}, it.artifact && it.readable

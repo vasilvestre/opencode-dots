@@ -124,6 +124,7 @@ export default {
   "autonomy.held_items_a_person_released": "Envois qu'une personne a libérés ; l'enregistrement a été déplacé dans held/released.",
   "autonomy.needs_a_readable_artifact": "nécessite un artefact lisible",
   "autonomy.observe_or_a_class_diagnosis": "Mode observation, ou diagnostic de classe 3 : gardé comme note interne, rien n'est publié.",
+  "autonomy.read": "Lire",
   "autonomy.propose_a_person_decides_whether": "Mode proposition : le dot a préparé le travail, une personne décide s'il part (bouton « Libérer »).",
   "autonomy.publish_held_started": "publish-held démarré ({0})",
   "autonomy.ref": "Réf",
