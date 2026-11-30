@@ -81,6 +81,10 @@ run x "$good" "Users cannot reset a PASSWORD token. Also the Network is flaky."
 [ "$(jq -c '.floor' "$res")" = '["network","password","token"]' ] || [ "$(jq -c '.floor' "$res")" = '["network","token"]' ]; check "floor is case-blind and lists every word" $?
 run x "$good" "$(printf 'Rename a helper\n\n```go\ncheckToken(secret)\n```\nUse `authToken` here.\n\n    indented token code\n')"
 [ "$(lvl)" = 1 ]; check "words in code do not trigger the floor" $?
+run x '{"level":2,"agent_level":2,"floor":[],"justification":"copied keys","confidence":0.6,"missing":[],"evidence":["a.go"]}' "Show a tag"
+[ $rc = 0 ] && [ "$(lvl)" = 2 ]; check "keys the shell writes itself, copied by the agent, are dropped" $?
+run x '{"level":2,"extra":true,"justification":"x","confidence":0.6,"missing":[],"evidence":[]}' "Show a tag"
+[ $rc != 0 ]; check "any other extra key still fails the schema" $?
 run x "$good" "Show the meta tag. Pas de migration, sans migration de donnees, no migration, without a migration."
 [ "$(lvl)" = 1 ] && [ "$(jq -c .floor "$res")" = "[]" ]; check "a word the item rules out does not trigger the floor" $?
 run x "$good" "Add a migration that drops the column. Nothing else, no change to the model."
