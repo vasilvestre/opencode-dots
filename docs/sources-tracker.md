@@ -104,7 +104,7 @@ payload and records `jira.changed`. Run it from a timer like `bin/advisories`
 
 A person puts the label `dots` on a ticket of a mapped project (the model of the earlier tochiro agent:
 an opt-in label by a human, a second label by the machine as the dedupe). `bin/jira-take` (one pass,
-run it from a tick or a timer) lists `labels = dots AND labels != dots-taken` per `jira.list` line,
+runs every 5 minutes as the `jira-take` task of `deploy/tick/<role>.tasks`, when `~/.config/dots/jira.env` exists; autonomy defaults to `propose`) lists `labels = dots AND labels != dots-taken` per `jira.list` line,
 labels the ticket `dots-taken`, starts `fix-issue` through the awf API with `ticket: ABC-12` and
 `issue: ABC-12`, and `bin/jira-note` says so on the ticket. With a `ticket`, fix-issue reads the ticket
 through `bin/jira-ticket`, the pull request body says `Jira: ABC-12` instead of `Closes #N`, the pull
