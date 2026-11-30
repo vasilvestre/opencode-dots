@@ -52,3 +52,19 @@ Change the key on both sides, then run `make repos` on each: set `dot: <new owne
 owner's `repos.yaml` and in the new owner's. The old owner stops generating it, the new one starts.
 Until both have run, either none or both act; run the new owner second if you prefer a short
 overlap to a gap.
+
+### Carry what the old dot learned
+
+`bin/repo-move` carries the lessons, the memory and the fix worklogs of one repository by hand (dots do
+not talk, ADR 0045). In this order:
+
+1. On the old dot: `bin/repo-move export OWNER/REPO` writes an archive of `tend/<repo>` and `fix/<repo>`,
+   without the checkouts.
+2. On both dots: set `dot:` and run `make repos`.
+3. Copy the archive to the new dot and run `bin/repo-move import FILE`. It refuses to overwrite an existing
+   folder, and refuses an archive with a member outside the repository.
+4. On the old dot: `bin/repo-move forget OWNER/REPO` deletes what is left. It refuses while `tend.list` or
+   `repos.map` still lists the repository, or while held work names it.
+
+Reviews and replies are keyed by pull request number, not by repository, so they neither move nor get
+forgotten (docs/retention.md).

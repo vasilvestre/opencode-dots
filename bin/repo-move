@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Move what the dot learned about one repository from one dot to another, by hand (ADR 0045:
+# dots do not talk, so a person carries the archive).
+#
+#   bin/repo-move export OWNER/REPO [FILE]   on the old dot: lessons, memory and fix worklogs -> archive
+#   bin/repo-move import FILE                on the new dot: put them back (refuses to overwrite)
+#   bin/repo-move forget OWNER/REPO          on the old dot: delete them once the repository left
+#
+# The archive holds tend/<repo> and fix/<repo> without the checkouts (work/). Reviews and replies are
+# keyed by pull request number, not by repository, so they neither move nor get forgotten
+# (docs/retention.md). Order: export, set `dot:` on both servers and run `make repos`, import on the
+# new dot, then forget on the old one. forget refuses while the old dot still acts on the repository
+# or holds unreleased work for it.
+set -euo pipefail
+state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
+root=$(cd "$(dirname "$0")/.." && pwd)
+valid() { [[ $1 =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && $1 != *..* ]]; }
+die() { echo "repo-move: $*" >&2; exit 1; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+cmd=${1:-}; shift || usage
+case $cmd in
+  export)
+    repo=${1:-}; valid "$repo" || usage
+    out=${2:-repo-move-${repo/\//__}.tar.gz}
+    dirs=()
+    for k in tend fix; do [ -d "$state/$k/$repo" ] && dirs+=("$k/$repo"); done
+    [ ${#dirs[@]} -gt 0 ] || die "nothing recorded for $repo under $state"
+    tar -C "$state" --exclude='work' -czf "$out" "${dirs[@]}"
+    echo "exported ${dirs[*]} to $out"
+    ;;
+  import)
+    f=${1:-}; [ -f "$f" ] || usage
+    members=$(tar -tzf "$f")
+    repo=$(printf '%s\n' "$members" | awk -F/ 'NR==1 {print $2 "/" $3}')
+    valid "$repo" || die "the archive does not name one repository"
+    # Every member sits under tend/<repo> or fix/<repo>, nothing else, nothing that climbs out.
+    while IFS= read -r m; do
+      case $m in
+        tend/"$repo"|tend/"$repo"/*|fix/"$repo"|fix/"$repo"/*|tend/"${repo%%/*}"|fix/"${repo%%/*}") ;;
+        *) die "the archive holds $m, outside $repo" ;;
+      esac
+      case /$m/ in */../*) die "unsafe path $m" ;; esac
+    done <<<"$members"
+    for k in tend fix; do
+      if printf '%s\n' "$members" | grep -q "^$k/$repo/" && [ -e "$state/$k/$repo" ]; then
+        die "$state/$k/$repo already exists here, not overwriting (move it away first)"
+      fi
+    done
+    tar -C "$state" -xzf "$f"
+    echo "imported $repo into $state"
+    ;;
+  forget)
+    repo=${1:-}; valid "$repo" || usage
+    for g in tend.list repos.map; do
+      [ -f "$root/$g" ] && grep -qE "(^|[ =])$repo([ =:]|$)" "$root/$g" && die "$g still lists $repo: set dot: to the new owner and run make repos first"
+    done
+    if grep -qs "$repo#" "$state"/held/*.txt 2>/dev/null; then die "unreleased held work names $repo: release or drop it first"; fi
+    for p in "tend/$repo" "fix/$repo" "work/$repo"; do
+      [ -e "$state/$p" ] && { rm -rf -- "${state:?}/$p"; echo "removed $p"; }
+    done
+    echo "forgot $repo (reviews and replies are keyed by pull request, not removed)"
+    ;;
+  *) usage ;;
+esac
