@@ -23,6 +23,7 @@ set -a; . ~/.config/dots/jira.env; set +a
 bin/jira-take      # instead of waiting 5 minutes
 bin/jira-follow    # after the pull request is merged or closed
 bin/weekly-report vasilvestre/opencode-dots   # what the dot shipped, and what it cost
+bin/weekly-reports         # one report file per client and ISO week
 ```
 
 On the dashboard (`localhost:8099`): the badge names this server, the dots next to it are the servers it can see,
