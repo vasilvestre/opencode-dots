@@ -124,6 +124,7 @@ export default {
   "autonomy.held_items_a_person_released": "Held items a person released; the record moved to held/released.",
   "autonomy.needs_a_readable_artifact": "needs a readable artifact",
   "autonomy.observe_or_a_class_diagnosis": "Observe, or a class 3 diagnosis: kept as an internal note.",
+  "autonomy.read": "Read",
   "autonomy.propose_a_person_decides_whether": "Propose: a person decides whether it goes out.",
   "autonomy.publish_held_started": "publish-held started ({0})",
   "autonomy.ref": "Ref",
