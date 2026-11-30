@@ -165,7 +165,7 @@ func freeBytes(dir string) (uint64, error) {
 // latestRun takes the newest file under the run directories of state/.
 func latestRun(dir string) (time.Time, bool, error) {
 	var newest time.Time
-	for _, sub := range []string{"reviews", "replies", "tend"} {
+	for _, sub := range []string{"reviews", "replies", "tend", "fix", "ci-fix", "held", "logs"} {
 		_ = filepath.WalkDir(filepath.Join(dir, sub), func(p string, e os.DirEntry, err error) error {
 			if err != nil || e.IsDir() {
 				return nil //nolint:nilerr // an unreadable path is skipped, not fatal

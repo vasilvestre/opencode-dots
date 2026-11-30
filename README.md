@@ -17,6 +17,9 @@ write goes through one gate that knows how much autonomy the repository has been
  dashboard (activity, cost, links, audit, pause)  ◄─── state, logs, control-plane database           pause, patch guard)
 ```
 
+> **Showing it to a team?** Start with [docs/demo.md](docs/demo.md): one ticket from Jira to a merged pull request,
+> the steps to run it, and what to know before you do.
+
 ## What it does
 
 | Area | What you get | Read |

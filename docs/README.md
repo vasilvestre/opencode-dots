@@ -4,6 +4,12 @@ Start with the [README](../README.md) for what the project is and how to install
 what you want to do. Decisions live in [ADR/](../ADR/README.md); a document here describes what is built and says
 what is not.
 
+## I want to show it to a team
+
+| Document | What it says |
+| --- | --- |
+| [demo.md](demo.md) | One ticket from Jira to a merged pull request, the steps to run it, what to know before showing it |
+
 ## I want to understand it
 
 | Document | What it says |
