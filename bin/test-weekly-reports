@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# bin/weekly-reports with a fake gh. No network.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+cat > "$w/gh" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *acme/a*) echo '[{"number":1,"title":"Fix for acme","state":"MERGED","headRefName":"fix/1","url":"u1"}]' ;;
+  *beta/b*) echo '[{"number":2,"title":"Fix for beta","state":"OPEN","headRefName":"fix/2","url":"u2"}]' ;;
+  *) echo '[]' ;;
+esac
+FAKE
+chmod +x "$w/gh"
+printf '# clients\nacme acme/a\nbeta beta/b\nBad! x/y\n' > "$w/list"
+export REPORT_GH=$w/gh REPORT_DOTS=/nonexistent REPORTS_LIST=$w/list STATE_DIR=$w/state
+bin/weekly-reports >/dev/null 2>&1; rc=$?
+week=$(date -u +%G-W%V)
+has() { [ -s "$w/state/reports/$1/$week.md" ]; }
+check acme-file has acme
+check beta-file has beta
+isolated() { grep -q 'Fix for acme' "$w/state/reports/acme/$week.md" && ! grep -q 'beta' "$w/state/reports/acme/$week.md"; }; check isolated isolated
+badname() { [ "$rc" = 1 ] && [ ! -e "$w/state/reports/Bad!" ]; }; check bad-name badname
+echo changed >> "$w/state/reports/acme/$week.md"; REPORT_GH=/nonexistent bin/weekly-reports >/dev/null 2>&1
+once() { grep -q changed "$w/state/reports/acme/$week.md"; }; check once-per-week once
+exit $fail

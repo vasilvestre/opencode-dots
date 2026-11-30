@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# One weekly report file per client, written once per ISO week. A tick task (daily, so a missed day catches up).
+#
+#   bin/weekly-reports
+#
+# reports.list (gitignored, REPORTS_LIST overrides) has one line per client: NAME OWNER/REPO...
+# The file is STATE_DIR/reports/NAME/<year>-W<week>.md, made by bin/weekly-report from only the repositories on
+# that line, so a client's file never names another's repository. Nothing is sent: a person hands the file over.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+list=${REPORTS_LIST:-reports.list}
+state=${STATE_DIR:-$PWD/state}
+[ -f "$list" ] || exit 0
+week=$(date -u +%G-W%V); failed=0
+while read -r name repos; do
+  case "${name:-}" in ''|'#'*) continue ;; esac
+  [[ $name =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "weekly-reports: bad client name '$name'" >&2; failed=1; continue; }
+  out=$state/reports/$name/$week.md
+  [ -e "$out" ] && continue
+  mkdir -p "${out%/*}"
+  # shellcheck disable=SC2086 # the line is split into repositories on purpose; weekly-report checks each
+  if bin/weekly-report --days 7 $repos > "$out.tmp" 2>/dev/null; then mv "$out.tmp" "$out"; echo "weekly-reports: wrote $name/$week.md"
+  else rm -f "$out.tmp"; echo "weekly-reports: $name failed" >&2; failed=1; fi
+done < "$list"
+exit $failed
