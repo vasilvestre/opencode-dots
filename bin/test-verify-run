@@ -35,6 +35,10 @@ mkrepo slow 'sleep 20'
 DOTS_VERIFY_MIN_TIMEOUT=1 bin/verify-run "$w/slow" "$w/out3" "$(cfg 1)" >/dev/null
 check "a script past its timeout is timeout" test "$(status "$w/out3")" = timeout -a "$(jq -r .exit "$w/out3/verify.json")" = 124
 
+mkrepo unch 'echo "no test, no check"; exit 78'
+bin/verify-run "$w/unch" "$w/out9" "$(cfg)" >/dev/null
+check "exit 78 is unchecked, a pass that proves nothing" test "$(status "$w/out9")" = unchecked
+
 mkrepo none 'true'; git -C "$w/none" rm -q .dots/verify; git -C "$w/none" -c user.name=t -c user.email=t@example.com commit -q -m rm
 bin/verify-run "$w/none" "$w/out4" "$(cfg)" >/dev/null
 check "no script at the base is skip" test "$(status "$w/out4")" = skip

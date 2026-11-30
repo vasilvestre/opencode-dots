@@ -330,6 +330,15 @@ states:
       rm -rf "$d/verify"
       [ -n "{{.inputs.verify}}" ] || { echo "verify: off"; exit 0; }
       [ -n "$(git -C "$work" status --porcelain)" ] || { echo "verify: no change to verify"; exit 0; }
+      # An agent that edited the checkout and stopped before writing fix.md has not finished: there is nothing worth
+      # running yet. Say so as a result of its own, and the loop sends the agent back to finish.
+      if [ ! -s "$d/fix.md" ]; then
+        mkdir -p "$d/verify"
+        jq -n '{status: "abandoned", exit: 0, seconds: 0, note: "fix.md is missing"}' > "$d/verify/verify.json"
+        printf '## Verification: abandoned\n\nThe agent stopped after editing the checkout and before writing fix.md, so nothing was tried. Finish the work: your edits are in the checkout. Write fix.md, answer.md, worklog.md and checks.json.\n' > "$d/verify/report.md"
+        echo "verify: abandoned, no fix.md"
+        exit 0
+      fi
       "${DOTS_HOME:-/work}/bin/verify-run" "$work" "$d/verify" "{{.inputs.verify}}" "$d/checks.json" || true
       [ -s "$d/verify/report.md" ] || exit 0
       # A round after the first finds the last report still at the end of the files: replace it.
@@ -344,7 +353,8 @@ states:
     on_success: verify_next
     on_failure: push
 
-  # The loop: a verification that failed sends the agent back to its own edits with the report, up to `rounds`
+  # The loop: a verification that failed, found nothing to check (unchecked) or never started because the agent
+  # stopped before fix.md (abandoned) sends the agent back to its own edits with the report, up to `rounds`
   # attempts in all (default 3). A timeout is not retried: it says the machine, not the change, is the problem.
   verify_next:
     type: step
@@ -358,7 +368,8 @@ states:
       status=$(jq -r .status "$d/verify/verify.json")
       round=$(cat "$d/verify.round" 2>/dev/null || echo 1)
       max=$(printf '%s' "{{.inputs.verify}}" | base64 -d 2>/dev/null | jq -r '.rounds // 3' 2>/dev/null || echo 3)
-      if [ "$status" = fail ] && [ "$round" -lt "$max" ] && [ -n "$(git -C "$d/work" status --porcelain)" ]; then
+      case "$status" in fail|abandoned|unchecked) again=1 ;; *) again= ;; esac
+      if [ -n "$again" ] && [ "$round" -lt "$max" ] && [ -n "$(git -C "$d/work" status --porcelain)" ]; then
         echo $((round + 1)) > "$d/verify.round"
         {
           printf 'Attempt %s of %s failed its verification. Your edits are still in the checkout.\n\n' "$round" "$max"
