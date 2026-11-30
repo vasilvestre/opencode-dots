@@ -641,6 +641,7 @@ export default {
   "workflows.cannot_load_the_graph": "Cannot load the graph ({0}).",
   "workflows.click_a_step_to_see": "Click a step to see where it goes and what it runs. Red dots mark steps whose failure ends the run.",
   "workflows.editor": "Editor",
+  "workflows.show_hidden": "Show hidden workflows (_)",
   "workflows.filter_workflows": "Filter workflows",
   "workflows.graph": "Graph",
   "workflows.has_edits_that_are_not": "{0} has edits that are not saved. Leaving drops them.",

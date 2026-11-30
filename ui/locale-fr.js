@@ -641,6 +641,7 @@ export default {
   "workflows.cannot_load_the_graph": "Impossible de charger le graphe ({0}).",
   "workflows.click_a_step_to_see": "Cliquez sur une étape pour voir où elle mène et ce qu'elle exécute. Les points rouges marquent les étapes dont l'échec termine l'exécution.",
   "workflows.editor": "Éditeur",
+  "workflows.show_hidden": "Afficher les workflows cachés (_)",
   "workflows.filter_workflows": "Filtrer les workflows",
   "workflows.graph": "Graphe",
   "workflows.has_edits_that_are_not": "{0} a des modifications non enregistrées. Quitter les perd.",

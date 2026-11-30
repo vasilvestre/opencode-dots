@@ -100,13 +100,25 @@ answer is left out and named. A repeat adds nothing; an edit (a new `updated` st
 payload and records `jira.changed`. Run it from a timer like `bin/advisories`
 (`docs/advisories.md`). Tests: `bin/test-jira-poll`, `go test ./internal/workitem`.
 
+## Trigger and write-back
+
+A person puts the label `dots` on a ticket of a mapped project (the model of the earlier tochiro agent:
+an opt-in label by a human, a second label by the machine as the dedupe). `bin/jira-take` (one pass,
+run it from a tick or a timer) lists `labels = dots AND labels != dots-taken` per `jira.list` line,
+labels the ticket `dots-taken`, starts `fix-issue` through the awf API with `ticket: ABC-12` and
+`issue: ABC-12`, and `bin/jira-note` says so on the ticket. With a `ticket`, fix-issue reads the ticket
+through `bin/jira-ticket`, the pull request body says `Jira: ABC-12` instead of `Closes #N`, the pull
+request link and any answer go back as a ticket comment (internal on Jira Service Management: the
+`sd.public.comment` property; on a classic project it is visible to anyone who sees the ticket).
+Every write is a shell step and never fatal; `AUTONOMY=observe` writes nothing. Tests:
+`bin/test-jira-take`, `bin/test-jira-note`. Not run against a real Jira yet.
+
 ## Not done
 
 - No webhook endpoint: the caller supplies the bytes (the poll covers the pull side).
 - Comments are parsed but not recorded as part of a poll; no classification or note yet.
 - No pagination beyond `JIRA_MAX`.
-- No write-back: nothing comments on or transitions a Jira issue. An internal note on
-  the issue is a shell step, later (ADR 0002).
+- No transition of a ticket's status.
 - No attachments, links between issues, sub-tasks
   or sprint data.
 - Jira Server webhooks that use the v2 wiki markup are read as plain text, not parsed.
