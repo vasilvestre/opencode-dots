@@ -61,3 +61,8 @@ Ignore formatting and naming; the linter owns them.
 Answer `hold` when a migration has no rollback, when a public API changes
 without a note in CHANGELOG.md, or on any finding in `auth/`.
 ```
+
+## A contested comment
+
+A maintainer who replies to a review comment of the dot to say it is wrong counts as a correction. The next `tend-repo` pass reads that reply in its material and
+writes the rule into `lessons.md`, which `review-pr` reads. The charter itself is never edited by the dot: to change it, merge a change to `.dots/review.md`.
