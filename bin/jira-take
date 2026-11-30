@@ -6,13 +6,13 @@
 #
 #   bin/jira-take          one pass
 #
-# Environment: JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN; AWF_API (default http://127.0.0.1:8080);
-# JIRA_LIST (default jira.list); JIRA_LABEL (default dots); JIRA_AUTONOMY (e.g. propose);
+# Environment: JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN; AWF_API or AWF_URL (default http://127.0.0.1:2511);
+# JIRA_LIST (default jira.list); JIRA_LABEL (default dots); JIRA_AUTONOMY (default propose: nothing leaves without a release);
 # JIRA_CURL (tests). Exit 1 when a project or a start failed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-list=${JIRA_LIST:-jira.list}; api=${AWF_API:-http://127.0.0.1:8080}; label=${JIRA_LABEL:-dots}
-curl_bin=${JIRA_CURL:-curl}; autonomy=${JIRA_AUTONOMY:-}
+list=${JIRA_LIST:-jira.list}; api=${AWF_API:-${AWF_URL:-http://127.0.0.1:2511}}; label=${JIRA_LABEL:-dots}
+curl_bin=${JIRA_CURL:-curl}; autonomy=${JIRA_AUTONOMY:-propose}
 [ -f "$list" ] || { echo "jira-take: no $list, nothing to do"; exit 0; }
 for v in JIRA_URL JIRA_EMAIL JIRA_API_TOKEN; do [ -n "${!v:-}" ] || { echo "jira-take: $v is not set" >&2; exit 1; }; done
 [[ $label =~ ^[A-Za-z0-9_-]+$ ]] || { echo "jira-take: bad JIRA_LABEL" >&2; exit 1; }
