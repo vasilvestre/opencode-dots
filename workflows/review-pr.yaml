@@ -194,10 +194,12 @@ states:
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
       rm -rf "$d"
       mkdir -p "$d"
+      printf '%s\n' "{{.inputs.repo}}" > "$d/repo"
       # Earlier fix rounds on this pull request survive the wipe, so the agent
       # reads what was already tried before spending another pass.
       base=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}
       mkdir -p "$base"
+      printf '%s\n' "{{.inputs.repo}}" > "$base/repo"
       preview="$base/{{.inputs.repo}}"
       mkdir -p "$preview"
       rm -f "$preview/would-comment.md" "$preview/would-fix.patch" "$preview/would-push.md" "$preview/would-push.diff"

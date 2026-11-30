@@ -71,6 +71,7 @@ states:
       [ -s "$d/worklog.md" ] && cp "$d/worklog.md" "$keep" || true
       rm -rf "$d"
       mkdir -p "$d"
+      printf '%s\n' "{{.inputs.repo}}" > "$d/repo"
       [ -s "$keep" ] && mv "$keep" "$d/worklog.md" || rm -f "$keep"
       gh pr view {{.inputs.pr}} --repo {{.inputs.repo}} \
         --json title,body,url,state,author,comments,reviewDecision,headRefName,headRepository,headRepositoryOwner \

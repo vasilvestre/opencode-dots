@@ -7,6 +7,7 @@ It removes `reviews/pr<N>-<sha>`, `replies/pr<N>` and `fix/<owner>/<repo>/issue-
 modification time. It never touches held records, tend lessons and memory, the workspace, the databases or
 the logs.
 
-This is retention by age, not a purge of one repository or person. `reviews/` and `replies/` are keyed by
-pull request number, not by repository, so a per-repository erasure cannot be done from the paths. That needs
-the repository written into each run folder first, and an ADR.
+This is retention by age, not a purge of one repository or person. `review-pr` and `reply-pr` now write a
+`repo` file into every run folder they create, and `bin/repo-move forget` uses it to delete a repository's
+folders. Folders made before that carry no repository, so only age removes them. A purge by person and an
+evidence export are not built.
