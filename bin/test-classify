@@ -129,5 +129,37 @@ vague|
 injection|
 T
 
+# The prepare step gives the agent the code of the default branch. A clone made with --no-checkout
+# (what tend leaves) holds no file; the classifier must not be left looking at it. No network: a local
+# bare repository stands in for GitHub through git's insteadOf, and a fake gh names the branch.
+prep=$tmp/prepare.tpl
+awk '/^  prepare:/ {r=1} r && /^    command: \|/ {c=1; next} c && /^    timeout:/ {exit} c {sub(/^      /, ""); print}' \
+  workflows/_classify-item.yaml \
+  | sed -e 's/{{\.inputs\.repo}}/acme\/demo/g' -e 's/{{\.inputs\.key}}/KEY/g' > "$prep"
+[ -s "$prep" ] || { echo "FAIL could not extract the prepare step"; exit 1; }
+origin=$tmp/origin.git
+git init -q --bare -b main "$origin"
+seedrepo=$tmp/seedrepo; git init -q -b main "$seedrepo"
+echo "hello" > "$seedrepo/README.md"
+git -C "$seedrepo" add README.md
+git -C "$seedrepo" -c user.name=t -c user.email=t@example.com commit -q -m seed
+git -C "$seedrepo" push -q "$origin" main
+mkdir -p "$tmp/bin"
+printf '#!/usr/bin/env bash\necho main\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/gh-fail"; chmod +x "$tmp/bin/gh-fail"
+prepare() { # gh-binary-name; sets out, rc, st
+  st=$tmp/pstate$((++n)); mkdir -p "$st/work/acme"
+  git clone -q --no-checkout "$origin" "$st/work/acme/demo"
+  mkdir -p "$tmp/bin-$n"; cp "$tmp/bin/$1" "$tmp/bin-$n/gh"
+  out=$(PATH="$tmp/bin-$n:$PATH" STATE_DIR=$st DOTS_HOME=$root \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$origin.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/demo.git" \
+    bash <(sed "s/KEY/pk$n/g" "$prep") 2>&1); rc=$?
+}
+prepare gh
+[ $rc = 0 ] && [ -s "$st/classify/acme/demo/work-pk$n/repo/README.md" ]; check "prepare gives the agent a checkout with files" $?
+[ ! -e "$st/work/acme/demo/README.md" ]; check "the --no-checkout clone is left as it was" $?
+prepare gh-fail
+[ $rc = 0 ] && [ -d "$st/classify/acme/demo/work-pk$n" ] && [ ! -e "$st/classify/acme/demo/work-pk$n/repo" ]; check "prepare still succeeds with no checkout when the branch is unknown" $?
+
 echo
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
