@@ -750,3 +750,8 @@ details.help[open] > summary { margin-bottom: 8px; }
 .diff .meta { color: var(--muted); }
 .diff .file { font-weight: 600; border-top: 1px solid var(--border-strong); margin-top: 6px; padding-top: 6px; background: var(--surface); }
 .diff .file:first-child { border-top: 0; margin-top: 0; }
+.md p, .md ul, .md ol { margin: 0 0 10px; line-height: 1.55; }
+.md h3 { margin: 14px 0 6px; font-size: 15px; }
+.md pre { margin: 0 0 10px; }
+.md code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.md ul, .md ol { padding-left: 22px; }
