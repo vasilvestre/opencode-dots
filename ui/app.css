@@ -720,3 +720,10 @@ details.help[open] > summary { margin-bottom: 8px; }
 .chip-x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 0 0 6px; font: inherit; }
 .chip-x:hover { color: var(--err); }
 .author-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: center; }
+
+/* The server this page is on (ADR 0029): a bar across the top and a badge, one colour per kind. */
+:root[data-context="personal"] { --ctx: #2f6fed; }
+:root[data-context="company"] { --ctx: #d9822b; }
+:root[data-context="client"] { --ctx: #c0392b; }
+:root[data-context] body { border-top: 4px solid var(--ctx); }
+.ctx { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: #fff; background: var(--ctx); white-space: nowrap; }

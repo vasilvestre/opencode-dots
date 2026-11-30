@@ -218,3 +218,10 @@ the workflows separable so that the question can wait.
 requests: merged, open, closed) for the repositories you name, and nothing else. Run it once per team or
 client and send each its own output, so one client never reads another's. No cost column yet: a run does not
 record its repository.
+
+## Which server is this
+
+A server can name itself so a person with several never mistakes one for another (ADR 0029, case C1). Set
+`DOTS_CONTEXT_NAME` (a short label) and `DOTS_CONTEXT_KIND` (`personal`, `company` or `client`) in the dashboard's
+environment: the page gets a coloured bar across the top and a badge in the header, blue, orange or red by kind.
+Without a name the page is unchanged. A view that shows counts and states across servers is not built.
