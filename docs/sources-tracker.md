@@ -115,6 +115,10 @@ force one) reaches the agent through `source-note.md`; the pull request text sta
 `JIRA_QUEUE=http://127.0.0.1:8099/queue` puts the run in the job queue (`docs/remote.md`) instead of this
 machine's awf, so the first worker allowed on the repository takes it. Held records (`propose`) stay on the machine
 that ran it: a worker does not send them back yet.
+`bin/jira-follow` (a tick task too, every 5 minutes) finds the pull request of each `dots-taken` ticket by the `Jira: KEY`
+line of its body; once it is merged or closed it labels the ticket `dots-done` and writes one note with the link.
+It never changes a ticket's status. Polling, not a webhook: nothing listens on a public address (ztick, an outbound
+scheduler, may later re-check a ticket after a delay).
 Every write is a shell step and never fatal; `AUTONOMY=observe` writes nothing. Tests:
 `bin/test-jira-take`, `bin/test-jira-note`. Not run against a real Jira yet.
 

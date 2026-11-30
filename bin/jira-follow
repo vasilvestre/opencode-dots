@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Follows what happened to the pull request of a ticket bin/jira-take started: when it is merged or
+# closed, one note on the ticket and the label `dots-done`, so it is said once. The pull request is
+# found by the `Jira: KEY` line of its body (fix-issue and publish-held write it). Read only on
+# GitHub; the only Jira writes are the label and the note. No status transition.
+#
+#   bin/jira-follow          one pass
+#
+# Environment: JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN; JIRA_LIST (default jira.list); JIRA_LABEL (default
+# dots); JIRA_CURL, JIRA_GH (tests). Exit 1 when a project could not be read.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+list=${JIRA_LIST:-jira.list}; label=${JIRA_LABEL:-dots}; curl_bin=${JIRA_CURL:-curl}; gh_bin=${JIRA_GH:-gh}
+[ -f "$list" ] || { echo "jira-follow: no $list, nothing to do"; exit 0; }
+for v in JIRA_URL JIRA_EMAIL JIRA_API_TOKEN; do [ -n "${!v:-}" ] || { echo "jira-follow: $v is not set" >&2; exit 1; }; done
+[[ $label =~ ^[A-Za-z0-9_-]+$ ]] || { echo "jira-follow: bad JIRA_LABEL" >&2; exit 1; }
+auth() { printf 'user = "%s:%s"\n' "$JIRA_EMAIL" "$JIRA_API_TOKEN"; }
+failed=0
+while read -r project repo _ || [ -n "${project:-}" ]; do
+  case "${project:-}" in ''|'#'*) continue ;; esac
+  [[ $project =~ ^[A-Z][A-Z0-9]+$ && ${repo:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || continue
+  jql="project = $project AND labels = $label-taken AND labels != $label-done ORDER BY created ASC"
+  keys=$(auth | "$curl_bin" -sS --fail-with-body --max-time 60 -K - -G "${JIRA_URL%/}/rest/api/3/search/jql" \
+    --data-urlencode "jql=$jql" --data-urlencode "maxResults=20" --data-urlencode "fields=summary" \
+    -H 'Accept: application/json' | jq -r '.issues[]?.key') || { echo "jira-follow: $project: search failed" >&2; failed=1; continue; }
+  for key in $keys; do
+    [[ $key =~ ^$project-[0-9]+$ ]] || continue
+    pr=$("$gh_bin" pr list --repo "$repo" --state all --search "\"Jira: $key\" in:body" --json number,state,url --limit 1 2>/dev/null \
+      | jq -c '.[0] // empty') || continue
+    [ -n "$pr" ] || continue
+    state=$(jq -r .state <<<"$pr"); url=$(jq -r .url <<<"$pr")
+    case $state in
+      MERGED) msg="The pull request was merged: $url" ;;
+      CLOSED) msg="The pull request was closed without a merge: $url" ;;
+      *) continue ;;
+    esac
+    # Label first, so a second pass never says it twice.
+    if auth | "$curl_bin" -sS --fail-with-body --max-time 30 -K - -X PUT "${JIRA_URL%/}/rest/api/3/issue/$key" \
+        -H 'Content-Type: application/json' -d "{\"update\":{\"labels\":[{\"add\":\"$label-done\"}]}}" >/dev/null 2>&1; then
+      bin/jira-note "$key" "$msg" || true
+      echo "jira-follow: $key -> $state"
+    else
+      echo "jira-follow: $key: could not label, not noted" >&2; failed=1
+    fi
+  done
+done < "$list"
+exit "$failed"

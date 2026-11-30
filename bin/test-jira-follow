@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# bin/jira-follow against a fake curl and a fake gh. No network.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+cat > "$w/curl" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE/argv"; cat > /dev/null
+case "$*" in *search/jql*) echo '{"issues":[{"key":"ABC-1"},{"key":"ABC-2"},{"key":"ABC-3"}]}' ;; esac
+FAKE
+cat > "$w/gh" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *'Jira: ABC-1'*) echo '[{"number":5,"state":"MERGED","url":"https://github.com/o/r/pull/5"}]' ;;
+  *'Jira: ABC-2'*) echo '[{"number":6,"state":"OPEN","url":"https://github.com/o/r/pull/6"}]' ;;
+  *) echo '[]' ;;
+esac
+FAKE
+chmod +x "$w/curl" "$w/gh"
+export FAKE=$w JIRA_CURL=$w/curl JIRA_GH=$w/gh JIRA_URL=https://acme.atlassian.net JIRA_EMAIL=a@b.c JIRA_API_TOKEN=tok
+echo "ABC o/r" > "$w/list"; export JIRA_LIST=$w/list
+bin/jira-follow > "$w/out" 2>&1
+check merged  grep -q 'ABC-1 -> MERGED' "$w/out"
+check labelled grep -q 'dots-done' "$w/argv"
+check noted   grep -q 'issue/ABC-1/comment' "$w/argv"
+check merged-text grep -q 'was merged' "$w/argv"
+open_untouched() { ! grep -q 'issue/ABC-2' "$w/argv"; }; check open open_untouched
+nopr() { ! grep -q 'issue/ABC-3' "$w/argv"; }; check nopr nopr
+exit $fail
