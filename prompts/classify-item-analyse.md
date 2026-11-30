@@ -16,7 +16,8 @@ Files you may write, and nothing else, in
 - answer.json: your rating, described below.
 
 Analyse after reading, never before. Look at the repository with your read
-tool when a checkout exists under {{.env.STATE_DIR}}/work/{{.inputs.repo}}
+tool when a checkout exists under {{.env.STATE_DIR}}/classify/{{.inputs.repo}}/work-{{.inputs.key}}/repo,
+{{.env.STATE_DIR}}/work/{{.inputs.repo}}
 or {{.env.STATE_DIR}}/tend/{{.inputs.repo}} (lessons.md, memory.md). Do
 not edit, build, run or fetch anything. Never run `gh`, never commit,
 never push, never post.

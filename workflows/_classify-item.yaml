@@ -60,6 +60,24 @@ states:
       rm -rf "$d"
       rm -f "${STATE_DIR:-/state}/classify/{{.inputs.repo}}/{{.inputs.key}}.agent_failed"
       mkdir -p "$d"
+      # The agent reads the code of the default branch, not a stale or empty clone: tend clones
+      # with --no-checkout, so state/work/<repo> can hold no file at all, and a classifier that sees
+      # no code rates everything 3. A detached worktree of the branch tip goes in $d/repo, best effort.
+      work_root=${WORK_ROOT:-${STATE_DIR:-/state}/work}
+      src=$("${DOTS_HOME:-/work}/bin/where" "{{.inputs.repo}}" 2>/dev/null || true)
+      [ -n "$src" ] && [ -d "$src/.git" ] || src="$work_root/{{.inputs.repo}}"
+      if [ -d "$src/.git" ]; then
+        branch=$(gh api "repos/{{.inputs.repo}}" --jq .default_branch 2>/dev/null || true)
+        ref="refs/dots/fetch/classify-$$"
+        if [ -n "$branch" ] && git -C "$src" worktree prune \
+          && git -C "$src" fetch --quiet "https://github.com/{{.inputs.repo}}.git" "+refs/heads/$branch:$ref" 2>/dev/null \
+          && git -C "$src" worktree add --quiet --detach "$d/repo" "$ref" 2>/dev/null; then
+          echo "code at $d/repo ($branch)"
+        else
+          echo "no checkout of the code: the agent works from the item text alone"
+        fi
+        git -C "$src" update-ref -d "$ref" 2>/dev/null || true
+      fi
       echo "workspace $d"
     timeout: 60
     on_success: analyse
@@ -128,7 +146,8 @@ states:
         hits="item text not captured"
       elif [ -n "$terms" ]; then
         prose=$(awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } !f && !/^(    |\t)/' "$w/item.txt" \
-          | sed -e 's/`[^`]*`//g')
+          | sed -e 's/`[^`]*`//g' \
+          | sed -E "s/(pas d[e']|sans|aucune?|no|without)[[:space:]]+([[:alpha:]]+[[:space:]]+)?($terms)[[:alnum:]]*//Ig")
         hits=$(printf '%s\n' "$prose" | grep -Eio "(^|[^[:alnum:]])($terms)" \
           | sed -e 's/^[^[:alnum:]]//' | tr 'A-Z' 'a-z' | sort -u | paste -sd, - || true)
       fi
