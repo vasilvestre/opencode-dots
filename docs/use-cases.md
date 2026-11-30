@@ -216,8 +216,9 @@ the workflows separable so that the question can wait.
 
 `bin/weekly-report [--days N] OWNER/REPO...` prints what the dot shipped (its `fix/` and `tend/` pull
 requests: merged, open, closed) for the repositories you name, and nothing else. Run it once per team or
-client and send each its own output, so one client never reads another's. No cost column yet: a run does not
-record its repository.
+client and send each its own output, so one client never reads another's. Each repository gets a line with the
+cost of its runs over the same days, from `bin/dots cost [--days N] [--json]` (the run logs of this machine: a
+repository another dot handles shows no cost here).
 
 ## Which server is this
 

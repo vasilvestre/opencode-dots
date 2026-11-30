@@ -130,3 +130,13 @@ data: {"kind":"workflow.failed","status":"failed"}
 		t.Fatalf("the child that failed first is the cause:\n%s", out)
 	}
 }
+
+func TestCostRefusesBadInput(t *testing.T) {
+	var out, errw bytes.Buffer
+	if code := run([]string{"cost", "--days", "0", "--state", t.TempDir()}, &out, &errw); code != 2 {
+		t.Fatalf("--days 0: exit %d, want 2", code)
+	}
+	if code := run([]string{"cost", "--state", t.TempDir()}, &out, &errw); code != 2 {
+		t.Fatalf("no run logs: exit %d, want 2 (a wrong state directory must not read as no spend)", code)
+	}
+}

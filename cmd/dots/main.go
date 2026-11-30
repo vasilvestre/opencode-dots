@@ -4,6 +4,7 @@
 //	dots runs [--failed] [--workflow W] [--limit N] [--json]
 //	dots show <id|prefix|last> [--json]
 //	dots logs <id|prefix|last> [--step S] [--kind K] [--tail N] [--json]
+//	dots cost [--days N] [--json]    what the runs of the last N days cost, per repository
 //
 // Exit codes: 0 ok, 1 the run shown failed, 2 usage or read error.
 package main
@@ -13,10 +14,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"opencode-dots/internal/spend"
 	"opencode-dots/internal/statedir"
 	"os"
+	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"opencode-dots/internal/runlog"
 )
@@ -41,6 +45,7 @@ func run(args []string, out, errw io.Writer) int {
 	step := fs.String("step", "", "logs: only this step")
 	kind := fs.String("kind", "", "logs: only events of this kind prefix, e.g. step.failed")
 	tail := fs.Int("tail", 0, "logs: only the last N events")
+	days := fs.Int("days", 7, "cost: how many days back, today included")
 
 	// Flags may follow the run reference: dots show last --json.
 	var rest []string
@@ -58,6 +63,8 @@ func run(args []string, out, errw io.Writer) int {
 	store := runlog.New(*state)
 
 	switch args[0] {
+	case "cost":
+		return costCmd(out, errw, *state, *days, *asJSON)
 	case "runs":
 		runs := store.List(runlog.Filter{Workflow: *workflow, Failed: *failed, Limit: *limit})
 		if *asJSON {
@@ -223,4 +230,40 @@ func cost(c float64) string {
 		return ""
 	}
 	return fmt.Sprintf("$%.2f", c)
+}
+
+// costCmd sums the price of the runs of the last days, per repository, from the run logs.
+func costCmd(out, errw io.Writer, state string, days int, asJSON bool) int {
+	if days < 1 {
+		fmt.Fprintln(errw, "dots: --days must be 1 or more")
+		return 2
+	}
+	total := map[string]float64{}
+	dirs := spend.TranscriptDirs(state)
+	for i := range days {
+		per, _, err := spend.Day(state, dirs, time.Now().UTC().AddDate(0, 0, -i))
+		if err != nil {
+			fmt.Fprintln(errw, "dots:", err)
+			return 2
+		}
+		for repo, usd := range per {
+			total[repo] += usd
+		}
+	}
+	if asJSON {
+		return printJSON(out, errw, total)
+	}
+	repos := make([]string, 0, len(total))
+	for r := range total {
+		repos = append(repos, r)
+	}
+	sort.Strings(repos)
+	for _, r := range repos {
+		name := r
+		if name == "" {
+			name = "(no repository)"
+		}
+		fmt.Fprintf(out, "%-40s $%.2f\n", name, total[r])
+	}
+	return 0
 }

@@ -11,7 +11,11 @@ case "$*" in
   *) echo '[]' ;;
 esac
 FAKE
-chmod +x "$w/gh"; export REPORT_GH=$w/gh
+cat > "$w/dots" <<'FAKE'
+#!/usr/bin/env bash
+echo '{"o/a":1.5}'
+FAKE
+chmod +x "$w/gh" "$w/dots"; export REPORT_GH=$w/gh REPORT_DOTS=$w/dots
 out=$(bin/weekly-report o/a o/b)
 has() { grep -q -- "$1" <<<"$out"; }
 foreign() { ! grep -q 'Human' <<<"$out"; }
@@ -19,5 +23,7 @@ check merged  has 'merged\*\*: 1'
 check title   has 'Fix a'
 check nohuman foreign # gh applies --jq itself, the filter is checked live below
 check empty   has 'Nothing'
+check cost    has 'Cost of the runs: \$1.50'
+only_a() { [ "$(grep -c 'Cost of the runs' <<<"$out")" = 1 ]; }; check cost-scoped only_a
 bad() { ! bin/weekly-report 'o/a;x' >/dev/null 2>&1; }; check badrepo bad
 exit $fail
