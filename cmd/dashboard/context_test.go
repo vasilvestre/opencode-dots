@@ -36,7 +36,7 @@ func TestContextInfo(t *testing.T) {
 
 func TestPeersInfo(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Write([]byte(`{"name":"Perso","kind":"personal"}`))
+		w.Write([]byte(`{"name":"Perso","kind":"personal","checkout":"abc1234","build":"abc1234+"}`))
 	}))
 	defer up.Close()
 	d := &dash{execDash: map[string]string{"b-up": up.URL, "a-down": "http://127.0.0.1:1"}}
@@ -49,7 +49,7 @@ func TestPeersInfo(t *testing.T) {
 	if got[0].Label != "a-down" || got[0].Up {
 		t.Fatalf("down peer: %+v", got[0])
 	}
-	if got[1] != (peer{Label: "b-up", Name: "Perso", Kind: "personal", Up: true}) {
+	if got[1] != (peer{Label: "b-up", Name: "Perso", Kind: "personal", Checkout: "abc1234", Build: "abc1234+", Up: true}) {
 		t.Fatalf("up peer: %+v", got[1])
 	}
 }

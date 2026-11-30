@@ -5,8 +5,11 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
+	"runtime/debug"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,14 +33,54 @@ func (d *dash) contextInfo(w http.ResponseWriter, r *http.Request) {
 	default:
 		kind = "personal"
 	}
-	writeJSON(w, map[string]string{"name": name, "kind": kind})
+	writeJSON(w, map[string]string{"name": name, "kind": kind, "checkout": d.checkoutCommit(), "build": buildRevision()})
+}
+
+// checkoutCommit is the commit of the repository this dashboard runs from: the prompts and workflows
+// it serves. Empty when the folder is not a git checkout.
+func (d *dash) checkoutCommit() string {
+	out, err := exec.Command("git", "-C", d.root, "rev-parse", "--short", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// buildRevision is the commit this binary was compiled from, with a "+" when the tree had edits. It
+// can differ from the checkout: push.sh ships a binary built on another machine.
+func buildRevision() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	rev, dirty := "", ""
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			if s.Value == "true" {
+				dirty = "+"
+			}
+		}
+	}
+	if len(rev) > 7 {
+		rev = rev[:7]
+	}
+	if rev == "" {
+		return ""
+	}
+	return rev + dirty
 }
 
 type peer struct {
 	Label string `json:"label"`
 	Name  string `json:"name,omitempty"`
 	Kind  string `json:"kind,omitempty"`
-	Up    bool   `json:"up"`
+	// Checkout and Build are the commits the peer runs from and was built from.
+	Checkout string `json:"checkout,omitempty"`
+	Build    string `json:"build,omitempty"`
+	Up       bool   `json:"up"`
 }
 
 // peersInfo lists the other dots this one can see (DOTS_EXECUTOR_DASHBOARDS: the tunnels to their
@@ -62,9 +105,9 @@ func (d *dash) peersInfo(w http.ResponseWriter, _ *http.Request) {
 				return
 			}
 			defer resp.Body.Close()
-			var c struct{ Name, Kind string }
+			var c struct{ Name, Kind, Checkout, Build string }
 			if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&c) == nil {
-				out[i].Name, out[i].Kind = c.Name, c.Kind
+				out[i].Name, out[i].Kind, out[i].Checkout, out[i].Build = c.Name, c.Kind, c.Checkout, c.Build
 			}
 			out[i].Up = true
 		}()
