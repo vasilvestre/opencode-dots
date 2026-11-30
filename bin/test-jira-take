@@ -32,4 +32,10 @@ t=$(bin/jira-ticket ABC-12); check ticket test "$(jq -r '.title+"|"+.body' <<<"$
 check queue  grep -q 'http://127.0.0.1:8099/queue/api/workflows/local/fix-issue/run' "$w/argv"
 check fr     grep -q '"language":"fr"' "$w/argv"
 JIRA_LANGUAGE=francais bin/jira-take > "$w/out" 2>&1; check badlang test $? = 1
+# JIRA_VERIFY adds the verify input: base64 of the block, rounds as asked; unset, no verify input at all.
+: > "$w/argv"; bin/jira-take > "$w/out" 2>&1
+noverify() { ! grep -q '"verify"' "$w/argv"; }; check noverify noverify
+: > "$w/argv"; JIRA_VERIFY=2 bin/jira-take > "$w/out" 2>&1
+v=$(grep -o '"verify":"[^"]*"' "$w/argv" | head -1 | sed 's/"verify":"//; s/"$//'); check verify test "$(printf '%s' "$v" | base64 -d 2>/dev/null | jq -c .rounds)" = 2
+JIRA_VERIFY=9 bin/jira-take > "$w/out" 2>&1; check badverify test $? = 1
 exit $fail
