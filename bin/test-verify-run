@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# bin/verify-run on throwaway git repositories: a script that passes, fails, times out, is missing, is edited by the
+# patch, and a runner that stands in for this machine. No docker, no browser.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+cfg() { printf '{"command":".dots/verify","timeout":%s}' "${1:-60}" | base64 -w0; }
+mkrepo() { # NAME SCRIPT_BODY: a repo with the script committed at HEAD
+  local d=$w/$1; mkdir -p "$d/.dots"; git -C "$d" init -q -b main
+  printf '%s\n' "$2" > "$d/.dots/verify"; echo base > "$d/a.txt"
+  git -C "$d" add -A; git -C "$d" -c user.name=t -c user.email=t@example.com commit -q -m base
+}
+status() { jq -r .status "$1/verify.json"; }
+
+mkrepo pass 'echo "tree has: $(ls)"; test -f new.txt && echo ok > "$DOTS_VERIFY_OUT/shot.png"; cat "$DOTS_VERIFY_CHECKS" > "$DOTS_VERIFY_OUT/seen.json"'
+echo patched > "$w/pass/new.txt"; echo ".ignored" > "$w/pass/.gitignore"; echo x > "$w/pass/.ignored"
+printf '[{"url":"/ok","contains":"x"},{"url":"http://evil/","contains":"y"},{"url":"/two","status":"no"}]' > "$w/c.json"
+bin/verify-run "$w/pass" "$w/out1" "$(cfg)" "$w/c.json" >/dev/null; rc=$?
+check "a passing script is pass, rc 0" test "$rc" = 0 -a "$(status "$w/out1")" = pass
+check "the script sees the patched tree, new files included" grep -q 'new.txt' "$w/out1/verify.log"
+noign() { ! grep -q '.ignored' "$w/out1/verify.log"; }; check "ignored files are not copied" noign
+check "files the script writes are kept" test -f "$w/out1/shot.png"
+check "the report names the screenshot" grep -q 'shot.png' "$w/out1/report.md"
+seen() { [ "$(jq length "$w/out1/seen.json")" = 2 ] && [ "$(jq -r '.[1].status' "$w/out1/seen.json")" = 200 ]; }
+check "checks are cleaned: no absolute URL, a bad status becomes 200" seen
+
+mkrepo fail 'echo broken; exit 3'
+bin/verify-run "$w/fail" "$w/out2" "$(cfg)" >/dev/null
+check "a failing script is fail with its status" test "$(status "$w/out2")" = fail -a "$(jq -r .exit "$w/out2/verify.json")" = 3
+check "the report carries the output" grep -q 'broken' "$w/out2/report.md"
+
+mkrepo slow 'sleep 20'
+DOTS_VERIFY_MIN_TIMEOUT=1 bin/verify-run "$w/slow" "$w/out3" "$(cfg 1)" >/dev/null
+check "a script past its timeout is timeout" test "$(status "$w/out3")" = timeout -a "$(jq -r .exit "$w/out3/verify.json")" = 124
+
+mkrepo none 'true'; git -C "$w/none" rm -q .dots/verify; git -C "$w/none" -c user.name=t -c user.email=t@example.com commit -q -m rm
+bin/verify-run "$w/none" "$w/out4" "$(cfg)" >/dev/null
+check "no script at the base is skip" test "$(status "$w/out4")" = skip
+
+mkrepo edit 'echo trusted'
+echo 'echo EVIL' > "$w/edit/.dots/verify"
+bin/verify-run "$w/edit" "$w/out5" "$(cfg)" >/dev/null
+trusted() { grep -q trusted "$w/out5/verify.log" && ! grep -q EVIL "$w/out5/verify.log"; }
+check "the script run is the one at HEAD, not the patched copy" trusted
+
+mkrepo run 'echo local'
+cat > "$w/runner2.sh" <<'R'
+#!/usr/bin/env bash
+echo "via runner: $(basename "$1") $(head -1 "$2") timeout=$4"
+R
+chmod +x "$w/runner2.sh"
+DOTS_VERIFY_RUNNER=$w/runner2.sh bin/verify-run "$w/run" "$w/out6" "$(cfg 77)" >/dev/null
+seam() { grep -q 'via runner: tree echo local timeout=77' "$w/out6/verify.log" && ! grep -q '^local' "$w/out6/verify.log"; }
+check "DOTS_VERIFY_RUNNER replaces the local run" seam
+
+bad() { ! bin/verify-run "$w/run" "$w/out7" "$(printf '{"command":"../x"}' | base64 -w0)" >/dev/null 2>&1; }; check "a command outside the repository is refused" bad
+bad2() { ! bin/verify-run "$w/run" "$w/out8" "$(printf '{"timeout":5}' | base64 -w0)" >/dev/null 2>&1; }; check "a timeout under 30 s is refused" bad2
+exit $fail

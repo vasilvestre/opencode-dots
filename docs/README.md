@@ -8,6 +8,7 @@ what is not.
 
 | Document | What it says |
 | --- | --- |
+| [verify.md](verify.md) | `verify`: run a repository's own script (tests, a stack, a browser) on a fix before a person reads it |
 | [demo.md](demo.md) | One ticket from Jira to a merged pull request, the steps to run it, what to know before showing it |
 
 ## I want to understand it

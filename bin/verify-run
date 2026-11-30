@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Verify a fix by running the repository's own script on the patched tree: its tests, a stack, a browser.
+#
+#   bin/verify-run WORKDIR OUTDIR CONFIG_B64 [CHECKS_FILE]
+#
+# WORKDIR is the checkout with the agent's edits. OUTDIR gets verify.json, report.md, verify.log and whatever
+# the script writes there (screenshots). CONFIG_B64 is the base64 of {"command": ".dots/verify", "timeout": N}.
+# CHECKS_FILE is what the agent asked to see in a browser, a JSON array of {url, contains, not_contains, status};
+# it is cleaned and handed to the script in $DOTS_VERIFY_CHECKS.
+#
+# Which script runs: the one committed at HEAD of the checkout (the default branch), never the copy in the
+# patch, so an edited script does not run on the worker. It runs in a copy of the patched tree (tracked and new
+# files, no .git), with these variables: DOTS_VERIFY_OUT, DOTS_VERIFY_CHECKS, DOTS_VERIFY_TIMEOUT.
+#
+# Where it runs is one seam: with DOTS_VERIFY_RUNNER set, that command is run instead as
+#   $DOTS_VERIFY_RUNNER TREE SCRIPT OUTDIR TIMEOUT CHECKS
+# and must run SCRIPT in TREE with the same variables and exit with its status, so a microVM or another host
+# can stand in for this machine. Without it the script runs here and needs whatever it uses (docker, a browser).
+#
+# Exit: 0 always when the verification ran, whatever its result (read verify.json: pass, fail, timeout,
+# skip). A usage error is 2. The result is data for a person: this never blocks a run.
+set -uo pipefail
+[ $# -ge 3 ] || { echo "usage: verify-run WORKDIR OUTDIR CONFIG_B64 [CHECKS_FILE]" >&2; exit 2; }
+work=$1 out=$2 cfg=$3 checks_in=${4:-}
+[ -d "$work/.git" ] || [ -f "$work/.git" ] || { echo "verify-run: $work is not a checkout" >&2; exit 2; }
+conf=$(printf '%s' "$cfg" | base64 -d 2>/dev/null) && jq -e 'type == "object"' <<<"$conf" >/dev/null 2>&1 \
+  || { echo "verify-run: the config is not base64 JSON" >&2; exit 2; }
+script=$(jq -r '.command // ".dots/verify"' <<<"$conf")
+timeout_s=$(jq -r '.timeout // 900' <<<"$conf")
+case $script in /*|*..*|*[[:space:]]*|'') echo "verify-run: bad command path '$script'" >&2; exit 2 ;; esac
+min_s=${DOTS_VERIFY_MIN_TIMEOUT:-30}
+[[ $timeout_s =~ ^[0-9]+$ ]] && [ "$timeout_s" -ge "$min_s" ] && [ "$timeout_s" -le 3600 ] \
+  || { echo "verify-run: timeout must be $min_s to 3600 seconds" >&2; exit 2; }
+
+rm -rf "$out"; mkdir -p "$out"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+start=$(date +%s)
+finish() { # STATUS EXIT NOTE
+  local secs=$(( $(date +%s) - start ))
+  jq -n --arg status "$1" --argjson exit "$2" --arg note "$3" --argjson seconds "$secs" \
+    '{status: $status, exit: $exit, seconds: $seconds, note: $note}' > "$out/verify.json"
+  {
+    printf '## Verification: %s\n\n' "$1"
+    [ -z "$3" ] || printf '%s\n\n' "$3"
+    if [ -s "$out/verify.log" ]; then printf 'Output of `%s` (%ss):\n\n```\n' "$script" "$secs"; tail -c 6000 "$out/verify.log"; printf '\n```\n'; fi
+    shots=$(cd "$out" && ls ./*.png 2>/dev/null | sed 's#^\./##' | paste -sd, -)
+    [ -z "$shots" ] || printf '\nScreenshots kept next to this report: %s\n' "$shots"
+  } > "$out/report.md"
+  echo "verify: $1 (${secs}s)"
+}
+
+# The script comes from HEAD, not from the working tree the agent edited.
+if ! git -C "$work" cat-file -e "HEAD:$script" 2>/dev/null; then
+  finish skip 0 "No \`$script\` at the base of this repository, so nothing could be run."
+  exit 0
+fi
+git -C "$work" show "HEAD:$script" > "$tmp/verify.sh"
+
+# The patched tree: tracked and new files that are not ignored, no .git, no credential.
+mkdir "$tmp/tree"
+git -C "$work" ls-files -co --exclude-standard -z | tar -C "$work" --null -T - -cf - 2>/dev/null | tar -C "$tmp/tree" -xf -
+
+# What the agent asked to see, cleaned: at most 20 checks, paths only, short strings.
+checks="$out/checks.json"
+if [ -n "$checks_in" ] && [ -s "$checks_in" ]; then
+  jq -c '[ .[:20][] | select(type == "object" and ((.url // "") | type == "string") and ((.url // "") | startswith("/")) and ((.url | length) < 300))
+           | {url, status: ((.status // 200) | if type == "number" then . else 200 end),
+              contains: ((.contains // null) | if type == "string" then .[0:300] else null end),
+              not_contains: ((.not_contains // null) | if type == "string" then .[0:300] else null end)} ]' \
+    "$checks_in" > "$checks" 2>/dev/null || echo '[]' > "$checks"
+else
+  echo '[]' > "$checks"
+fi
+
+export DOTS_VERIFY_OUT=$out DOTS_VERIFY_CHECKS=$checks DOTS_VERIFY_TIMEOUT=$timeout_s
+if [ -n "${DOTS_VERIFY_RUNNER:-}" ]; then
+  timeout "$timeout_s" $DOTS_VERIFY_RUNNER "$tmp/tree" "$tmp/verify.sh" "$out" "$timeout_s" "$checks" > "$out/verify.log" 2>&1
+else
+  ( cd "$tmp/tree" && timeout "$timeout_s" bash "$tmp/verify.sh" ) > "$out/verify.log" 2>&1
+fi
+rc=$?
+if [ "$(wc -c < "$out/verify.log")" -gt 200000 ]; then
+  tail -c 200000 "$out/verify.log" > "$out/verify.log.cut" && mv "$out/verify.log.cut" "$out/verify.log"
+fi
+case $rc in
+  0) finish pass 0 "" ;;
+  124) finish timeout 124 "The script did not finish in ${timeout_s}s." ;;
+  *) finish fail "$rc" "The script exited with status $rc." ;;
+esac
+exit 0

@@ -74,6 +74,12 @@ inputs:
     default: ""
     description: base64 of the repository's sandbox block (patch guard and container test before a push); empty means no check, ADR 0032
 
+  - name: verify
+    type: string
+    required: false
+    default: ""
+    description: base64 of the repository's verify block (run the repository's .dots/verify on the patched tree, tests and a browser, and put the result in the pull request text); empty means off
+
 states:
   initial: budget_check
 
@@ -183,6 +189,11 @@ states:
           *) printf '\nLanguage: write answer.md in the language with ISO code "%s". fix.md, the pull request text, stays English.\n' "$lang" >> "$d/source-note.md" ;;
         esac
       fi
+      # A repository that verifies its changes tells the agent how: a test in tests/, checks for a browser.
+      rm -f "$d/verify-note.md" "$d/checks.json"
+      if [ -n "{{.inputs.verify}}" ]; then
+        cp "${DOTS_HOME:-/work}/prompts/fix-issue-verify.md" "$d/verify-note.md"
+      fi
     timeout: 300
     on_success: classify_check
     on_failure: error
@@ -291,7 +302,7 @@ states:
       repo: "{{.inputs.repo}}"
       issue: "{{.inputs.issue}}"
     timeout: 1700
-    on_success: push
+    on_success: verify
     on_failure: error
 
   fix_external:
@@ -301,8 +312,33 @@ states:
       repo: "{{.inputs.repo}}"
       issue: "{{.inputs.issue}}"
     timeout: 1700
-    on_success: push
+    on_success: verify
     on_failure: error
+
+  # Verification: with a `verify` input, run the repository's own script on the patched tree (tests, a stack,
+  # a browser) and put the result in the pull request text and the answer, so the person who releases the
+  # change sees whether it worked. It never blocks: a failed verification is information, not a stop.
+  # With no input this prints a line and the run goes on as before. See docs/verify.md.
+  verify:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      iss={{.inputs.issue}}
+      d=${STATE_DIR:-/state}/fix/$repo/issue-$iss
+      work="$d/work"
+      rm -rf "$d/verify"
+      [ -n "{{.inputs.verify}}" ] || { echo "verify: off"; exit 0; }
+      [ -n "$(git -C "$work" status --porcelain)" ] || { echo "verify: no change to verify"; exit 0; }
+      "${DOTS_HOME:-/work}/bin/verify-run" "$work" "$d/verify" "{{.inputs.verify}}" "$d/checks.json" || true
+      [ -s "$d/verify/report.md" ] || exit 0
+      if [ -s "$d/fix.md" ]; then { printf '\n\n'; cat "$d/verify/report.md"; } >> "$d/fix.md"; fi
+      if [ -s "$d/answer.md" ]; then
+        { printf '\n\nVerification: %s' "$(jq -r .status "$d/verify/verify.json")"; } >> "$d/answer.md"
+      fi
+    timeout: 3700
+    on_success: push
+    on_failure: push
 
   push:
     type: step
