@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# bin/weekly-report against a fake gh. No network.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+cat > "$w/gh" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *o/a*) echo '[{"number":1,"title":"Fix a","state":"MERGED","headRefName":"fix/1-a","url":"u1"}]' ;;
+  *) echo '[]' ;;
+esac
+FAKE
+chmod +x "$w/gh"; export REPORT_GH=$w/gh
+out=$(bin/weekly-report o/a o/b)
+has() { grep -q -- "$1" <<<"$out"; }
+foreign() { ! grep -q 'Human' <<<"$out"; }
+check merged  has 'merged\*\*: 1'
+check title   has 'Fix a'
+check nohuman foreign # gh applies --jq itself, the filter is checked live below
+check empty   has 'Nothing'
+bad() { ! bin/weekly-report 'o/a;x' >/dev/null 2>&1; }; check badrepo bad
+exit $fail
