@@ -107,7 +107,7 @@ an opt-in label by a human, a second label by the machine as the dedupe). `bin/j
 runs every 5 minutes as the `jira-take` task of `deploy/tick/<role>.tasks`, when `~/.config/dots/jira.env` exists; autonomy defaults to `propose`) lists `labels = dots AND labels != dots-taken` per `jira.list` line,
 labels the ticket `dots-taken`, starts `fix-issue` through the awf API with `ticket: ABC-12` and
 `issue: ABC-12`, and `bin/jira-note` says so on the ticket. With a `ticket`, fix-issue reads the ticket
-through `bin/jira-ticket`, the pull request body says `Jira: ABC-12` instead of `Closes #N`, the pull
+through `bin/jira-ticket`, the pull request body says `Source: jira:ABC-12` instead of `Closes #N`, the pull
 request link and any answer go back as a ticket comment (internal on Jira Service Management: the
 `sd.public.comment` property; on a classic project it is visible to anyone who sees the ticket).
 `JIRA_LANGUAGE` (`auto` by default: the answer on the ticket follows the ticket's own language; `fr`, `en`, ...
@@ -115,7 +115,7 @@ force one) reaches the agent through `source-note.md`; the pull request text sta
 `JIRA_QUEUE=http://127.0.0.1:8099/queue` puts the run in the job queue (`docs/remote.md`) instead of this
 machine's awf, so the first worker allowed on the repository takes it. Held records (`propose`) stay on the machine
 that ran it: a worker does not send them back yet.
-`bin/jira-follow` (a tick task too, every 5 minutes) finds the pull request of each `dots-taken` ticket by the `Jira: KEY`
+`bin/jira-follow` (a tick task too, every 5 minutes) finds the pull request of each `dots-taken` ticket by the `Source: jira:KEY`
 line of its body; once it is merged or closed it labels the ticket `dots-done` and writes one note with the link.
 It never changes a ticket's status. Polling, not a webhook: nothing listens on a public address (ztick, an outbound
 scheduler, may later re-check a ticket after a delay).
@@ -131,3 +131,10 @@ Every write is a shell step and never fatal; `AUTONOMY=observe` writes nothing. 
 - No attachments, links between issues, sub-tasks
   or sprint data.
 - Jira Server webhooks that use the v2 wiki markup are read as plain text, not parsed.
+
+## The work item line
+
+A pull request names its work item with one line, `Source: <tracker>:<key>` (`jira:ABC-12`, `sentry:123`,
+`advisory:GHSA-x@o/r`). `bin/source-ref` reads a body on stdin and prints that reference; `review-pr` uses it to
+decide the branch is its own and `jira-follow` to find a ticket's pull request. `Closes #N` (read as `github:N`)
+and `Jira: KEY` stay readable for older pull requests. A new source writes its line and needs no other change.
