@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# bin/prune-state on a temporary state directory.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+s=$w/state
+mkdir -p "$s/reviews/pr1-aaa" "$s/reviews/pr1-bbb" "$s/reviews/pr1" "$s/replies/pr9" "$s/fix/o/r/issue-1" "$s/fix/o/r/issue-2" \
+  "$s/held/x" "$s/tend/o/r"
+touch "$s/tend/o/r/lessons.md"
+for d in reviews/pr1-aaa replies/pr9 fix/o/r/issue-1 reviews/pr1 held/x tend/o/r; do touch -d '200 days ago' "$s/$d"; done
+export STATE_DIR=$s
+dry3() { bin/prune-state --days 90 | grep -q '(add --apply) 3 folder'; }; check dry-count dry3
+there() { [ -e "$s/$1" ]; }
+check dry-kept there reviews/pr1-aaa
+bin/prune-state --days 90 --apply >/dev/null
+gone() { [ ! -e "$s/$1" ]; }
+check old-review gone reviews/pr1-aaa
+check old-reply  gone replies/pr9
+check old-fix    gone fix/o/r/issue-1
+check new-review there reviews/pr1-bbb
+check new-fix    there fix/o/r/issue-2
+check pr-state   there reviews/pr1
+check held       there held/x
+check lessons    there tend/o/r/lessons.md
+bad() { ! bin/prune-state --days 0 >/dev/null 2>&1; }; check bad-days bad
+exit $fail

@@ -9,6 +9,7 @@ what is not.
 | Document | What it says |
 | --- | --- |
 | [use-cases.md](use-cases.md) | Every use case (one person, a team, several dots, a company), and the state of each |
+| [retention.md](retention.md) | `bin/prune-state`: delete finished run folders older than N days; what it does not cover |
 | [decisions-to-take.md](decisions-to-take.md) | What is decided, what is open, what only the owner can do |
 | [workflows.md](workflows.md) | Each workflow: trigger, inputs, steps, a skeleton to write your own |
 | [store.md](store.md) | The control-plane database: work items, claims, links, audit, workers |

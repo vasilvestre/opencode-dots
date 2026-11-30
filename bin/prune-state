@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Retention: delete run folders older than N days. Dry run unless --apply.
+#
+#   bin/prune-state [--days N] [--apply]        N defaults to 90 (PRUNE_DAYS)
+#
+# Only the folders of finished runs: reviews/pr<N>-<sha>, replies/pr<N>, fix/<owner>/<repo>/issue-<K>.
+# Never held records, tend lessons and memory, workspace, databases or logs. A folder counts by its own
+# modification time. This is retention by age, not a purge of one repository or person: those
+# folders are not keyed by repository (see docs/retention.md).
+set -euo pipefail
+days=${PRUNE_DAYS:-90} apply=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --days) days=${2:?--days needs a number}; shift 2 ;;
+    --apply) apply=1; shift ;;
+    *) echo "usage: prune-state [--days N] [--apply]" >&2; exit 2 ;;
+  esac
+done
+[[ $days =~ ^[0-9]+$ && $days -ge 1 ]] || { echo "prune-state: --days must be 1 or more" >&2; exit 2; }
+state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
+[ -d "$state" ] || { echo "prune-state: no state directory at $state" >&2; exit 2; }
+n=0
+while IFS= read -r -d '' d; do
+  n=$((n + 1))
+  if [ "$apply" = 1 ]; then rm -rf -- "$d"; echo "removed ${d#"$state"/}"; else echo "would remove ${d#"$state"/}"; fi
+done < <(
+  find "$state/reviews" -mindepth 1 -maxdepth 1 -type d -name 'pr*-*' -mtime "+$days" -print0 2>/dev/null
+  find "$state/replies" -mindepth 1 -maxdepth 1 -type d -name 'pr*' -mtime "+$days" -print0 2>/dev/null
+  find "$state/fix" -mindepth 3 -maxdepth 3 -type d -name 'issue-*' -mtime "+$days" -print0 2>/dev/null
+)
+[ "$apply" = 1 ] && verb=removed || verb="would remove (add --apply)"
+echo "prune-state: $verb $n folder(s) older than $days days"
