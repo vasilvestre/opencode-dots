@@ -16,6 +16,10 @@ Read these with your read tool:
 - verify-note.md in the same directory, if it exists: this repository tries your change in a
   browser and its tests; it asks for a test and a checks.json, and wins over the rules
   about tests below.
+- verify-feedback.md in the same directory, if it exists: your last attempt was tried and failed,
+  and this is the report. Your edits are still in the checkout: find the cause of the failure and
+  fix it there instead of starting over, then rewrite fix.md, answer.md, worklog.md and checks.json.
+  Never claim something the report disproves.
 
 When a tower memory tool is available, also search it for
 "{{.inputs.repo}}#{{.inputs.issue}}" and open the hits that matter with

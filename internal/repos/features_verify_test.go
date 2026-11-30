@@ -18,6 +18,9 @@ func TestVerifyKeyChecks(t *testing.T) {
 		{"absolute command", map[string]any{"command": "/bin/sh"}, false},
 		{"command leaving the repository", map[string]any{"command": "../x"}, false},
 		{"command with a space", map[string]any{"command": "my verify"}, false},
+		{"rounds in range", map[string]any{"rounds": 2}, true},
+		{"rounds 0", map[string]any{"rounds": 0}, false},
+		{"rounds too many", map[string]any{"rounds": 9}, false},
 		{"timeout too short", map[string]any{"timeout": 5}, false},
 		{"timeout too long", map[string]any{"timeout": 9999}, false},
 		{"unknown key", map[string]any{"network": "on"}, false},
@@ -38,10 +41,10 @@ func TestVerifyInputDefaultsAndBlock(t *testing.T) {
 		}
 		return string(b)
 	}
-	if got := dec(verifyInput(&Resolved{Values: map[string]any{"verify": true}})); got != `{"command":".dots/verify","timeout":900}` {
+	if got := dec(verifyInput(&Resolved{Values: map[string]any{"verify": true}})); got != `{"command":".dots/verify","rounds":3,"timeout":900}` {
 		t.Errorf("true: %s", got)
 	}
-	if got := dec(verifyInput(&Resolved{Values: map[string]any{"verify": map[string]any{"timeout": 1200}}})); got != `{"command":".dots/verify","timeout":1200}` {
+	if got := dec(verifyInput(&Resolved{Values: map[string]any{"verify": map[string]any{"timeout": 1200}}})); got != `{"command":".dots/verify","rounds":3,"timeout":1200}` {
 		t.Errorf("block: %s", got)
 	}
 	if got := verifyInput(&Resolved{Values: map[string]any{}}); got != "" {

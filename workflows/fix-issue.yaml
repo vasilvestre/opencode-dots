@@ -190,7 +190,7 @@ states:
         esac
       fi
       # A repository that verifies its changes tells the agent how: a test in tests/, checks for a browser.
-      rm -f "$d/verify-note.md" "$d/checks.json"
+      rm -f "$d/verify-note.md" "$d/checks.json" "$d/verify-feedback.md" "$d/verify.round"
       if [ -n "{{.inputs.verify}}" ]; then
         cp "${DOTS_HOME:-/work}/prompts/fix-issue-verify.md" "$d/verify-note.md"
       fi
@@ -332,11 +332,48 @@ states:
       [ -n "$(git -C "$work" status --porcelain)" ] || { echo "verify: no change to verify"; exit 0; }
       "${DOTS_HOME:-/work}/bin/verify-run" "$work" "$d/verify" "{{.inputs.verify}}" "$d/checks.json" || true
       [ -s "$d/verify/report.md" ] || exit 0
+      # A round after the first finds the last report still at the end of the files: replace it.
+      for f in "$d/fix.md" "$d/answer.md"; do
+        [ -s "$f" ] && sed -i '/^## Verification: /,$d; /^Verification: /,$d' "$f" || true
+      done
       if [ -s "$d/fix.md" ]; then { printf '\n\n'; cat "$d/verify/report.md"; } >> "$d/fix.md"; fi
       if [ -s "$d/answer.md" ]; then
         { printf '\n\nVerification: %s' "$(jq -r .status "$d/verify/verify.json")"; } >> "$d/answer.md"
       fi
     timeout: 3700
+    on_success: verify_next
+    on_failure: push
+
+  # The loop: a verification that failed sends the agent back to its own edits with the report, up to `rounds`
+  # attempts in all (default 3). A timeout is not retried: it says the machine, not the change, is the problem.
+  verify_next:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      iss={{.inputs.issue}}
+      d=${STATE_DIR:-/state}/fix/$repo/issue-$iss
+      rm -f "$d/verify-feedback.md"
+      [ -n "{{.inputs.verify}}" ] && [ -s "$d/verify/verify.json" ] || { printf DONE; exit 0; }
+      status=$(jq -r .status "$d/verify/verify.json")
+      round=$(cat "$d/verify.round" 2>/dev/null || echo 1)
+      max=$(printf '%s' "{{.inputs.verify}}" | base64 -d 2>/dev/null | jq -r '.rounds // 3' 2>/dev/null || echo 3)
+      if [ "$status" = fail ] && [ "$round" -lt "$max" ] && [ -n "$(git -C "$d/work" status --porcelain)" ]; then
+        echo $((round + 1)) > "$d/verify.round"
+        {
+          printf 'Attempt %s of %s failed its verification. Your edits are still in the checkout.\n\n' "$round" "$max"
+          cat "$d/verify/report.md"
+        } > "$d/verify-feedback.md"
+        echo "verify: attempt $round failed, sending the agent back ($((round + 1)) of $max)"
+        printf RETRY
+      else
+        echo "verify: $status after $round attempt(s)"
+        printf DONE
+      fi
+    timeout: 60
+    transitions:
+      - when: 'states.verify_next.Output contains "RETRY"'
+        goto: route
     on_success: push
     on_failure: push
 

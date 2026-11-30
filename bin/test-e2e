@@ -1318,6 +1318,44 @@ section_budget() {
   case_done
 }
 
+section_verify() {
+  say "== fix-issue: verify loop =="
+  local script='if grep -q good src.txt; then echo "page ok"; else echo "page broken: no good in src.txt"; exit 1; fi'
+  local cfg rounds1 rounds3
+  cfg() { printf '{"command":".dots/verify","timeout":30,"rounds":%s}' "$1" | base64 -w0; }
+  fixes() { grep -c '^agent fix' "$T/fake/agent.steps"; }
+
+  E2E_VERIFY_SCRIPT=$script case_new "verify: loop to a pass"
+  FAKE_FIX=verify-loop DOTS_VERIFY_MIN_TIMEOUT=1 run_wf fix-issue repo=$REPO issue=7 "verify=$(cfg 3)"
+  check "verify loop: the run succeeds" test "$RC" = 0
+  check "verify loop: the agent ran twice" test "$(fixes)" = 2
+  check "verify loop: the second attempt saw the report" test -s "$T/fake/agent.feedback"
+  check "verify loop: the final report says pass" grep -q '## Verification: pass' "$T/state/fix/$REPO/issue-7/fix.md"
+  check "verify loop: one report only in the pull request text" test "$(grep -c '^## Verification' "$T/state/fix/$REPO/issue-7/fix.md")" = 1
+  check "verify loop: the pull request is created" gh_once '^gh pr create'
+  case_done
+
+  E2E_VERIFY_SCRIPT=$script case_new "verify: one round"
+  FAKE_FIX=verify-loop DOTS_VERIFY_MIN_TIMEOUT=1 run_wf fix-issue repo=$REPO issue=7 "verify=$(cfg 1)"
+  check "verify one round: the run succeeds" test "$RC" = 0
+  check "verify one round: the agent ran once" test "$(fixes)" = 1
+  check "verify one round: the failure is in the pull request text" grep -q '## Verification: fail' "$T/state/fix/$REPO/issue-7/fix.md"
+  case_done
+
+  E2E_VERIFY_SCRIPT=$script case_new "verify: off"
+  FAKE_FIX=verify-loop run_wf fix-issue repo=$REPO issue=7
+  check "verify off: the agent ran once" test "$(fixes)" = 1
+  check "verify off: no verification folder" test ! -e "$T/state/fix/$REPO/issue-7/verify"
+  check "verify off: no report in the pull request text" bash -c "! grep -q Verification $T/state/fix/$REPO/issue-7/fix.md"
+  case_done
+
+  case_new "verify: no script"
+  FAKE_FIX=verify-loop DOTS_VERIFY_MIN_TIMEOUT=1 run_wf fix-issue repo=$REPO issue=7 "verify=$(cfg 3)"
+  check "verify with no script: skipped, the agent ran once" test "$(fixes)" = 1
+  check "verify with no script: the report says skip" grep -q '## Verification: skip' "$T/state/fix/$REPO/issue-7/fix.md"
+  case_done
+}
+
 want fix-issue && section_fix_issue
 want race && section_race
 want classify && section_classify
@@ -1327,4 +1365,5 @@ want baseline && section_baseline
 want upstream && section_upstream
 want identity && section_identity
 want budget && section_budget
+want verify && section_verify
 summary
