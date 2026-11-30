@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,5 +31,25 @@ func TestContextInfo(t *testing.T) {
 	t.Setenv("DOTS_CONTEXT_KIND", "nonsense")
 	if body := get().Body.String(); !strings.Contains(body, `"kind":"personal"`) {
 		t.Fatalf("unknown kind should be personal: %s", body)
+	}
+}
+
+func TestPeersInfo(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"name":"Perso","kind":"personal"}`))
+	}))
+	defer up.Close()
+	d := &dash{execDash: map[string]string{"b-up": up.URL, "a-down": "http://127.0.0.1:1"}}
+	rec := httptest.NewRecorder()
+	d.peersInfo(rec, httptest.NewRequest(http.MethodGet, "/api/peers", nil))
+	var got []peer
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 2 {
+		t.Fatalf("body %s: %v", rec.Body, err)
+	}
+	if got[0].Label != "a-down" || got[0].Up {
+		t.Fatalf("down peer: %+v", got[0])
+	}
+	if got[1] != (peer{Label: "b-up", Name: "Perso", Kind: "personal", Up: true}) {
+		t.Fatalf("up peer: %+v", got[1])
 	}
 }
