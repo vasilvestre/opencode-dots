@@ -53,6 +53,13 @@ inputs:
   - name: event
     type: string
     required: false
+  - name: language
+    type: string
+    required: false
+    default: ""
+    description: language of the answer posted on a ticket (fr, en, ... or auto for the ticket's own language); empty means auto. The pull request text stays English
+    validation:
+      pattern: '^(auto|[a-z]{2})?$'
   - name: ticket
     type: string
     required: false
@@ -168,7 +175,14 @@ states:
       [ -f "$tend/lessons.md" ] && cp "$tend/lessons.md" "$d/lessons.md" || true
       [ -f "$tend/memory.md" ] && cp "$tend/memory.md" "$d/memory.md" || true
       # A ticket reads differently from an issue: the agent gets the note of its source.
-      [ -z "{{.inputs.ticket}}" ] || cp "${DOTS_HOME:-/work}/prompts/fix-issue-source-jira.md" "$d/source-note.md"
+      if [ -n "{{.inputs.ticket}}" ]; then
+        cp "${DOTS_HOME:-/work}/prompts/fix-issue-source-jira.md" "$d/source-note.md"
+        lang="{{.inputs.language}}"
+        case "${lang:-auto}" in
+          auto) printf '\nLanguage: write answer.md in the language the ticket is written in. fix.md, the pull request text, stays English.\n' >> "$d/source-note.md" ;;
+          *) printf '\nLanguage: write answer.md in the language with ISO code "%s". fix.md, the pull request text, stays English.\n' "$lang" >> "$d/source-note.md" ;;
+        esac
+      fi
     timeout: 300
     on_success: classify_check
     on_failure: error

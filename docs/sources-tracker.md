@@ -110,6 +110,11 @@ labels the ticket `dots-taken`, starts `fix-issue` through the awf API with `tic
 through `bin/jira-ticket`, the pull request body says `Jira: ABC-12` instead of `Closes #N`, the pull
 request link and any answer go back as a ticket comment (internal on Jira Service Management: the
 `sd.public.comment` property; on a classic project it is visible to anyone who sees the ticket).
+`JIRA_LANGUAGE` (`auto` by default: the answer on the ticket follows the ticket's own language; `fr`, `en`, ...
+force one) reaches the agent through `source-note.md`; the pull request text stays English.
+`JIRA_QUEUE=http://127.0.0.1:8099/queue` puts the run in the job queue (`docs/remote.md`) instead of this
+machine's awf, so the first worker allowed on the repository takes it. Held records (`propose`) stay on the machine
+that ran it: a worker does not send them back yet.
 Every write is a shell step and never fatal; `AUTONOMY=observe` writes nothing. Tests:
 `bin/test-jira-take`, `bin/test-jira-note`. Not run against a real Jira yet.
 

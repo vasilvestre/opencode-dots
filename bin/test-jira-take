@@ -20,10 +20,16 @@ bin/jira-take > "$w/out" 2>&1
 check started   grep -q 'ABC-12 -> acme/shop started' "$w/out"
 check labelled  grep -q 'dots-taken' "$w/argv"
 check input     grep -q '"ticket":"ABC-12"' "$w/argv"
+check lang    grep -q '"language":"auto"' "$w/argv"
 noforeign() { ! grep -q OTHER-1 "$w/out"; }; check noforeign noforeign
 check noted     grep -q 'issue/ABC-12/comment' "$w/argv"
 : > "$w/argv"; AWF_CODE=500 bin/jira-take > "$w/out" 2>&1; rc=$?
 check awf-fail  test $rc = 1
 check unlabel   grep -q '"remove":"dots-taken"' "$w/argv"
 t=$(bin/jira-ticket ABC-12); check ticket test "$(jq -r '.title+"|"+.body' <<<"$t")" = "Fix it|details"
+# With JIRA_QUEUE the run goes to the job queue, not to this machine's awf; a language is passed on.
+: > "$w/argv"; JIRA_QUEUE=http://127.0.0.1:8099/queue JIRA_LANGUAGE=fr bin/jira-take > "$w/out" 2>&1
+check queue  grep -q 'http://127.0.0.1:8099/queue/api/workflows/local/fix-issue/run' "$w/argv"
+check fr     grep -q '"language":"fr"' "$w/argv"
+JIRA_LANGUAGE=francais bin/jira-take > "$w/out" 2>&1; check badlang test $? = 1
 exit $fail
