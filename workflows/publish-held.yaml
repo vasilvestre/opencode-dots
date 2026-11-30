@@ -192,10 +192,13 @@ states:
         merge) die "refused: a merge is not releasable this way" ;;
         *) die "refused: malformed record, unknown action" ;;
       esac
-      printf '%s' "$ref" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+$' \
+      # #N is a GitHub issue or pull request; #KEY-N is a Jira ticket of that repository's project.
+      printf '%s' "$ref" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#([0-9]+|[A-Z][A-Z0-9]+-[0-9]+)$' \
         || die "refused: malformed record, bad ref"
       repo=${ref%%#*}
       num=${ref##*#}
+      ticket=
+      case "$num" in *[!0-9]*) ticket=$num ;; esac
       [ -n "$artifact" ] && [ "$artifact" != none ] || die "refused: malformed record, no artifact"
       [ -s "$artifact" ] || die "refused: the artifact is missing or empty"
       art=$(realpath "$artifact")
@@ -249,11 +252,19 @@ states:
 
       case "$action" in
         comment)
-          gh issue comment "$num" --repo "$repo" --body-file "$art"
+          if [ -n "$ticket" ]; then
+            # jira-note never fails a run, so read what it says: a comment that did not land is not released.
+            out=$("${DOTS_HOME:-/work}/bin/jira-note" "$ticket" - < "$art" 2>&1) || true
+            echo "$out"
+            case "$out" in *" commented"*) ;; *) die "refused: the comment did not reach $ticket, the record is kept" ;; esac
+          else
+            gh issue comment "$num" --repo "$repo" --body-file "$art"
+          fi
           ;;
 
         push)
           if [ -z "$branch" ]; then
+            [ -z "$ticket" ] || die "refused: the record names no branch and $ref is a ticket, not a pull request"
             pr=$(gh pr view "$num" --repo "$repo" --json headRefName,headRepository,headRepositoryOwner,state 2>/dev/null) \
               || die "refused: the record names no branch and $ref is not a pull request"
             [ "$(printf '%s' "$pr" | jq -r .state)" = OPEN ] || die "refused: $ref is not open"
@@ -304,9 +315,11 @@ states:
           prtitle=$(head -1 "$art")
           cp "$art" "$tmp/body.md"
           [ -z "$closes" ] || printf '\n\nCloses #%s\n' "$closes" >> "$tmp/body.md"
+          [ -z "$ticket" ] || printf '\n\nJira: %s\n' "$ticket" >> "$tmp/body.md"
           url=$(gh pr create --repo "$repo" --head "$branch" --base "$base" \
             --title "$prtitle" --body-file "$tmp/body.md" | tail -1)
           echo "opened $url"
+          [ -z "$ticket" ] || "${DOTS_HOME:-/work}/bin/jira-note" "$ticket" "Pull request: $url" || true
           ;;
       esac
 
