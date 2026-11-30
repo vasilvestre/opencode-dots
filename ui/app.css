@@ -727,3 +727,11 @@ details.help[open] > summary { margin-bottom: 8px; }
 :root[data-context="client"] { --ctx: #c0392b; }
 :root[data-context] body { border-top: 4px solid var(--ctx); }
 .ctx { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: #fff; background: var(--ctx); white-space: nowrap; }
+.ctx-box { display: inline-flex; align-items: center; gap: 8px; }
+.peer { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.peer i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.peer[data-kind="personal"] i { background: #2f6fed; }
+.peer[data-kind="company"] i { background: #d9822b; }
+.peer[data-kind="client"] i { background: #c0392b; }
+.peer[data-kind="down"] { opacity: .6; }
+@media (max-width: 760px) { .peer { display: none; } }

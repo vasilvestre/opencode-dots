@@ -190,7 +190,7 @@ func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 		"/api/repos/config": true, "/api/ask": true, "/api/ask/answer": true, "/api/files": true,
 		"/api/models": true, "/api/links/accept": true, "/api/links/decline": true,
 		"/api/links/split": true, "/api/workers": true, "/api/autonomy/release": true,
-		"/api/health": true, "/api/notifications": true, "/api/source": true, "/api/save": true,
+		"/api/health": true, "/api/peers": true, "/api/notifications": true, "/api/source": true, "/api/save": true,
 		"/awf/": true, "/api/queue": true, "/api/queue/workers": true, "/api/pause": true, "/api/checkouts": true, "/api/checkouts/clone": true, "/queue/api/workflows/": true, "/queue/api/executions/": true, "/queue/api/executions": true, "/queue/api/history": true, "/api/worker-tokens": true, "/api/worker-tokens/revoke": true,
 	}
 	src, err := os.ReadFile("routes.go")

@@ -224,4 +224,4 @@ record its repository.
 A server can name itself so a person with several never mistakes one for another (ADR 0029, case C1). Set
 `DOTS_CONTEXT_NAME` (a short label) and `DOTS_CONTEXT_KIND` (`personal`, `company` or `client`) in the dashboard's
 environment: the page gets a coloured bar across the top and a badge in the header, blue, orange or red by kind.
-Without a name the page is unchanged. A view that shows counts and states across servers is not built.
+Without a name the page is unchanged. On the owner view, one coloured dot per connected server follows the badge (its kind when it answers, grey when not): the dashboard asks `/api/context` of each `DOTS_EXECUTOR_DASHBOARDS` entry and reads nothing else. A view of counts and states across servers is not built.
