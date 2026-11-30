@@ -124,7 +124,14 @@ states:
       floor="${DOTS_HOME:-/work}/workflows/data/classify-floor.txt"
       [ -r "$floor" ] || { echo "floor file $floor missing: refusing to classify" >&2; exit 1; }
 
-      # 1. Validate the agent's answer. Nothing is repaired: a bad answer fails.
+      # 1. Validate the agent's answer. Nothing is repaired: a bad answer fails. One exception: the keys
+      #    this step writes itself (agent_level, floor, classified_at) mean nothing coming from the agent. An
+      #    agent that read an earlier result in the same folder copies them, and a good rating was lost to it,
+      #    so they are dropped before the check.
+      if [ -f "$w/answer.json" ] && jq -e 'type == "object"' "$w/answer.json" >/dev/null 2>&1; then
+        jq 'del(.agent_level, .floor, .classified_at)' "$w/answer.json" > "$w/answer.json.clean" \
+          && mv "$w/answer.json.clean" "$w/answer.json"
+      fi
       #    The one exception is a justification over 400 characters, which the
       #    compose step cuts: a real run wrote 420 and lost a good rating to it.
       jq -e '

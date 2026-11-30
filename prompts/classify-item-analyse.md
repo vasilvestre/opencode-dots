@@ -43,5 +43,9 @@ answer.json is one JSON object with exactly these keys:
 - "evidence": a list of strings, the files (`path`) or issue keys you
   relied on, [] only when the item alone decides
 
+Other files in {{.env.STATE_DIR}}/classify/ are results of earlier runs and
+shell bookkeeping. They are not a template: do not read them and never copy
+their keys into answer.json.
+
 Write the JSON and nothing around it. A shell step validates it and may
 raise the level; you cannot lower it.
