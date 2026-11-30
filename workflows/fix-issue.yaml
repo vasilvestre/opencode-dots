@@ -102,8 +102,29 @@ states:
     transitions:
       - when: 'states.budget_check.Output contains "BUDGET_STOP"'
         goto: done
-    on_success: fetch
+    on_success: pickup
     on_failure: error
+
+  # Says on the issue that a dot took it (docs/pickup.md), before any checkout or
+  # agent step, so a run that waits on the lock is already visible. AUTONOMY=observe
+  # is passed so bin/pickup writes nothing. A ticket run is a Jira key, not a GitHub
+  # issue number: there is nothing here for bin/pickup to label. The marker file
+  # tells release which run put the label there. fetch recreates the run directory,
+  # so the marker is taken hold of here and put back by fetch.
+  pickup:
+    type: step
+    command: |
+      if [ -z "{{.inputs.ticket}}" ]; then
+        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+        AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" start "{{.inputs.repo}}" "{{.inputs.issue}}" || true
+        if [ "${AUTONOMY:-}" != observe ]; then
+          mkdir -p "$d"
+          : > "$d/pickup"
+        fi
+      fi
+    timeout: 60
+    on_success: fetch
+    on_failure: fetch
 
   fetch:
     type: step
@@ -113,6 +134,11 @@ states:
       iss={{.inputs.issue}}
       d=${STATE_DIR:-/state}/fix/$repo/issue-$iss
       mkdir -p "$(dirname "$d")"
+
+      # The pickup marker set before this step: this step recreates the run
+      # directory, so it is held aside with worklog.md and put back below.
+      pkeep=$(mktemp)
+      [ -s "$d/pickup" ] && cp "$d/pickup" "$pkeep" || rm -f "$pkeep"
 
       # One run at a time per issue. The fetch below recreates the checkout, so
       # a second run starting while the first is still working wiped the tree
@@ -143,6 +169,7 @@ states:
       rm -rf "$d"
       mkdir -p "$d"
       [ -s "$keep" ] && mv "$keep" "$d/worklog.md" || rm -f "$keep"
+      [ -s "$pkeep" ] && mv "$pkeep" "$d/pickup" || rm -f "$pkeep"
       if [ -n "{{.inputs.ticket}}" ]; then
         "${DOTS_HOME:-/work}/bin/jira-ticket" "{{.inputs.ticket}}" > "$d/issue.json"
       else
@@ -619,7 +646,38 @@ states:
           || echo "discord notification failed"
       fi
     timeout: 60
+    on_success: release
+    on_failure: release
+
+  # Takes the label off when the run ends, whichever way it ends (docs/pickup.md).
+  # A run directory without the label marker never labelled this issue, so it leaves
+  # the label alone: a run is not always the one that put it there.
+  release:
+    type: step
+    command: |
+      if [ -z "{{.inputs.ticket}}" ]; then
+        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+        if [ -e "$d/pickup" ]; then
+          "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
+          rm -f "$d/pickup"
+        fi
+      fi
+    timeout: 60
     on_success: done
+    on_failure: done
+
+  release_error:
+    type: step
+    command: |
+      if [ -z "{{.inputs.ticket}}" ]; then
+        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+        if [ -e "$d/pickup" ]; then
+          "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
+          rm -f "$d/pickup"
+        fi
+      fi
+    timeout: 60
+    on_success: error
     on_failure: error
 
   done:
