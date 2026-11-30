@@ -367,10 +367,10 @@ states:
       else
         case "$branch" in
           fix/*)
-            if jq -e '.body | test("Closes #[0-9]+")' "$d/meta.json" >/dev/null; then
+            if jq -e '.body | test("(Closes #[0-9]+|Jira: [A-Z][A-Z0-9]+-[0-9]+)")' "$d/meta.json" >/dev/null; then
               echo ok > "$d/owned"
             else
-              printf 'body has no Closes #N\n' > "$d/owned"
+              printf 'body has no Closes #N or Jira: KEY\n' > "$d/owned"
             fi
             ;;
           *)
