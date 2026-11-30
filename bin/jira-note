@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Writes one comment on a Jira ticket: a shell step, never the agent (ADR 0002). Used to say
+# "a dot took this" and to link the pull request (docs/sources-tracker.md).
+#
+#   bin/jira-note ABC-12 "text"      (or the text on stdin when the second argument is "-")
+#
+# Environment: JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN (required), JIRA_CURL (tests),
+# AUTONOMY=observe writes nothing. Never fatal to a run: exit 0 on a failed write, 2 on bad usage.
+set -uo pipefail
+key=${1:-}; text=${2:-}
+[[ $key =~ ^[A-Z][A-Z0-9]+-[0-9]+$ && -n $text ]] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ "$text" = - ] && text=$(cat)
+[ "${AUTONOMY:-}" = observe ] && { echo "jira-note: observe, nothing written"; exit 0; }
+for v in JIRA_URL JIRA_EMAIL JIRA_API_TOKEN; do
+  [ -n "${!v:-}" ] || { echo "jira-note: $v is not set" >&2; exit 0; }
+done
+case "$JIRA_URL" in https://*) ;; *) echo "jira-note: JIRA_URL must start with https://" >&2; exit 0 ;; esac
+body=$(jq -n --arg t "$text" '{body:{type:"doc",version:1,content:[{type:"paragraph",content:[{type:"text",text:$t}]}]},properties:[{key:"sd.public.comment",value:{internal:true}}]}') || exit 0
+if printf 'user = "%s:%s"\n' "$JIRA_EMAIL" "$JIRA_API_TOKEN" | \
+  "${JIRA_CURL:-curl}" -sS --fail-with-body --max-time 30 -K - -X POST \
+    "${JIRA_URL%/}/rest/api/3/issue/$key/comment" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json' -d "$body" >/dev/null 2>"${TMPDIR:-/tmp}/jira-note.$$"; then
+  echo "jira-note: $key commented"
+else
+  echo "jira-note: could not comment on $key: $(sed -E 's#(://)[^/@[:space:]]*@#\1***@#g' "${TMPDIR:-/tmp}/jira-note.$$" | head -n 3)" >&2
+fi
+rm -f "${TMPDIR:-/tmp}/jira-note.$$"
+exit 0

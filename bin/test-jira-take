@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# bin/jira-take and bin/jira-ticket against a fake curl. No network, no Jira, no awf.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+cat > "$w/curl" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE/argv"; cat > /dev/null
+case "$*" in
+  *search/jql*) echo '{"issues":[{"key":"ABC-12"},{"key":"OTHER-1"}]}' ;;
+  *"/issue/ABC-12?"*|*"issue/ABC-12 "*--data-urlencode*fields*) echo '{"key":"ABC-12","fields":{"summary":"Fix it","description":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"details"}]}]},"comment":{"comments":[]},"labels":[]}}' ;;
+  *api/workflows*) printf '%s' "${AWF_CODE:-202}" ;;
+esac
+FAKE
+chmod +x "$w/curl"
+export FAKE=$w JIRA_CURL=$w/curl JIRA_URL=https://acme.atlassian.net JIRA_EMAIL=a@b.c JIRA_API_TOKEN=tok
+echo "ABC acme/shop" > "$w/list"; export JIRA_LIST=$w/list
+bin/jira-take > "$w/out" 2>&1
+check started   grep -q 'ABC-12 -> acme/shop started' "$w/out"
+check labelled  grep -q 'dots-taken' "$w/argv"
+check input     grep -q '"ticket":"ABC-12"' "$w/argv"
+noforeign() { ! grep -q OTHER-1 "$w/out"; }; check noforeign noforeign
+check noted     grep -q 'issue/ABC-12/comment' "$w/argv"
+: > "$w/argv"; AWF_CODE=500 bin/jira-take > "$w/out" 2>&1; rc=$?
+check awf-fail  test $rc = 1
+check unlabel   grep -q '"remove":"dots-taken"' "$w/argv"
+t=$(bin/jira-ticket ABC-12); check ticket test "$(jq -r '.title+"|"+.body' <<<"$t")" = "Fix it|details"
+exit $fail

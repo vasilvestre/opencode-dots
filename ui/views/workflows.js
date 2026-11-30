@@ -24,6 +24,8 @@ export function mountWorkflows(el, arg) {
     "aria-label": t("workflows.filter_workflows"),
     oninput: () => renderList(),
   });
+  const showHidden = h("input", { type: "checkbox", id: "wf-show-hidden", onchange: () => renderList() });
+  const showHiddenLabel = h("label", { class: "muted", for: "wf-show-hidden" }, showHidden, " ", t("workflows.show_hidden"));
   const listEl = h("div", { class: "side-list" });
   const mainEl = h("div", {});
   const side = h("aside", { class: "side" },
@@ -32,6 +34,7 @@ export function mountWorkflows(el, arg) {
       h("span", { class: "muted", id: "wf-count" }, ""),
     ),
     search,
+    showHiddenLabel,
     listEl,
   );
   mount(el, h("div", { class: "split" }, side, mainEl));
@@ -52,9 +55,9 @@ export function mountWorkflows(el, arg) {
   function renderList() {
     const q = search.value.trim().toLowerCase();
     // A leading underscore marks a workflow only another workflow calls. Hide it
-    // unless the filter itself starts with an underscore.
+    // unless the box is ticked or the filter itself starts with an underscore.
     const rows = workflows.filter((w) =>
-      (!w.name.startsWith("_") || q.startsWith("_")) &&
+      (!w.name.startsWith("_") || showHidden.checked || q.startsWith("_")) &&
       (!q || w.name.toLowerCase().includes(q) || (w.description || "").toLowerCase().includes(q)));
     const count = el.querySelector("#wf-count");
     if (count) count.textContent = `${rows.length}`;

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# One Jira ticket as the issue.json fix-issue reads (title, body, comments), on stdout.
+# Read only. Environment: JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_CURL (tests).
+#
+#   bin/jira-ticket ABC-12
+set -euo pipefail
+key=${1:-}
+[[ $key =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "usage: bin/jira-ticket ABC-12" >&2; exit 2; }
+for v in JIRA_URL JIRA_EMAIL JIRA_API_TOKEN; do [ -n "${!v:-}" ] || { echo "jira-ticket: $v is not set" >&2; exit 1; }; done
+printf 'user = "%s:%s"\n' "$JIRA_EMAIL" "$JIRA_API_TOKEN" | \
+  "${JIRA_CURL:-curl}" -sS --fail-with-body --max-time 60 -K - -G "${JIRA_URL%/}/rest/api/3/issue/$key" \
+    --data-urlencode "fields=summary,description,comment,labels" -H 'Accept: application/json' |
+jq '
+  def text: [.. | .text? // empty] | join("\n");
+  {number: .key, title: .fields.summary, body: ((.fields.description // {}) | text),
+   labels: [.fields.labels[]? | {name: .}], state: "OPEN",
+   comments: [.fields.comment.comments[]? | {body: (.body | text)}]}'

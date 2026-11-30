@@ -19,6 +19,8 @@ Read these with your read tool:
   rules earlier passes learned about this repository
 - worklog.md in the same directory, if it exists: what an earlier run on
   this issue already proved, decided or changed
+- source-note.md in the same directory, if it exists: how this report's source (for
+  example Jira) changes the wording above. Read it first; it wins over the GitHub wording.
 
 When a tower memory tool is available, also search it for
 "{{.inputs.repo}}#{{.inputs.issue}}" and open the hits that matter with

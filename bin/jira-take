@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The Jira trigger (ADR 0039 and tochiro's model): a person puts the label `dots` on a ticket of a
+# mapped project; each poll takes the tickets that carry it and not yet `dots-taken`, says so on the
+# ticket, labels it, and starts fix-issue for it through the awf API. The label on the ticket is the
+# dedupe, so it survives a change of machine. An unmapped project is never listed (jira.list).
+#
+#   bin/jira-take          one pass
+#
+# Environment: JIRA_URL, JIRA_EMAIL, JIRA_API_TOKEN; AWF_API (default http://127.0.0.1:8080);
+# JIRA_LIST (default jira.list); JIRA_LABEL (default dots); JIRA_AUTONOMY (e.g. propose);
+# JIRA_CURL (tests). Exit 1 when a project or a start failed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+list=${JIRA_LIST:-jira.list}; api=${AWF_API:-http://127.0.0.1:8080}; label=${JIRA_LABEL:-dots}
+curl_bin=${JIRA_CURL:-curl}; autonomy=${JIRA_AUTONOMY:-}
+[ -f "$list" ] || { echo "jira-take: no $list, nothing to do"; exit 0; }
+for v in JIRA_URL JIRA_EMAIL JIRA_API_TOKEN; do [ -n "${!v:-}" ] || { echo "jira-take: $v is not set" >&2; exit 1; }; done
+[[ $label =~ ^[A-Za-z0-9_-]+$ ]] || { echo "jira-take: bad JIRA_LABEL" >&2; exit 1; }
+auth() { printf 'user = "%s:%s"\n' "$JIRA_EMAIL" "$JIRA_API_TOKEN"; }
+failed=0
+while read -r project repo _ || [ -n "${project:-}" ]; do
+  case "${project:-}" in ''|'#'*) continue ;; esac
+  [[ $project =~ ^[A-Z][A-Z0-9]+$ && ${repo:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "jira-take: skip invalid line: $project ${repo:-}" >&2; continue; }
+  jql="project = $project AND statusCategory != Done AND labels = $label AND labels != $label-taken ORDER BY created ASC"
+  keys=$(auth | "$curl_bin" -sS --fail-with-body --max-time 60 -K - -G "${JIRA_URL%/}/rest/api/3/search/jql" \
+    --data-urlencode "jql=$jql" --data-urlencode "maxResults=5" --data-urlencode "fields=summary" \
+    -H 'Accept: application/json' | jq -r '.issues[]?.key') || { echo "jira-take: $project: search failed" >&2; failed=1; continue; }
+  for key in $keys; do
+    [[ $key =~ ^$project-[0-9]+$ ]] || continue
+    # Label first: a second pass must never start the same ticket twice.
+    if ! auth | "$curl_bin" -sS --fail-with-body --max-time 30 -K - -X PUT "${JIRA_URL%/}/rest/api/3/issue/$key" \
+        -H 'Content-Type: application/json' -d "{\"update\":{\"labels\":[{\"add\":\"$label-taken\"}]}}" >/dev/null 2>&1; then
+      echo "jira-take: $key: could not label, not started" >&2; failed=1; continue
+    fi
+    body=$(jq -nc --arg repo "$repo" --arg k "$key" --arg a "$autonomy" \
+      '{inputs:({repo:$repo,issue:$k,ticket:$k} + (if $a != "" then {autonomy:$a} else {} end))}')
+    code=$("$curl_bin" -s -o /dev/null -w '%{http_code}' -X POST "$api/api/workflows/local/fix-issue/run" \
+      -H 'Content-Type: application/json' -d "$body" || echo 000)
+    case $code in
+      2??) bin/jira-note "$key" "A dot took this ticket and works on $repo. A pull request link follows here." || true
+           echo "jira-take: $key -> $repo started" ;;
+      *)   echo "jira-take: $key: awf answered $code" >&2; failed=1
+           # let the next pass retry
+           auth | "$curl_bin" -sS -K - -X PUT "${JIRA_URL%/}/rest/api/3/issue/$key" -H 'Content-Type: application/json' \
+             -d "{\"update\":{\"labels\":[{\"remove\":\"$label-taken\"}]}}" >/dev/null 2>&1 || true ;;
+    esac
+  done
+done < "$list"
+exit "$failed"

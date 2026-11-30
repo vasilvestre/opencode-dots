@@ -53,6 +53,13 @@ inputs:
   - name: event
     type: string
     required: false
+  - name: ticket
+    type: string
+    required: false
+    default: ""
+    description: a Jira key (ABC-12) when the work comes from a ticket, started by bin/jira-take; issue is then the same key and the notes go to the ticket, not to a GitHub issue
+    validation:
+      pattern: '^([A-Z][A-Z0-9]+-[0-9]+)?$'
 
   - name: sandbox
     type: string
@@ -123,8 +130,12 @@ states:
       rm -rf "$d"
       mkdir -p "$d"
       [ -s "$keep" ] && mv "$keep" "$d/worklog.md" || rm -f "$keep"
-      gh issue view "$iss" --repo "$repo" \
-        --json number,title,body,author,labels,state,comments > "$d/issue.json"
+      if [ -n "{{.inputs.ticket}}" ]; then
+        "${DOTS_HOME:-/work}/bin/jira-ticket" "{{.inputs.ticket}}" > "$d/issue.json"
+      else
+        gh issue view "$iss" --repo "$repo" \
+          --json number,title,body,author,labels,state,comments > "$d/issue.json"
+      fi
       echo "issue #$iss: $(jq -r .title "$d/issue.json")"
 
       branch=$(gh api "repos/$repo" --jq '.default_branch')
@@ -156,6 +167,8 @@ states:
       tend=${STATE_DIR:-/state}/tend/$repo
       [ -f "$tend/lessons.md" ] && cp "$tend/lessons.md" "$d/lessons.md" || true
       [ -f "$tend/memory.md" ] && cp "$tend/memory.md" "$d/memory.md" || true
+      # A ticket reads differently from an issue: the agent gets the note of its source.
+      [ -z "{{.inputs.ticket}}" ] || cp "${DOTS_HOME:-/work}/prompts/fix-issue-source-jira.md" "$d/source-note.md"
     timeout: 300
     on_success: classify_check
     on_failure: error
@@ -308,7 +321,9 @@ states:
         echo "ABANDONED: $changed files changed in $work but no fix.md; worktree kept" | tee -a "$d/push.log" >&2
         if [ -s "$d/answer.md" ]; then
           # Identity (ADR 0034): with marking on, the answer carries the dot's marker.
-          ans="$d/answer.md"
+          # This answer is the agent's first draft, not a result: say so, or it reads as one.
+          { printf 'No pull request: the agent stopped before it finished (%s files edited, nothing pushed). Its analysis so far:\n\n' "$changed"; cat "$d/answer.md"; } > "$d/answer.abandoned.md"
+          ans="$d/answer.abandoned.md"
           if [ -n "{{.inputs.identity}}" ] && [ "{{.inputs.identity}}" != off ]; then
             DOT_IDENTITY="{{.inputs.identity}}" DOT_NAME="${DOT_NAME:-$(gh api user --jq .login 2>/dev/null || echo dot)}" \
               "${DOTS_HOME:-/work}/bin/dot-sign" fix-issue "$iss" < "$ans" > "$d/answer.signed.md"
@@ -323,8 +338,9 @@ states:
             [ "$grc" = 0 ] || echo "autonomy: answer not published (gate $grc)"
           fi
           if [ "$grc" = 0 ]; then
-            gh issue comment "$iss" --repo "$repo" --body-file "$ans" \
-              || echo "issue comment failed"
+            if [ -n "{{.inputs.ticket}}" ]; then "${DOTS_HOME:-/work}/bin/jira-note" "$iss" - < "$ans"
+            else gh issue comment "$iss" --repo "$repo" --body-file "$ans" \
+              || echo "issue comment failed"; fi
           fi
         fi
         rm -rf "$d.lock"
@@ -393,7 +409,7 @@ states:
           if [ "$grc" = 3 ]; then
             ITEM_CLASS=$(cat "$d/item_class" 2>/dev/null || echo 3) \
             AUTONOMY="{{.inputs.autonomy}}" GATE_REF="$repo#$iss" GATE_ARTIFACT="$d/fix.md" GATE_REPO="$repo" \
-            GATE_BRANCH="$branch" GATE_BASE="$base" GATE_TITLE="$title" GATE_CLOSES="$iss" \
+            GATE_BRANCH="$branch" GATE_BASE="$base" GATE_TITLE="$title" GATE_CLOSES="$([ -n "{{.inputs.ticket}}" ] || echo "$iss")" \
               "${DOTS_HOME:-/work}/bin/publish-gate" open-pr || echo "autonomy: pull request held too (gate $?)"
           fi
           exit 0
@@ -446,14 +462,16 @@ states:
         grc=0
         ITEM_CLASS=$(cat "$d/item_class" 2>/dev/null || echo 3) \
         AUTONOMY="{{.inputs.autonomy}}" GATE_REF="$repo#$iss" GATE_ARTIFACT="$d/fix.md" GATE_REPO="$repo" \
-        GATE_BRANCH="$branch" GATE_BASE="$base" GATE_CLOSES="$iss" GATE_BUDGET_OVER="$bover" \
+        GATE_BRANCH="$branch" GATE_BASE="$base" GATE_CLOSES="$([ -n "{{.inputs.ticket}}" ] || echo "$iss")" GATE_BUDGET_OVER="$bover" \
           "${DOTS_HOME:-/work}/bin/publish-gate" open-pr || grc=$?
         [ "$grc" = 0 ] || { echo "autonomy: pull request not opened (gate $grc)"; exit 0; }
       fi
-      printf '\n\nCloses #%s\n' "$iss" >> "$d/fix.md"
+      if [ -n "{{.inputs.ticket}}" ]; then printf '\n\nJira: %s\n' "$iss" >> "$d/fix.md"
+      else printf '\n\nCloses #%s\n' "$iss" >> "$d/fix.md"; fi
       url=$(gh pr create --repo "$repo" --head "$head_ref" --base "$(cat "$d/default_branch")" \
         --title "$title" --body-file "$d/fix.md" | tail -1)
       echo "$url" | tee "$d/pr-url"
+      [ -z "{{.inputs.ticket}}" ] || "${DOTS_HOME:-/work}/bin/jira-note" "$iss" "Pull request: $url" || true
       git -C "$work" --no-pager diff --stat "HEAD~1"
     timeout: 900
     on_success: notify
@@ -490,8 +508,9 @@ states:
           [ "$grc" = 0 ] || echo "autonomy: answer not published (gate $grc)"
         fi
         if [ "$grc" = 0 ]; then
-          gh issue comment "$iss" --repo "$repo" --body-file "$ans" \
-            || echo "issue comment failed"
+          if [ -n "{{.inputs.ticket}}" ]; then "${DOTS_HOME:-/work}/bin/jira-note" "$iss" - < "$ans"
+          else gh issue comment "$iss" --repo "$repo" --body-file "$ans" \
+            || echo "issue comment failed"; fi
         fi
       fi
       if [ -n "$pr" ] && [ -n "${DISCORD_WEBHOOK:-}" ]; then
