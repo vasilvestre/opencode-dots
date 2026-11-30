@@ -211,3 +211,10 @@ through a server and a worker.
 Whether the engine is ever sold, and where a public part ends and an offered part begins, is
 not decided. The project is open source today, and ADR 0035 keeps the sources, the runner and
 the workflows separable so that the question can wait.
+
+## Weekly report
+
+`bin/weekly-report [--days N] OWNER/REPO...` prints what the dot shipped (its `fix/` and `tend/` pull
+requests: merged, open, closed) for the repositories you name, and nothing else. Run it once per team or
+client and send each its own output, so one client never reads another's. No cost column yet: a run does not
+record its repository.
