@@ -27,7 +27,7 @@ repos:
    script from **HEAD of the checkout, never the patched copy**, so an edit to the script does not run on the worker,
    and runs it with `DOTS_VERIFY_OUT` (a folder for screenshots and logs), `DOTS_VERIFY_CHECKS` (the cleaned checks)
    and `DOTS_VERIFY_TIMEOUT`.
-4. `verify.json` (`pass`, `fail`, `timeout` or `skip`), `report.md` and `verify.log` are written. The report is added to
+4. `verify.json` (`pass`, `fail`, `unchecked`, `timeout`, `abandoned` or `skip`), `report.md` and `verify.log` are written. The report is added to
    `fix.md` (the pull request body, and the held `open-pr` record) and a line to `answer.md`.
 
 A repository with no script at its base gets `skip`, and a run with no change gets nothing.
@@ -41,8 +41,11 @@ that report and fix it there rather than start over, and to rewrite `fix.md`, `a
 `checks.json`. Then `verify` runs again. It stops at a pass, or after `rounds` attempts in all (default 3, at most 5),
 and keeps the last report, a single one, in the pull request text.
 
+- It also goes back when the verification is `unchecked` (the script exits 78: no test ran and no check was given, a
+  pass that proves nothing) and when it is `abandoned` (the agent edited the checkout and stopped before writing
+  `fix.md`: nothing is run, and the report asks it to finish).
 - A `timeout` is not retried: it points at the machine or the script, not at the change.
-- A `skip` (no script) and a verification that never started end the loop at once.
+- A `skip` (no script) ends the loop at once.
 - Each round costs one agent run and one verification. On the La Procure stack that is about a minute of
   verification once the caches are warm, and a few cents of model time.
 - The classification is not redone: the loop re-enters at `route`, after it.

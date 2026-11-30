@@ -1349,6 +1349,14 @@ section_verify() {
   check "verify off: no report in the pull request text" bash -c "! grep -q Verification $T/state/fix/$REPO/issue-7/fix.md"
   case_done
 
+  E2E_VERIFY_SCRIPT=$script case_new "verify: abandoned then finished"
+  FAKE_FIX=abandon-once DOTS_VERIFY_MIN_TIMEOUT=1 run_wf fix-issue repo=$REPO issue=7 "verify=$(cfg 3)"
+  check "verify abandoned: the run succeeds after the agent was sent back" test "$RC" = 0
+  check "verify abandoned: the agent ran twice" test "$(fixes)" = 2
+  check "verify abandoned: the pull request is created" gh_once '^gh pr create'
+  check "verify abandoned: the final report is a pass" grep -q '## Verification: pass' "$T/state/fix/$REPO/issue-7/fix.md"
+  case_done
+
   case_new "verify: no script"
   FAKE_FIX=verify-loop DOTS_VERIFY_MIN_TIMEOUT=1 run_wf fix-issue repo=$REPO issue=7 "verify=$(cfg 3)"
   check "verify with no script: skipped, the agent ran once" test "$(fixes)" = 1

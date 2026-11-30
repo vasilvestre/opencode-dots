@@ -17,7 +17,10 @@
 # and must run SCRIPT in TREE with the same variables and exit with its status, so a microVM or another host
 # can stand in for this machine. Without it the script runs here and needs whatever it uses (docker, a browser).
 #
-# Exit: 0 always when the verification ran, whatever its result (read verify.json: pass, fail, timeout,
+# The script's exit status: 0 pass, 78 nothing was checked (a pass with no test and no check proves nothing), 124 timeout,
+# anything else fail.
+#
+# Exit: 0 always when the verification ran, whatever its result (read verify.json: pass, fail, unchecked, timeout,
 # skip). A usage error is 2. The result is data for a person: this never blocks a run.
 set -uo pipefail
 [ $# -ge 3 ] || { echo "usage: verify-run WORKDIR OUTDIR CONFIG_B64 [CHECKS_FILE]" >&2; exit 2; }
@@ -84,6 +87,7 @@ if [ "$(wc -c < "$out/verify.log")" -gt 200000 ]; then
 fi
 case $rc in
   0) finish pass 0 "" ;;
+  78) finish unchecked 78 "Nothing was checked: no test ran and no browser check was given. Add a test in the repository's tests and a checks.json." ;;
   124) finish timeout 124 "The script did not finish in ${timeout_s}s." ;;
   *) finish fail "$rc" "The script exited with status $rc." ;;
 esac

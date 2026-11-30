@@ -54,6 +54,13 @@ case "$prompt" in
         printf 'Fix the crash\n\nSymptom, cause, fix.\n' > "$d/fix.md"
         printf 'Proof at src.txt:1, fixed.\n' > "$d/answer.md"
         ;;
+      abandon-once)
+        # Edits and stops without fix.md; once a report comes back it finishes.
+        if [ -s "$d/verify-feedback.md" ]; then
+          echo "good" >> "$d/work/src.txt"; echo "feedback seen" >> "$FAKE_DIR/agent.feedback"
+          printf 'Fix the crash\n\nSymptom, cause, fix.\n' > "$d/fix.md"; printf 'Proof at src.txt:1, fixed.\n' > "$d/answer.md"
+        else echo "bad" >> "$d/work/src.txt"; printf 'Looking.\n' > "$d/answer.md"; fi
+        ;;
       half)
         echo "fixed" >> "$d/work/src.txt"
         printf 'Stopped halfway.\n' > "$d/answer.md"
