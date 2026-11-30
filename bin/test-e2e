@@ -597,7 +597,7 @@ section_baseline() {
           git -C "$T/remotes/tester/demo.git" show "$r:src.txt" | sed 's/^/  /'
         done
         echo "--- state"
-        (cd "$T/state" && find . -type f ! -name '*.lock' | grep -vE '\.fake-|/work/|\.json$|push\.log' | sed -E 's#(pr[0-9]+-)[0-9a-f]{40}#\1<sha>#' | sort)
+        (cd "$T/state" && find . -type f ! -name '*.lock' | grep -vE '\.fake-|/work/|\.json$|push\.log|/repo$' | sed -E 's#(pr[0-9]+-)[0-9a-f]{40}#\1<sha>#' | sort)
         echo "--- agents"
         sort "$T/fake/agent.steps"
         echo "--- notes and held records: $(n_files "$T/state/notes" '*') $(n_files "$T/state/held" '*')"
@@ -1192,7 +1192,7 @@ budget_record() {
     echo "--- posted"
     for f in "$T/fake/posted/"*; do [ -f "$f" ] && { basename "$f" | sed 's/^[0-9]*-//'; cat "$f"; }; done
     echo "--- state"
-    (cd "$T/state" && find . -type f ! -name '*.lock' | grep -vE '\.fake-|/work/|\.json$|push\.log' | sed -E 's#(pr[0-9]+-)[0-9a-f]{40}#\1<sha>#' | sort)
+    (cd "$T/state" && find . -type f ! -name '*.lock' | grep -vE '\.fake-|/work/|\.json$|push\.log|/repo$' | sed -E 's#(pr[0-9]+-)[0-9a-f]{40}#\1<sha>#' | sort)
     echo "--- agents"
     sort "$T/fake/agent.steps"
   } > "$E2E_TMP/bg.rec"

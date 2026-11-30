@@ -70,7 +70,7 @@ script-tests: ## run bin/test-publish-gate, bin/test-classify, bin/test-sandbox,
 	bin/test-dots-units
 	bin/test-jira-note
 	bin/test-jira-take
-	bin/test-jira-follow bin/test-source-ref bin/test-weekly-report bin/test-prune-state bin/test-repo-move bin/test-weekly-reports
+	bin/test-jira-follow bin/test-source-ref bin/test-weekly-report bin/test-prune-state bin/test-repo-move bin/test-weekly-reports bin/test-verify-run
 
 deploy-offline-test: ## test mcp.sh, skills.sh and the opencode config offline (no docker, no network)
 	deploy/test/offline.sh
