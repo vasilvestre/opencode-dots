@@ -220,6 +220,12 @@ client and send each its own output, so one client never reads another's. Each r
 cost of its runs over the same days, from `bin/dots cost [--days N] [--json]` (the run logs of this machine: a
 repository another dot handles shows no cost here).
 
+`bin/weekly-reports` writes one such file per client each ISO week, as a daily tick task (workstation and server). The
+clients are the lines of `reports.list` (gitignored): `NAME OWNER/REPO...`. The file is
+`STATE_DIR/reports/NAME/<year>-W<week>.md`, built only from the repositories on that line, so a client's file never
+names another's repository. Nothing is sent: a person hands the file over. A chat notification (Discord and the like)
+is an optional adapter that is not built; the report does not need one.
+
 ## Which server is this
 
 A server can name itself so a person with several never mistakes one for another (ADR 0029, case C1). Set
