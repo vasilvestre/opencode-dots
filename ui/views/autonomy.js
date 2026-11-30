@@ -3,6 +3,7 @@ import { getJSON, postJSON, request } from "../api.js";
 import { ago, when } from "../format.js";
 import { openModal } from "../modal.js";
 import { looksLikePatch, renderPatch } from "../diff.js";
+import { renderMarkdown } from "../markdown.js";
 import { toast } from "../toast.js";
 import { failed, skeleton } from "../state.js";
 import { t } from "../i18n.js";
@@ -18,14 +19,16 @@ export function mountAutonomy(el) {
     out,
   ));
 
+  const isMd = (item) => /\.md$/.test(item.artifact || "");
+
   async function readArtifact(item) {
     try {
       const text = await request(`/api/autonomy/artifact?kind=${encodeURIComponent(item.kind)}&name=${encodeURIComponent(item.name)}`);
       const patch = looksLikePatch(text);
       openModal({
         title: `${item.ref} · ${item.artifact.split("/").pop()}`,
-        width: patch ? "min(960px, 96vw)" : undefined,
-        body: patch ? renderPatch(text) : h("pre", {}, typeof text === "string" ? text : JSON.stringify(text, null, 2)),
+        width: patch || isMd(item) ? "min(860px, 96vw)" : undefined,
+        body: patch ? renderPatch(text) : isMd(item) && typeof text === "string" ? renderMarkdown(text) : h("pre", {}, typeof text === "string" ? text : JSON.stringify(text, null, 2)),
       });
     } catch (err) {
       openModal({ title: item.artifact, body: h("div", { class: "empty" }, t("autonomy.cannot_read_it", [err.message])) });
