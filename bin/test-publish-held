@@ -242,4 +242,30 @@ printf 'b\n' > "$state/held/artifacts/fi.txt/issue.md"
 fi_run verify fi.txt a/b "$L" || { echo "FAIL verify: released record with a copy"; fail=1; }
 [ -f "$state/held/released/artifacts/fi.txt/issue.md" ] || { echo "FAIL verify: file-issue copy not moved"; fail=1; }
 
+# A Jira ticket as the ref (#KEY-N): the comment goes to bin/jira-note, a pull request names it.
+cat > "$root/dots/bin/jira-note" <<'EOS'
+#!/bin/sh
+echo "jira-note $*" >> "$CALLS"
+[ -z "${JN_FAIL:-}" ] || { echo "jira-note: could not comment on $1" >&2; exit 0; }
+echo "jira-note: $1 commented"
+EOS
+chmod +x "$root/dots/bin/jira-note"
+rec j1.txt "action: comment" "ref: o/r#DOTS-1" "artifact: $state/a.md"
+ok j1.txt
+has j1.txt "jira-note DOTS-1 -"; lacks j1.txt "gh issue"; moved j1.txt
+rec j2.txt "action: comment" "ref: o/r#DOTS-1" "artifact: $state/a.md"
+nope j2.txt "did not reach DOTS-1" JN_FAIL=1; stays j2.txt
+rec j3.txt "action: push" "ref: o/r#DOTS-1" "artifact: $state/p.patch" "branch: fix/DOTS-1-a" "title: Fix it"
+ok j3.txt
+has j3.txt "push --quiet https://github.com/o/r.git HEAD:fix/DOTS-1-a"; moved j3.txt
+rec j4.txt "action: push" "ref: o/r#DOTS-1" "artifact: $state/p.patch"
+nope j4.txt "is a ticket"; stays j4.txt; lacks j4.txt "pr view"
+rec j5.txt "action: open-pr" "ref: o/r#DOTS-1" "artifact: $state/a.md" "branch: fix/DOTS-1-a"
+ok j5.txt
+has j5.txt "pr create"; has j5.txt "jira-note DOTS-1 Pull request: https://github.com/o/r/pull/9"; moved j5.txt
+rec j6.txt "action: comment" "ref: o/r#dots-1" "artifact: $state/a.md"
+nope j6.txt "bad ref"
+rec j7.txt "action: comment" 'ref: o/r#DOTS-1; ls' "artifact: $state/a.md"
+nope j7.txt "bad ref"
+
 [ "$fail" = 0 ] && echo "ok: publish-held" || exit 1
