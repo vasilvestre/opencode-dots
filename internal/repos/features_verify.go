@@ -15,6 +15,8 @@ const (
 	defaultVerifyTimeout = 900
 	minVerifyTimeout     = 30
 	maxVerifyTimeout     = 3600
+	defaultVerifyRounds  = 3
+	maxVerifyRounds      = 5
 )
 
 // verify makes the dot try a fix before a person reads it (docs/verify.md): after the agent edits the checkout,
@@ -25,7 +27,7 @@ type verify struct{}
 
 func (verify) Key() string { return "verify" }
 func (verify) Doc() string {
-	return "try every fix before a person reads it: `true`, or {command: .dots/verify, timeout: seconds (30 to 3600, default 900)}; bin/verify-run runs the repository's own script, committed at its base, on the patched tree (its tests, a stack, a browser) and the result goes into the pull request text; the agent is asked for a test in tests/ and for browser checks; it never blocks a run (docs/verify.md)"
+	return "try every fix before a person reads it: `true`, or {command: .dots/verify, timeout: seconds (30 to 3600, default 900), rounds: attempts in all (1 to 5, default 3)}; bin/verify-run runs the repository's own script, committed at its base, on the patched tree (its tests, a stack, a browser) and the result goes into the pull request text; the agent is asked for a test in tests/ and for browser checks; a failed verification sends the agent back to its own edits with the report, up to `rounds` attempts, and it never blocks the run (docs/verify.md)"
 }
 
 func (verify) Check(v any) error {
@@ -48,8 +50,13 @@ func (verify) Check(v any) error {
 				if !ok || n < minVerifyTimeout || n > maxVerifyTimeout {
 					return fmt.Errorf("timeout must be a number of seconds from %d to %d", minVerifyTimeout, maxVerifyTimeout)
 				}
+			case "rounds":
+				n, ok := asInt(val)
+				if !ok || n < 1 || n > maxVerifyRounds {
+					return fmt.Errorf("rounds must be a number from 1 to %d", maxVerifyRounds)
+				}
 			default:
-				return fmt.Errorf("unknown key %q: command or timeout", k)
+				return fmt.Errorf("unknown key %q: command, timeout or rounds", k)
 			}
 		}
 		return nil
@@ -76,7 +83,7 @@ func (verify) Modify(r *Resolved, out *Output, from int) error {
 }
 
 func verifyInput(r *Resolved) string {
-	cfg := map[string]any{"command": defaultVerifyCommand, "timeout": defaultVerifyTimeout}
+	cfg := map[string]any{"command": defaultVerifyCommand, "timeout": defaultVerifyTimeout, "rounds": defaultVerifyRounds}
 	switch x := r.Values["verify"].(type) {
 	case bool:
 		if !x {
@@ -84,7 +91,7 @@ func verifyInput(r *Resolved) string {
 		}
 	case map[string]any:
 		for k, v := range x {
-			if k == "timeout" {
+			if k == "timeout" || k == "rounds" {
 				n, _ := asInt(v)
 				cfg[k] = n
 			} else {

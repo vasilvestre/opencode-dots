@@ -5,14 +5,14 @@ nothing when they were tried. `verify` closes the gap: after the agent stops, a 
 script on the patched tree, and the result goes into the pull request text and the answer, next to the diff the
 person is asked to release.
 
-It is opt-in per repository and never blocks a run: a failed verification is information for a person, not a stop.
+It is opt-in per repository. It never blocks a run: a verification that still fails after its attempts is information for a person, shown next to the diff, not a stop.
 
 ## Turn it on
 
 ```yaml
 repos:
   acme/webapp:
-    verify: true                      # or {command: .dots/verify, timeout: 1200}
+    verify: true                      # or {command: .dots/verify, timeout: 1200, rounds: 3}
 ```
 
 `bin/repos features` lists the key. Without it nothing changes.
@@ -31,6 +31,22 @@ repos:
    `fix.md` (the pull request body, and the held `open-pr` record) and a line to `answer.md`.
 
 A repository with no script at its base gets `skip`, and a run with no change gets nothing.
+
+## The loop
+
+A verification that **fails** sends the agent back to its own edits. The `verify_next` step writes
+`verify-feedback.md` (the attempt number and the report: the failing check, the log, the page that did not match)
+and goes back to `route`, which runs the agent again on the same checkout. The prompt tells it to find the cause in
+that report and fix it there rather than start over, and to rewrite `fix.md`, `answer.md`, `worklog.md` and
+`checks.json`. Then `verify` runs again. It stops at a pass, or after `rounds` attempts in all (default 3, at most 5),
+and keeps the last report, a single one, in the pull request text.
+
+- A `timeout` is not retried: it points at the machine or the script, not at the change.
+- A `skip` (no script) and a verification that never started end the loop at once.
+- Each round costs one agent run and one verification. On the La Procure stack that is about a minute of
+  verification once the caches are warm, and a few cents of model time.
+- The classification is not redone: the loop re-enters at `route`, after it.
+- With `rounds: 1` there is no retry, and a failed report is only added to the pull request text.
 
 ## The script a repository provides
 
@@ -59,7 +75,5 @@ push, and can fail the push. `verify` needs services and a browser, so it cannot
 
 ## What it does not do
 
-- It does not retry: a failed verification is not sent back to the agent. A second round with the failure output is the
-  next step.
 - It does not judge the result. A wrong check written by the agent fails the verification, and a person sees it.
 - It runs one script at a time, on one machine. There is no pool of workers for it yet.

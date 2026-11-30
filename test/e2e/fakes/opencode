@@ -7,7 +7,7 @@
 # Knobs (environment, set by the harness per case):
 #   FAKE_CLASS   1|2|3 (valid answer of that level), bad (invalid JSON), none (no file), crash (exit 1)
 #   FAKE_FIX     patch (edit + fix.md + answer.md), decline (answer.md only),
-#                half (edit, no fix.md)
+#                half (edit, no fix.md), verify-loop (wrong first, right once a verification report comes back)
 #   FAKE_REVIEW  clean-merge | finding-then-merge | finding-hold
 set -u
 : "${FAKE_DIR:?}" "${STATE_DIR:?}"
@@ -45,6 +45,13 @@ case "$prompt" in
       patch)
         echo "fixed" >> "$d/work/src.txt"
         printf 'Fix the crash on empty input\n\nSymptom, cause at src.txt:1, fix.\n' > "$d/fix.md"
+        printf 'Proof at src.txt:1, fixed.\n' > "$d/answer.md"
+        ;;
+      verify-loop)
+        # The first attempt writes the wrong thing; once a verification report is handed back it writes the right one.
+        if [ -s "$d/verify-feedback.md" ]; then echo "good" >> "$d/work/src.txt"; echo "feedback seen" >> "$FAKE_DIR/agent.feedback"
+        else echo "bad" >> "$d/work/src.txt"; fi
+        printf 'Fix the crash\n\nSymptom, cause, fix.\n' > "$d/fix.md"
         printf 'Proof at src.txt:1, fixed.\n' > "$d/answer.md"
         ;;
       half)

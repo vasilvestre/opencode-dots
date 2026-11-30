@@ -59,6 +59,7 @@ case_new() {
   ln -s "$REPO_ROOT/bin/model" "$T/dots/bin/model"
   ln -s "$REPO_ROOT/bin/source-ref" "$T/dots/bin/source-ref"
   ln -s "$REPO_ROOT/bin/verify-run" "$T/dots/bin/verify-run"
+  ln -s "$REPO_ROOT/prompts" "$T/dots/prompts"
   ln -s "$REPO_ROOT/model-presets.yaml" "$T/dots/model-presets.yaml"
   ln -s "$E2E_DIR/fakes/held" "$T/dots/bin/held"
   ln -s "$E2E_DIR/fakes/budget" "$T/dots/bin/budget"
@@ -82,6 +83,9 @@ EOF
   git clone -q "$T/remotes/tester/demo.git" "$T/seed" 2>/dev/null
   printf 'line1\n' > "$T/seed/src.txt"
   printf '# demo\n' > "$T/seed/README.md"
+  if [ -n "${E2E_VERIFY_SCRIPT:-}" ]; then # a repository that ships its own verification
+    mkdir -p "$T/seed/.dots"; printf '%s\n' "$E2E_VERIFY_SCRIPT" > "$T/seed/.dots/verify"
+  fi
   git_seed add -A
   git_seed commit -q -m "initial"
   git_seed branch -M main
