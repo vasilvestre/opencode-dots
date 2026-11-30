@@ -5,13 +5,16 @@
 #
 # The scope is the repositories you name, nothing else: run it once per team or client and
 # send each its own report, so one client never reads another's. A dot pull request is one
-# whose branch starts with fix/ or tend/. No cost column: runs do not record their repository.
+# whose branch starts with fix/ or tend/. The cost line comes from `bin/dots cost` (this machine's run logs, so a
+# repository handled by another dot shows nothing); without bin/dots there is no cost line.
 set -euo pipefail
 days=7
 if [ "${1:-}" = --days ]; then days=${2:?--days needs a number}; shift 2; fi
 [[ $days =~ ^[0-9]+$ ]] || { echo "weekly-report: --days must be a number" >&2; exit 2; }
 [ "$#" -gt 0 ] || { echo "usage: weekly-report [--days N] OWNER/REPO..." >&2; exit 2; }
 gh_bin=${REPORT_GH:-gh}
+dots_bin=${REPORT_DOTS:-$(dirname "$0")/dots}
+costs=$({ [ -x "$dots_bin" ] && "$dots_bin" cost --days "$days" --json 2>/dev/null; } || echo '{}')
 since=$(date -u -d "$days days ago" +%F)
 echo "# What the dot shipped since $since"
 for repo in "$@"; do
@@ -20,6 +23,8 @@ for repo in "$@"; do
     --json number,title,state,headRefName,url \
     --jq '[.[] | select(.headRefName | test("^(fix|tend)/"))]')
   echo; echo "## $repo"; echo
+  usd=$(jq -r --arg r "$repo" '.[$r] // empty' <<<"$costs")
+  [ -z "$usd" ] || { LC_ALL=C printf 'Cost of the runs: $%.2f\n\n' "$usd"; }
   if [ "$(jq length <<<"$prs")" = 0 ]; then echo "Nothing."; continue; fi
   for s in MERGED OPEN CLOSED; do
     n=$(jq --arg s "$s" '[.[] | select(.state == $s)] | length' <<<"$prs")
