@@ -31,8 +31,10 @@ Do five things, in order.
 1. Lessons. Rewrite
    {{.env.STATE_DIR}}/tend/{{.inputs.repo}}/lessons.md with the durable
    rules this material proves. A lesson earns its line only when the
-   material shows the mistake: a maintainer correcting me, a commit that
-   had to be fixed right after, a defect that shipped. Keep the existing
+   material shows the mistake: a maintainer correcting me, a maintainer contesting a
+   comment of my review (a reply that says it is wrong, or that the
+   charter or the project allows it), a commit that had to be fixed right
+   after, a defect that shipped. Keep the existing
    lines that still hold, drop the ones this material contradicts, and
    write at most 15 lines. State the rule, not the incident. A rule that
    also holds outside this repository gets one line in promote.md (step
