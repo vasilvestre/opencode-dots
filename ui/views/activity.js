@@ -1,6 +1,6 @@
 import { h, mount } from "../dom.js";
 import { awf, getJSON, getText } from "../api.js";
-import { ago, dur, elapsed, eventLine, formatLog, when } from "../format.js";
+import { ago, dur, elapsed, eventLine, formatLog, isHelper, when } from "../format.js";
 import { toast } from "../toast.js";
 import { confirmDialog, openModal } from "../modal.js";
 import { openRunModal, recalledRun } from "../run.js";
@@ -141,7 +141,7 @@ export function mountActivity(el) {
         .concat(state.remote.entries.map((e) => ({ ...e, logId: e.execution_id, rounds: [], cost: e.cost || 0, target: e.target || "", models: null, routing: e.provider ? { provider: e.provider, route: e.route } : null })))
         .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
       // Workflows named _x are called by another one; the caller's row stands for them.
-      state.history = state.history.filter((e) => !(e.workflow_name || "").startsWith("_"));
+      state.history = state.history.filter((e) => !isHelper(e.workflow_name));
       const s = statsRes.body || {};
       state.stats = { total: s.TotalExecutions || 0, failed: s.FailedCount || 0, avg: s.AvgDurationMs || 0 };
       renderKpis();
@@ -251,7 +251,7 @@ export function mountActivity(el) {
 
   // --- running runs -------------------------------------------------------
   // Runs an executor reports as running: lines, not cards, since this machine has no log of them.
-  const liveRemote = () => state.remote.executions.filter((e) => e.status === "running" && !(e.workflow_name || "").startsWith("_"));
+  const liveRemote = () => state.remote.executions.filter((e) => e.status === "running" && !isHelper(e.workflow_name));
 
   function renderRuns() {
     const total = state.runs.length + liveRemote().length;

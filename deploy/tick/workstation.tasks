@@ -9,3 +9,4 @@ backup-server  1d   300  [ -f "$HOME/.config/dots/executor.env" ] || exit 0; . "
 jira-take      5m   120  [ -f "$HOME/.config/dots/jira.env" ] || exit 0; set -a; . "$HOME/.config/dots/jira.env"; set +a; bin/jira-take
 jira-follow    5m   120  [ -f "$HOME/.config/dots/jira.env" ] || exit 0; set -a; . "$HOME/.config/dots/jira.env"; set +a; bin/jira-follow
 weekly-reports 1d  300  bin/weekly-reports
+pack-sync      15m  120  bin/pack sync

@@ -1,3 +1,4 @@
 # Tasks of a machine that only runs a dots-worker, run by bin/tick. NAME EVERY TIMEOUT COMMAND...
 claim          1m   30   bin/claim renew
 health         10m  120  bin/health-check
+pack-sync      15m  120  bin/pack sync

@@ -50,6 +50,8 @@ func EffectiveSettings(doc, previous, override Settings) Settings {
 		MaxPerRun: defaultMaxPerRun,
 		Executors: doc.Executors,
 		DotID:     doc.DotID,
+		Pack:      doc.Pack,
+		Packs:     doc.Packs,
 	}
 	for _, n := range []int{override.MaxPerRun, doc.MaxPerRun, previous.MaxPerRun} {
 		if n > 0 {
@@ -79,6 +81,9 @@ func IsWatcherFile(name string) bool {
 func (s Settings) forExecutor(name string) Settings {
 	ext := path.Ext(s.StatePath)
 	s.AwfURL = s.Executors[name]
+	if p, ok := s.Packs[name]; ok {
+		s.Pack = p
+	}
 	s.StatePath = strings.TrimSuffix(s.StatePath, ext) + "-" + name + ext
 	return s
 }
@@ -175,8 +180,12 @@ func renderAwfGh(rules []Rule, s Settings) ([]byte, error) {
 	for _, r := range rules {
 		m := &yaml.Node{Kind: yaml.MappingNode}
 		add(m, "repo", str(r.Repo))
-		if r.Scope != "" {
-			add(m, "scope", str(r.Scope))
+		scope := r.Scope
+		if scope == "" {
+			scope = s.Pack
+		}
+		if scope != "" {
+			add(m, "scope", str(scope))
 		}
 		add(m, "workflow", str(r.Workflow))
 		add(m, "on", flow(r.On))

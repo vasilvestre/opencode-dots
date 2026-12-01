@@ -3,8 +3,12 @@
 # from awf's own folders (scope "local"), so nothing changes until a pack is installed.
 #   bin/pack path NAME            the awf API path of a workflow: local/NAME, or PACK/NAME (a leading _ is dropped)
 #   bin/pack build DIR [NAME]     the repository's workflows, prompts and data as a pack in DIR (helpers lose their _)
+#   bin/pack sync                 install DOTS_PACK_SRC when it is not the one installed (a tick task)
 #   bin/pack install SRC          SRC is a pack folder or owner/repo[@version] of a release; into awf's global pack folder
 set -euo pipefail
+# One file for the machine: DOTS_PACK (the pack that runs), DOTS_PACK_SRC (where to get it). The environment wins.
+conf=${DOTS_PACK_CONF:-$HOME/.config/dots/pack.env}
+if [ -f "$conf" ]; then p=${DOTS_PACK-} s=${DOTS_PACK_SRC-}; . "$conf"; DOTS_PACK=${p:-${DOTS_PACK:-}}; DOTS_PACK_SRC=${s:-${DOTS_PACK_SRC:-}}; fi
 here=$(cd "$(dirname "$0")/.." && pwd)
 cmd=${1:-}; shift || true
 packs=${DOTS_PACK_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/awf/workflow-packs}
@@ -44,5 +48,9 @@ install)
   mkdir -p "$packs"; rm -rf "$packs/$name.new"; cp -r "$tmp" "$packs/$name.new"
   rm -rf "$packs/$name"; mv "$packs/$name.new" "$packs/$name"
   echo "pack: $name installed in $packs/$name" ;;
-*) die "usage: bin/pack path|build|install" ;;
+sync)
+  [ -n "${DOTS_PACK_SRC:-}" ] || exit 0
+  [ "$(cat "$packs/.src-${DOTS_PACK:-}" 2>/dev/null)" = "$DOTS_PACK_SRC" ] && exit 0
+  "$0" install "$DOTS_PACK_SRC" && { mkdir -p "$packs"; printf '%s' "$DOTS_PACK_SRC" > "$packs/.src-${DOTS_PACK:-}"; } ;;
+*) die "usage: bin/pack path|build|install|sync" ;;
 esac

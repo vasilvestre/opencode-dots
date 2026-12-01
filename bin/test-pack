@@ -30,6 +30,13 @@ rm -rf "$w/packs"; PATH=$w/bin:$PATH bin/pack install example-org/dots-pack@1.0.
 check release test -f "$w/packs/acme/workflows/fix-issue.yaml"
 echo "0000  pack_1.tar.gz" > "$w/rel/checksums.txt"
 check badsum bash -c '! PATH=$0/bin:$PATH bin/pack install example-org/dots-pack 2>/dev/null' "$w"
+# sync: the conf file names the pack and where to get it; an unchanged source installs once
+printf 'DOTS_PACK=acme\nDOTS_PACK_SRC=%s\n' "$w/p" > "$w/pack.env"; export DOTS_PACK_CONF=$w/pack.env
+rm -rf "$w/packs"; bin/pack sync >/dev/null; check sync-installs test -f "$w/packs/acme/manifest.yaml"
+touch "$w/packs/acme/marker"; bin/pack sync >/dev/null; check sync-once test -f "$w/packs/acme/marker"
+check conf-path test "$(bin/pack path fix-issue)" = acme/fix-issue
+check env-wins test "$(DOTS_PACK=other bin/pack path fix-issue)" = other/fix-issue
+unset DOTS_PACK_CONF
 if command -v awf >/dev/null; then
   cd "$w" && mkdir -p proj/.awf/workflow-packs && cp -r p proj/.awf/workflow-packs/acme && cd proj
   check validate awf validate acme/fix-issue

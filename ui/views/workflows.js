@@ -5,6 +5,7 @@ import { renderFlow } from "../flow.js";
 import { navigate, setLeaveGuard } from "../router.js";
 import { confirmDialog } from "../modal.js";
 import { t } from "../i18n.js";
+import { isHelper } from "../format.js";
 
 // Workflows are read through awf, edited on disk. The list pairs each awf
 // entry with its file so the page knows what it can actually write.
@@ -57,7 +58,7 @@ export function mountWorkflows(el, arg) {
     // A leading underscore marks a workflow only another workflow calls. Hide it
     // unless the box is ticked or the filter itself starts with an underscore.
     const rows = workflows.filter((w) =>
-      (!w.name.startsWith("_") || showHidden.checked || q.startsWith("_")) &&
+      (!isHelper(w.name) || showHidden.checked || q.startsWith("_")) &&
       (!q || w.name.toLowerCase().includes(q) || (w.description || "").toLowerCase().includes(q)));
     const count = el.querySelector("#wf-count");
     if (count) count.textContent = `${rows.length}`;

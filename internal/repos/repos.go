@@ -33,6 +33,11 @@ type Settings struct {
 	AwfURL    string `yaml:"awf_url" json:"awf_url,omitempty"`
 	StatePath string `yaml:"state_path" json:"state_path,omitempty"`
 	MaxPerRun int    `yaml:"max_per_run" json:"max_per_run,omitempty"`
+	// Pack is the workflow pack the watcher dispatches to (ADR 0055): the scope of every rule that names none.
+	// Empty keeps awf-gh's own default, local.
+	Pack string `yaml:"pack" json:"pack,omitempty"`
+	// Packs gives an executor its own pack: each awf serve installs the packs of its own machine.
+	Packs map[string]string `yaml:"packs" json:"packs,omitempty"`
 	// Executors maps a name to the awf serve that runs the tasks of the
 	// repositories naming it (ADR 0031). The watcher stays where it is.
 	Executors map[string]string `yaml:"executors" json:"executors,omitempty"`

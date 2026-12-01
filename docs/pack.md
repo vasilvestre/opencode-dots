@@ -12,6 +12,18 @@ Nothing changes until you set `DOTS_PACK`. Unset, every script starts workflows 
 the role's env file) sends their runs to `NAME/fix-issue`, `NAME/tend-repo`, `NAME/propose-links`. The job queue
 and the workers pass the path through, so they need no setting.
 
+One file configures a machine, `~/.config/dots/pack.env`, read by `bin/pack` itself (the environment wins):
+
+```
+DOTS_PACK=acme
+DOTS_PACK_SRC=example-org/dots-pack@1.2.0
+```
+
+A tick task, `pack-sync`, installs `DOTS_PACK_SRC` when it differs from what was installed: to update a
+machine, change the version in this file. For the watcher, `settings: {pack: acme, packs: {far: other}}` in
+`repos.yaml` sets the `scope` of every generated rule, and `packs` gives an executor (another awf serve, with
+its own packs) a pack of its own.
+
 ## Commands
 
 ```bash
@@ -26,8 +38,6 @@ install` is not used: it sends no token when it downloads, so a private reposito
 
 ## What is not done
 
-- `awf-gh` still dispatches by plain workflow name; check how it names a pack workflow before enabling a pack
-  where it runs.
-- The dashboard's model roles and workflow editor know the plain names (`_classify-item`) and edit `workflows/`.
-- `bin/dots-units` does not install a pack yet; run `bin/pack install` on each machine.
+- The dashboard's workflow editor edits `workflows/` of the engine checkout, not an installed pack: edit a pack
+  in its own repository. Model roles keep the keys `_classify-item/model`: the presets are unchanged.
 - `E2E_PACK=1 bin/test-e2e` runs the offline suite as the installed pack.

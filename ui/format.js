@@ -60,3 +60,10 @@ export function formatLog(raw) {
   }
   return lines.join("\n");
 }
+
+// A helper workflow only another one calls: a leading underscore, or its name in a pack, which cannot start with one (ADR 0055).
+const PACK_HELPERS = new Set(["classify-item", "fix-issue-owned", "fix-issue-external", "propose-links"]);
+export function isHelper(name) {
+  const n = String(name || "").split("/").pop();
+  return n.startsWith("_") || PACK_HELPERS.has(n);
+}
