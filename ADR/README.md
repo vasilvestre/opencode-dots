@@ -62,6 +62,7 @@ your mind by writing a new one that supersedes it.
 | [0052](0052-workflows-read-model-presets-at-run-time.md) | Workflows read the model presets when a run starts | accepted | 2026-11-27 |
 | [0053](0053-sessions-slide-seven-hours.md) | A sign-in session slides for seven hours, up to a day | accepted | 2026-11-28 |
 | [0054](0054-classification-can-be-turned-off-per-repository.md) | Classification can be turned off for a repository | accepted | 2026-11-29 |
+| [0055](0055-workflows-are-a-pack.md) | Workflows ship as a pack; the tuned pack stays private | proposed | 2026-12-01 |
 
 ## When to write one
 
