@@ -729,3 +729,32 @@ func TestProviderAnyNeedsAnExecutor(t *testing.T) {
 		t.Fatalf("provider any without an executor must be refused: %v", err)
 	}
 }
+
+func TestPackIsTheDefaultScope(t *testing.T) {
+	src := []byte("version: 1\nsettings: {pack: acme}\nrepos:\n  a/b: {review: true, fix_ci: {scope: global}}\n")
+	files, err := Build(src, t.TempDir(), Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := body(files[FileAwfGh])
+	if !strings.Contains(got, "scope: acme\n    workflow: review-pr") || !strings.Contains(got, "scope: global\n    workflow: fix-ci") {
+		t.Errorf("pack must be the default scope and a rule's own scope must win:\n%s", got)
+	}
+}
+
+func TestPackOfAnExecutor(t *testing.T) {
+	src := []byte("version: 1\nsettings: {pack: acme, executors: {far: \"http://127.0.0.1:9\"}, packs: {far: other}}\nrepos:\n  a/b: {review: true}\n  c/d: {review: true, executor: far}\n")
+	files, err := Build(src, t.TempDir(), Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var far string
+	for name, b := range files {
+		if strings.HasPrefix(name, "awf-gh.far") {
+			far = string(b)
+		}
+	}
+	if !strings.Contains(body(files[FileAwfGh]), "scope: acme") || !strings.Contains(far, "scope: other") {
+		t.Errorf("each watcher file takes its executor's pack:\n%s\n--\n%s", body(files[FileAwfGh]), far)
+	}
+}
