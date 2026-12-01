@@ -23,8 +23,8 @@ if [ -n "$verify" ]; then
 fi
 # JIRA_QUEUE (the dashboard's /queue, e.g. http://127.0.0.1:8099/queue) puts the run in the job queue: the
 # first worker allowed on the repository takes it. Without it the run starts on this machine's awf.
-if [ -n "${JIRA_QUEUE:-}" ]; then run_url="${JIRA_QUEUE%/}/api/workflows/local/fix-issue/run"
-else run_url="$api/api/workflows/local/fix-issue/run"; fi
+if [ -n "${JIRA_QUEUE:-}" ]; then run_url="${JIRA_QUEUE%/}/api/workflows/$(bin/pack path fix-issue)/run"
+else run_url="$api/api/workflows/$(bin/pack path fix-issue)/run"; fi
 [ -f "$list" ] || { echo "jira-take: no $list, nothing to do"; exit 0; }
 for v in JIRA_URL JIRA_EMAIL JIRA_API_TOKEN; do [ -n "${!v:-}" ] || { echo "jira-take: $v is not set" >&2; exit 1; }; done
 [[ $label =~ ^[A-Za-z0-9_-]+$ ]] || { echo "jira-take: bad JIRA_LABEL" >&2; exit 1; }

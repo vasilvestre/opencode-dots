@@ -38,4 +38,7 @@ noverify() { ! grep -q '"verify"' "$w/argv"; }; check noverify noverify
 : > "$w/argv"; JIRA_VERIFY=2 bin/jira-take > "$w/out" 2>&1
 v=$(grep -o '"verify":"[^"]*"' "$w/argv" | head -1 | sed 's/"verify":"//; s/"$//'); check verify test "$(printf '%s' "$v" | base64 -d 2>/dev/null | jq -c .rounds)" = 2
 JIRA_VERIFY=9 bin/jira-take > "$w/out" 2>&1; check badverify test $? = 1
+# With DOTS_PACK the run goes to the pack's workflow.
+: > "$w/argv"; DOTS_PACK=acme bin/jira-take > "$w/out" 2>&1
+check pack grep -q 'api/workflows/acme/fix-issue/run' "$w/argv"
 exit $fail

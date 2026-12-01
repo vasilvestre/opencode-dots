@@ -47,7 +47,7 @@ while read -r ws rest; do
   echo "== $ws"
   body=$(jq -nc --arg ws "$ws" --arg max "$max" \
     '{inputs:({workspace:$ws} + (if $max != "" then {max_pairs:$max} else {} end))}')
-  if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$awf_api/api/workflows/local/_propose-links/run" \
+  if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$awf_api/api/workflows/$(bin/pack path _propose-links)/run" \
       -H 'Content-Type: application/json' -d "$body"); then
     echo "propose-links: cannot reach awf at $awf_api: is awf serve running (systemctl --user status dots-awf, or make up)?" >&2
     exit 1

@@ -1149,7 +1149,7 @@ SHIM
           GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_ALLOW_PROTOCOL=file \
           GIT_TERMINAL_PROMPT=0 CI_WAIT_SECONDS=2 FAKE_REVIEW=clean-merge
         unset DISCORD_WEBHOOK GH_TOKEN GITHUB_TOKEN
-        awf run review-pr --storage "$T/awf$n" --output buffered \
+        awf run "${E2E_PACK:+dots/}review-pr" --storage "$T/awf$n" --output buffered \
           --input repo=$REPO --input pr=$n --input "sha=$sha" > "$T/out.$n.log" 2>&1
       ) &
       pids+=($!)

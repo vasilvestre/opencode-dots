@@ -48,7 +48,10 @@ case_new() {
   mkdir -p "${E2E_TMP:?}"
   T=$(mktemp -d "$E2E_TMP/case.XXXXXX")
   mkdir -p "$T/proj/.awf" "$T/state" "$T/work" "$T/home" "$T/fake/gh" "$T/dots/bin" "$T/remotes/tester"
-  cp -r "$wf" "$T/proj/.awf/workflows"
+  if [ -n "${E2E_PACK:-}" ]; then
+    # E2E_PACK=1: the same workflows, run as the installed pack "dots" (ADR 0055)
+    "$REPO_ROOT/bin/pack" build "$T/proj/.awf/workflow-packs/dots" dots
+  else cp -r "$wf" "$T/proj/.awf/workflows"; fi
   cp -r "$REPO_ROOT/prompts" "$T/proj/.awf/prompts"
   : > "$T/repos.map"
   ln -s "$REPO_ROOT/bin/publish-gate" "$T/dots/bin/publish-gate"
@@ -142,8 +145,9 @@ Closes #7"}
 
 # run_wf WORKFLOW [key=value ...]: the real awf, in the scratch project. Sets RC.
 run_wf() {
-  local wf=$1 args=() kv
+  local wf=$1 args=() kv target=$1
   shift
+  [ -z "${E2E_PACK:-}" ] || target=dots/${wf#_}
   for kv in "$@"; do args+=(--input "$kv"); done
   (
     cd "$T/proj" || exit 99
@@ -152,7 +156,7 @@ run_wf() {
       GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_ALLOW_PROTOCOL=file \
       GIT_TERMINAL_PROMPT=0 CI_WAIT_SECONDS=2
     unset DISCORD_WEBHOOK GH_TOKEN GITHUB_TOKEN
-    awf run "$wf" --storage "$T/awf" --output buffered "${args[@]}"
+    awf run "$target" --storage "$T/awf" --output buffered "${args[@]}"
   ) > "$T/out.$wf.log" 2>&1
   RC=$?
   cp "$T/out.$wf.log" "$T/out.log"
