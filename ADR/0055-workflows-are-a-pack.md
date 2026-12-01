@@ -1,6 +1,6 @@
 # 0055. Workflows ship as a pack; the tuned pack stays private
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-01
 - Supersedes: none
 - Superseded by: none
@@ -35,7 +35,8 @@ workers, `bin/jira-take`, `bin/tend`, the tick tasks and the dashboard.
 
 A private pack installs with `gh release download`, `sha256sum -c` and extraction into
 `.awf/workflow-packs/<name>/`, done by `bin/dots-units`. The public pack installs the same way.
-The pack's `manifest.yaml` names the engine version it needs, and an install that does not match
+A machine's `~/.config/dots/pack.env` holds `DOTS_PACK` and `DOTS_PACK_SRC`; a tick task installs the source when it changes. The
+watcher takes its scope from `settings.pack` of `repos.yaml`, and `settings.packs` gives an executor its own. The pack's `manifest.yaml` names the engine version it needs, and an install that does not match
 is refused, never skipped.
 
 The hidden helpers lose their underscore (`classify-item`, `fix-issue-owned`, `fix-issue-external`,
@@ -51,6 +52,9 @@ Harder: two repositories to release, a version pairing to keep, and an install s
 not do alone for a private repository. A workflow no longer runs from a bare checkout without a
 pack installed. [0021](0021-fix-issue-routes-to-hidden-workflows.md) stays accepted, but its
 underscore convention is replaced by the manifest list.
+
+The token of a machine must be able to read the private pack repository: a token limited to chosen repositories needs the pack
+repository added, or the pack is copied by hand.
 
 Rules out: hiding what is already public. Nothing here removes the workflows in the history.
 
