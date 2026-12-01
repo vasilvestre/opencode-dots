@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# bin/pack: path, build, install (from a folder and from a fake gh release). Offline; awf validates the build.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+check path-local test "$(bin/pack path fix-issue)" = local/fix-issue
+check path-pack  test "$(DOTS_PACK=acme bin/pack path _propose-links)" = acme/propose-links
+bin/pack build "$w/p" acme
+check manifest  grep -q '^name: acme' "$w/p/manifest.yaml"
+check helper    grep -q '^  - classify-item$' "$w/p/manifest.yaml"
+check no-underscore test -z "$(ls "$w"/p/workflows | grep '^_')"
+check call-renamed grep -q '^ *workflow: classify-item$' "$w/p/workflows/fix-issue.yaml"
+check prompts   test -f "$w/p/prompts/fix-issue-verify.md"
+check data      test -f "$w/p/data/classify-floor.txt"
+check badname   bash -c '! bin/pack build "$0/x" Bad 2>/dev/null' "$w"
+export DOTS_PACK_DIR=$w/packs
+bin/pack install "$w/p" >/dev/null; check install-dir test -f "$w/packs/acme/manifest.yaml"
+check reinstall bin/pack install "$w/p"
+check nomanifest bash -c '! bin/pack install "$0" 2>/dev/null' "$w/packs"
+# a release: gh is faked, serves the tarball and its sum; a wrong sum is refused
+mkdir "$w/rel" "$w/bin"; tar czf "$w/rel/pack_1.tar.gz" -C "$w/p" .
+(cd "$w/rel" && sha256sum pack_1.tar.gz > checksums.txt)
+cat > "$w/bin/gh" <<'F'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do [ "$1" = -D ] && d=$2; shift; done; cp "$REL"/* "$d/"
+F
+chmod +x "$w/bin/gh"; export REL=$w/rel
+rm -rf "$w/packs"; PATH=$w/bin:$PATH bin/pack install example-org/dots-pack@1.0.0 >/dev/null
+check release test -f "$w/packs/acme/workflows/fix-issue.yaml"
+echo "0000  pack_1.tar.gz" > "$w/rel/checksums.txt"
+check badsum bash -c '! PATH=$0/bin:$PATH bin/pack install example-org/dots-pack 2>/dev/null' "$w"
+if command -v awf >/dev/null; then
+  cd "$w" && mkdir -p proj/.awf/workflow-packs && cp -r p proj/.awf/workflow-packs/acme && cd proj
+  check validate awf validate acme/fix-issue
+fi
+exit $fail

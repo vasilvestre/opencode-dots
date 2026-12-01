@@ -114,7 +114,7 @@ while read -r repo auto rest; do
       + (if $budget != "" then {budget:("daily_usd=" + $budget)} else {} end))}')
   # No -f: an HTTP error must reach us with its body, so "awf answered 422" is not
   # reported as "cannot reach awf".
-  if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$awf_api/api/workflows/local/tend-repo/run" \
+  if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$awf_api/api/workflows/$(bin/pack path tend-repo)/run" \
       -H 'Content-Type: application/json' -d "$body"); then
     echo "tend: cannot reach awf at $awf_api: is awf serve running (systemctl --user status dots-awf, or make up)?" >&2
     exit 1

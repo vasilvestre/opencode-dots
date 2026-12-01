@@ -9,6 +9,7 @@ what is not.
 | Document | What it says |
 | --- | --- |
 | [verify.md](verify.md) | `verify`: run a repository's own script (tests, a stack, a browser) on a fix before a person reads it |
+| [pack.md](pack.md) | The workflows as an awf pack: a private tuned pack beside the public engine, `DOTS_PACK`, `bin/pack` |
 | [demo.md](demo.md) | One ticket from Jira to a merged pull request, the steps to run it, what to know before showing it |
 
 ## I want to understand it

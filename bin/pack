@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The workflow pack (ADR 0055). DOTS_PACK names the pack that runs; unset, workflows run as before,
+# from awf's own folders (scope "local"), so nothing changes until a pack is installed.
+#   bin/pack path NAME            the awf API path of a workflow: local/NAME, or PACK/NAME (a leading _ is dropped)
+#   bin/pack build DIR [NAME]     the repository's workflows, prompts and data as a pack in DIR (helpers lose their _)
+#   bin/pack install SRC          SRC is a pack folder or owner/repo[@version] of a release; into awf's global pack folder
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+cmd=${1:-}; shift || true
+packs=${DOTS_PACK_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/awf/workflow-packs}
+die() { echo "pack: $*" >&2; exit 1; }
+case $cmd in
+path)
+  name=${1:?usage: bin/pack path NAME}
+  if [ -z "${DOTS_PACK:-}" ]; then echo "local/$name"; else echo "$DOTS_PACK/${name#_}"; fi ;;
+build)
+  out=${1:?usage: bin/pack build DIR [NAME]}; name=${2:-dots}
+  [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || die "bad pack name $name"
+  rm -rf "$out"; mkdir -p "$out/workflows"
+  cp "$here"/workflows/*.yaml "$out/workflows/"
+  cp -r "$here/prompts" "$out/prompts"; cp -r "$here/workflows/data" "$out/data"
+  ( cd "$out/workflows"
+    for f in _*.yaml; do [ -e "$f" ] && mv "$f" "${f#_}"; done
+    sed -i -E 's/^( *workflow: )_/\1/' ./*.yaml
+    { printf 'name: %s\nversion: "%s"\ndescription: the dots workflows\nauthor: dots\nlicense: MIT\nawf_version: ">=0.1.0"\nworkflows:\n' \
+        "$name" "${DOTS_PACK_VERSION:-0.1.0}"
+      for f in *.yaml; do echo "  - ${f%.yaml}"; done; } > ../manifest.yaml ) ;;
+install)
+  src=${1:?usage: bin/pack install SRC}
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  if [ -d "$src" ]; then cp -r "$src/." "$tmp/"
+  else
+    # awf workflow install sends no token when it downloads, so a private release gives 404: use gh, check the sum.
+    repo=${src%@*}; ver=""; [[ $src == *@* ]] && ver=v${src#*@}; ver=${ver/vv/v}
+    [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "SRC is a folder or owner/repo[@version]"
+    mkdir "$tmp/dl"
+    gh release download $ver -R "$repo" -D "$tmp/dl" -p '*.tar.gz' -p checksums.txt >/dev/null || die "cannot download $repo"
+    ( cd "$tmp/dl" && sha256sum -c --ignore-missing checksums.txt >/dev/null ) || die "checksum mismatch"
+    tar xzf "$tmp"/dl/*.tar.gz -C "$tmp"; rm -rf "$tmp/dl"
+  fi
+  [ -f "$tmp/manifest.yaml" ] || die "no manifest.yaml in $src"
+  name=$(sed -n 's/^name: *//p' "$tmp/manifest.yaml" | head -1 | tr -d '"')
+  [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || die "bad pack name in manifest"
+  mkdir -p "$packs"; rm -rf "$packs/$name.new"; cp -r "$tmp" "$packs/$name.new"
+  rm -rf "$packs/$name"; mv "$packs/$name.new" "$packs/$name"
+  echo "pack: $name installed in $packs/$name" ;;
+*) die "usage: bin/pack path|build|install" ;;
+esac
