@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# bin/gh-token OWNER: the GitHub token to use for repositories of OWNER, on stdout; exit 1 and no output when
+# OWNER has none, so the caller keeps the machine's default GH_TOKEN. The map is ~/.config/dots/gh-tokens
+# (DOTS_GH_TOKENS), one line per owner: `OWNER /path/to/a/file/holding/the/token`. The token itself is never
+# in the map, and a file others can read is refused.
+set -euo pipefail
+owner=${1:-}; map=${DOTS_GH_TOKENS:-$HOME/.config/dots/gh-tokens}
+[[ $owner =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] && [ -f "$map" ] || exit 1
+file=$(awk -v o="$owner" 'tolower($1)==tolower(o) && $1 !~ /^#/ {print $2; exit}' "$map")
+[ -n "$file" ] && [ -f "${file/#\~/$HOME}" ] || exit 1
+file=${file/#\~/$HOME}
+case $(stat -c %a "$file") in *00) ;; *) echo "gh-token: $file is readable by others: refused" >&2; exit 1 ;; esac
+tr -d ' \r\n' < "$file"

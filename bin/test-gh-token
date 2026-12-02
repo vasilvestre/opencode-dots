@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# bin/gh-token, bin/shim/gh and bin/git-credential-dots against a fake gh. No network, no real token.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD; w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+mkdir "$w/bin"; cat > "$w/bin/gh" <<'F'
+#!/usr/bin/env bash
+echo "${GH_TOKEN:-none} $*" >> "$LOG"; [ "${1:-}" = auth ] && [ "${2:-}" = git-credential ] && printf 'username=u\npassword=%s\n' "${GH_TOKEN:-none}"; exit 0
+F
+chmod +x "$w/bin/gh"
+printf 'tok-acme' > "$w/acme.tok"; printf 'tok-open' > "$w/open.tok"; chmod 600 "$w/acme.tok"; chmod 644 "$w/open.tok"
+printf '# owners\nacme %s\nOpen %s\n' "$w/acme.tok" "$w/open.tok" > "$w/map"
+export DOTS_GH_TOKENS=$w/map LOG=$w/log HOME=$w/home GIT_CONFIG_GLOBAL=$w/gitconfig GH_TOKEN=default-tok
+mkdir "$w/home"; : > "$w/gitconfig"
+check token        test "$(bin/gh-token acme)" = tok-acme
+check token-case   test "$(bin/gh-token ACME)" = tok-acme
+check unmapped     bash -c '! bin/gh-token other'
+check open-refused bash -c '! bin/gh-token open 2>/dev/null'
+check bad-owner    bash -c '! bin/gh-token "a b"'
+shim() { : > "$LOG"; PATH=$root/bin/shim:$w/bin:$PATH bin/shim/gh "$@"; head -1 "$LOG" | cut -d' ' -f1; }
+check by-flag      test "$(shim pr view 1 -R acme/webapp)" = tok-acme
+check by-flag-eq   test "$(shim pr view 1 --repo=acme/webapp)" = tok-acme
+check by-api       test "$(shim api repos/acme/webapp/pulls)" = tok-acme
+check by-url       test "$(shim pr view https://github.com/acme/webapp/pull/3)" = tok-acme
+check by-positional test "$(shim repo clone acme/webapp)" = tok-acme
+check default      test "$(shim pr view 1 -R other/webapp)" = default-tok
+check flag-wins    test "$(shim api repos/other/x -R acme/webapp)" = tok-acme
+check no-owner     test "$(shim auth status)" = default-tok
+git init -q "$w/co" && git -C "$w/co" remote add origin https://github.com/acme/webapp.git
+checkout() { : > "$LOG"; ( cd "$w/co" && PATH=$root/bin/shim:$w/bin:$PATH "$root/bin/shim/gh" pr list >/dev/null ); head -1 "$LOG" | cut -d" " -f1; }
+check by-checkout  test "$(checkout)" = tok-acme
+# setup-git points git at the helper, with the path
+PATH=$root/bin/shim:$w/bin:$PATH bin/shim/gh auth setup-git
+check helper-set   grep -q 'git-credential-dots' "$w/gitconfig"
+check http-path    grep -q 'useHttpPath = true' "$w/gitconfig"
+cred() { printf 'protocol=https\nhost=github.com\npath=%s\n\n' "$1" | PATH=$root/bin/shim:$w/bin:$PATH bin/git-credential-dots get | sed -n 's/^password=//p'; }
+check cred-owner   test "$(cred acme/webapp.git)" = tok-acme
+check cred-default test "$(cred other/webapp.git)" = default-tok
+check cred-store   test -z "$(printf 'host=github.com\n\n' | bin/git-credential-dots store)"
+exit $fail

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Shim for gh: a call about a repository of an owner that has its own token (bin/gh-token) runs with that
+# token; anything else runs as before, with the machine's GH_TOKEN. The owner is read from -R/--repo, an
+# API path (repos/OWNER/...), a github.com URL or OWNER/REPO, else from the origin of the current checkout.
+# `gh auth setup-git` also points git at bin/git-credential-dots, so a push uses the same choice (ADR 0056).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+real=$(PATH=${PATH//"$here:"/} command -v gh)
+args=("$@"); flag=""; other=""
+repo_re='^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$'
+for ((i = 0; i < ${#args[@]}; i++)); do
+  a=${args[i]}
+  case $a in
+    -R|--repo) v=${args[i+1]:-}; [[ $v =~ $repo_re ]] && flag=${v%%/*} ;;
+    --repo=*) v=${a#*=}; [[ $v =~ $repo_re ]] && flag=${v%%/*} ;;
+    -*) ;;
+    https://github.com/*) [ -n "$other" ] || { o=${a#https://github.com/}; other=${o%%/*}; } ;;
+    repos/*|/repos/*) [ -n "$other" ] || { o=${a#/}; o=${o#repos/}; other=${o%%/*}; } ;;
+    *) [[ $a =~ $repo_re ]] && [ -z "$other" ] && other=${a%%/*} ;;
+  esac
+done
+owner=${flag:-$other}
+if [ -z "$owner" ]; then
+  url=$(git remote get-url origin 2>/dev/null || true); url=${url#*github.com[:/]}
+  [[ $url =~ $repo_re || $url =~ ^[A-Za-z0-9][A-Za-z0-9-]*/.* ]] && owner=${url%%/*}
+fi
+if [ -n "$owner" ] && tok=$("$here/../gh-token" "$owner" 2>/dev/null); then export GH_TOKEN=$tok; fi
+if [ "${1:-}" = auth ] && [ "${2:-}" = setup-git ]; then
+  "$real" "$@"
+  git config --global credential.https://github.com.useHttpPath true
+  git config --global credential.https://github.com.helper "!$here/../git-credential-dots"
+  exit 0
+fi
+exec "$real" "$@"

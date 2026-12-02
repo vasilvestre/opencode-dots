@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# bin/awf-gh-run splits a watcher file by owner when an owner has its own token. A copy of the scripts in a
+# temporary folder, a fake awf-gh that records its token and its rules: no real .env, no network.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+src=$PWD; w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+mkdir "$w/bin"; cp bin/awf-gh-run bin/gh-token "$w/bin/"
+cat > "$w/bin/awf-gh" <<'F'
+#!/usr/bin/env bash
+cfg=$2; echo "$GH_TOKEN $(grep -o '^  - repo: .*' "$cfg" | sed 's/.*: //' | tr '\n' ' ')" >> "$LOG"
+F
+chmod +x "$w/bin/awf-gh"
+printf 'GH_TOKEN=default-tok\n' > "$w/.env"
+cat > "$w/awf-gh.yaml" <<'F'
+awf_url: http://127.0.0.1:2511
+repos:
+  - repo: acme/webapp
+    workflow: review-pr
+    on: [pr-opened]
+  - repo: acme/api
+    workflow: fix-issue
+  - repo: other/site
+    workflow: review-pr
+  - repo: vasilvestre/tool
+    workflow: review-pr
+F
+printf 'tok-acme' > "$w/acme.tok"; chmod 600 "$w/acme.tok"; printf 'acme %s\n' "$w/acme.tok" > "$w/map"
+export LOG=$w/log DOTS_GH_TOKENS=$w/map; : > "$LOG"
+"$w/bin/awf-gh-run" awf-gh.yaml
+check two-passes  test "$(wc -l < "$LOG")" = 2
+check acme-token  grep -q '^tok-acme acme/webapp acme/api $' "$LOG"
+check rest-default grep -q '^default-tok other/site vasilvestre/tool $' "$LOG"
+# no mapped owner: one pass, the whole file, as before
+: > "$LOG"; DOTS_GH_TOKENS=$w/nomap "$w/bin/awf-gh-run" awf-gh.yaml
+check unchanged   grep -q '^default-tok acme/webapp acme/api other/site vasilvestre/tool $' "$LOG"
+# every owner mapped: no empty pass for the rest
+: > "$LOG"
+printf 'repos:\n  - repo: acme/webapp\n    workflow: review-pr\n' > "$w/only.yaml"; "$w/bin/awf-gh-run" only.yaml
+check no-empty    test "$(wc -l < "$LOG")" = 1
+exit $fail

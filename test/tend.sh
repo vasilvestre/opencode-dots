@@ -4,6 +4,7 @@
 # autonomy=, upstream=, identity= and budget= fields add inputs of the same names (budget is
 # posted as daily_usd=N, and a repository over its cap is skipped, ADR 0036).
 set -uo pipefail
+export DOTS_PACK_CONF=/nonexistent DOTS_PACK=  # the machine's own pack.env must not leak in
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
