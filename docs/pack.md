@@ -1,5 +1,10 @@
 # The workflow pack
 
+> **Do not set `DOTS_PACK` yet (ADR 0060).** `awf serve` cannot call a workflow from inside a pack, so a pack run started
+> through the API (the queue, the watcher, `bin/jira-take`) fails at its first `call_workflow`: `fix-issue`, `review-pr`
+> and `tend-repo` all do. The command line is not affected, which is why the offline suite passes. Leave `DOTS_PACK` and
+> `settings.pack` unset until awf resolves it, and check with a real run through the API. Tracked in [awf-project/cli#464](https://github.com/awf-project/cli/issues/464).
+
 The workflows can run as an awf *pack* (ADR 0055): a folder with a `manifest.yaml`, `workflows/`, `prompts/`
 and `data/`, installed into awf's global pack folder and run as `PACK/workflow`. This lets a team keep its
 tuned workflows and prompts in a private repository and update the engine without a merge.

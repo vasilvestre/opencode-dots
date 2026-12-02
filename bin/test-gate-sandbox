@@ -3,6 +3,7 @@
 # the repository configures a test, in a container. No docker here: a fake sandbox-test stands in.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service  # the machine's own mode must not leak in
 gate=$PWD/bin/publish-gate
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 fail=0

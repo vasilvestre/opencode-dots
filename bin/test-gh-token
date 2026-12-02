@@ -31,7 +31,13 @@ git init -q "$w/co" && git -C "$w/co" remote add origin https://github.com/acme/
 checkout() { : > "$LOG"; ( cd "$w/co" && PATH=$root/bin/shim:$w/bin:$PATH "$root/bin/shim/gh" pr list >/dev/null ); head -1 "$LOG" | cut -d" " -f1; }
 check by-checkout  test "$(checkout)" = tok-acme
 # setup-git points git at the helper, with the path
+# gh's own setup-git leaves two helper values, an empty reset and its own: the shim must replace them, twice over
+printf '[credential "https://github.com"]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n' > "$w/gitconfig"
 PATH=$root/bin/shim:$w/bin:$PATH bin/shim/gh auth setup-git
+PATH=$root/bin/shim:$w/bin:$PATH bin/shim/gh auth setup-git
+check helper-two   test "$(git config --file "$w/gitconfig" --get-all credential.https://github.com.helper | wc -l)" = 2
+check helper-last  bash -c 'git config --file "$0" --get-all credential.https://github.com.helper | tail -1 | grep -q git-credential-dots' "$w/gitconfig"
+check helper-reset bash -c 'test -z "$(git config --file "$0" --get-all credential.https://github.com.helper | head -1)"' "$w/gitconfig"
 check helper-set   grep -q 'git-credential-dots' "$w/gitconfig"
 check http-path    grep -q 'useHttpPath = true' "$w/gitconfig"
 cred() { printf 'protocol=https\nhost=github.com\npath=%s\n\n' "$1" | PATH=$root/bin/shim:$w/bin:$PATH bin/git-credential-dots get | sed -n 's/^password=//p'; }
