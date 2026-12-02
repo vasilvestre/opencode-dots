@@ -40,6 +40,14 @@ func TestGitHubTokensAreWriteOnly(t *testing.T) {
 	if list.Code != 200 || !strings.Contains(list.Body.String(), `"owner":"acme"`) || strings.Contains(list.Body.String(), "ghp_") {
 		t.Fatalf("list = %d %s", list.Code, list.Body)
 	}
+	if !strings.Contains(list.Body.String(), `"mode":"service"`) {
+		t.Fatalf("the list must say the identity mode: %s", list.Body)
+	}
+	t.Setenv("DOTS_GH_MODE", "human")
+	if hm := ask(r.h, "GET", "/api/gh-tokens", "owner", "", ""); !strings.Contains(hm.Body.String(), `"mode":"human"`) {
+		t.Fatalf("human mode not reported: %s", hm.Body)
+	}
+	t.Setenv("DOTS_GH_MODE", "")
 	if v := ask(r.h, "PUT", "/api/gh-tokens", "visitor", "", `{"owner":"x","token":"y"}`); v.Code == 200 {
 		t.Fatalf("a visitor wrote a token: %d", v.Code)
 	}
