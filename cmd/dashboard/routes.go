@@ -38,6 +38,7 @@ func routes(d *dash, ui string, proxy *httputil.ReverseProxy) *http.ServeMux {
 	mux.HandleFunc("/api/checkouts", d.ownerOnly(d.checkouts))
 	d.ownerWrite(mux, "/api/checkouts/clone", "", d.checkoutClone)
 	d.ownerWrite(mux, "/api/pause", "", d.pauseAPI)
+	d.ownerWrite(mux, "/api/gh-tokens", "", d.ghTokensAPI)
 	mux.HandleFunc("/queue/api/executions", d.ownerOnly(d.queueExecutions))
 	mux.HandleFunc("/queue/api/history", d.ownerOnly(d.queueHistory))
 	d.ownerWrite(mux, "/api/worker-tokens", "", d.workerTokensAPI)

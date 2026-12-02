@@ -19,6 +19,16 @@ map nothing changes.
 
 An owner with no line uses `GH_TOKEN`: keep it the narrowest token you have.
 
+## From the dashboard (write only)
+
+Settings, section Dot, card "GitHub tokens" (the owner only, through the tunnel for a server): type the
+owner and the token, then Store. The dashboard asks GitHub whose token it is, refuses one GitHub refuses,
+encrypts it with `systemd-creds` bound to the owner's name, and clears the field. The page lists owners and
+whether each token still decrypts; there is no way to read a value back. On the command line:
+`printf '%s' "$TOKEN" | bin/gh-tokens set OWNER`, `bin/gh-tokens list`, `bin/gh-tokens remove OWNER`
+(ADR 0057). An encrypted token wins over a line of the map. The key belongs to the machine and the user: a copied
+file or backup is safe, a shell as that user is not.
+
 ## Where it applies
 
 - `gh` calls of workflows, `bin/tend`, `bin/publish-gate` and the tick tasks: the shim `bin/shim/gh`, first on the

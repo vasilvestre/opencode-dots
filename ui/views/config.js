@@ -7,6 +7,7 @@ import { setThemeMode, themeMode } from "../theme.js";
 import { desktopState, isDesktopEnabled, requestDesktopPermission, setDesktopEnabled } from "../notifications.js";
 import { t, LANGS, langMode, setLang } from "../i18n.js";
 import { dotPanel } from "./dot-settings.js";
+import { ghTokensPanel } from "./gh-tokens.js";
 
 // Preferences only: model defaults, notifications, appearance. The repos.yaml
 // files live in the Repos view; an old #config/<file> link is sent there.
@@ -110,7 +111,7 @@ export function mountConfig(el, arg) {
     navEl,
   );
   const dot = h("div", { class: "stack" }, h("h2", {}, t("dot.title")));
-  if (section === "dot") dot.append(dotPanel());
+  if (section === "dot") dot.append(dotPanel(), ghTokensPanel());
   dot.hidden = section !== "dot";
   modelsPanel.hidden = section !== "models";
   notifPanel.hidden = section !== "notifications";
