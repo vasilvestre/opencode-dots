@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Write-only administration of the per-owner GitHub tokens (ADR 0056). A token is encrypted with
+# systemd-creds, bound to its owner's name, and never printed again: there is no `get` here.
+#   bin/gh-tokens set OWNER      the token comes on stdin (never on the command line)
+#   bin/gh-tokens remove OWNER
+#   bin/gh-tokens list           OWNER<TAB>encrypted|file<TAB>ok|unreadable   (no value)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dir=${DOTS_GH_TOKENS_DIR:-$HOME/.config/dots/gh-tokens.d}
+creds=${DOTS_CREDS:-systemd-creds}
+map=${DOTS_GH_TOKENS:-$HOME/.config/dots/gh-tokens}
+die() { echo "gh-tokens: $*" >&2; exit 1; }
+owner=${2:-}; lower=${owner,,}
+case ${1:-} in set|remove) [[ $owner =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || die "bad owner" ;; esac
+case ${1:-} in
+set)
+  tok=$(head -c 4096 | tr -d ' \r\n'); [ -n "$tok" ] || die "empty token"
+  mkdir -p "$dir"; chmod 700 "$dir"
+  tmp=$(mktemp "$dir/.new.XXXXXX"); trap 'rm -f "$tmp"' EXIT
+  printf '%s' "$tok" | "$creds" --user encrypt --name="gh-token-$lower" - "$tmp" || die "cannot encrypt"
+  chmod 600 "$tmp"; mv "$tmp" "$dir/$lower.cred"; trap - EXIT
+  echo "gh-tokens: $owner stored" ;;
+remove)
+  rm -f "$dir/$lower.cred"; echo "gh-tokens: $owner removed" ;;
+list)
+  for f in "$dir"/*.cred; do
+    [ -e "$f" ] || continue; o=$(basename "$f" .cred)
+    if bin/gh-token "$o" >/dev/null 2>&1; then s=ok; else s=unreadable; fi
+    printf '%s\tencrypted\t%s\n' "$o" "$s"
+  done
+  if [ -f "$map" ]; then
+    awk '$1 !~ /^#/ && NF >= 2 {print $1}' "$map" | while read -r o; do
+      [ -e "$dir/${o,,}.cred" ] && continue
+      if bin/gh-token "$o" >/dev/null 2>&1; then s=ok; else s=unreadable; fi
+      printf '%s\tfile\t%s\n' "$o" "$s"
+    done
+  fi ;;
+*) die "usage: bin/gh-tokens set|remove OWNER, bin/gh-tokens list" ;;
+esac

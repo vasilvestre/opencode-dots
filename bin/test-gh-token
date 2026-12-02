@@ -38,4 +38,27 @@ cred() { printf 'protocol=https\nhost=github.com\npath=%s\n\n' "$1" | PATH=$root
 check cred-owner   test "$(cred acme/webapp.git)" = tok-acme
 check cred-default test "$(cred other/webapp.git)" = default-tok
 check cred-store   test -z "$(printf 'host=github.com\n\n' | bin/git-credential-dots store)"
+# Encrypted tokens (bin/gh-tokens): a fake systemd-creds that binds the name and hides the value
+cat > "$w/creds" <<'F'
+#!/usr/bin/env bash
+[ "$1" = --user ] && shift; op=$1; name=${2#--name=}
+if [ "$op" = encrypt ]; then { printf 'ENC:%s:' "$name"; base64 -w0; } > "$4"
+else IFS=: read -r _ n b < "$3" || true; [ "$n" = "$name" ] || { echo "name mismatch" >&2; exit 1; }; printf '%s' "$b" | base64 -d; fi
+F
+chmod +x "$w/creds"; export DOTS_CREDS=$w/creds DOTS_GH_TOKENS_DIR=$w/enc
+printf ' tok-secret\n' | bin/gh-tokens set Beta >/dev/null
+check enc-stored   test -f "$w/enc/beta.cred"
+check enc-hidden   bash -c '! grep -q tok-secret "$0"' "$w/enc/beta.cred"
+check enc-mode     test "$(stat -c %a "$w/enc/beta.cred")" = 600
+check enc-read     test "$(bin/gh-token beta)" = tok-secret
+check enc-shim     test "$(shim api repos/beta/x)" = tok-secret
+check enc-wins     bash -c 'printf "tok-secret" > /dev/null; printf "beta %s\n" "$0/acme.tok" >> "$0/map"; test "$(bin/gh-token beta)" = tok-secret' "$w"
+cp "$w/enc/beta.cred" "$w/enc/gamma.cred"
+check enc-bound    bash -c '! bin/gh-token gamma 2>/dev/null'
+check list         bash -c 'bin/gh-tokens list | grep -q "^beta.encrypted.ok$"'
+check list-quiet   bash -c '! bin/gh-tokens list | grep -q tok-'
+check set-empty    bash -c '! printf "" | bin/gh-tokens set delta 2>/dev/null'
+check set-badowner bash -c '! printf "x" | bin/gh-tokens set "a/b" 2>/dev/null'
+check no-get       bash -c '! bin/gh-tokens get beta 2>/dev/null'
+bin/gh-tokens remove beta >/dev/null; check removed bash -c '! test -e "$0/enc/beta.cred"' "$w"
 exit $fail
