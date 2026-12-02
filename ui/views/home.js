@@ -1,5 +1,6 @@
 import { h, mount } from "../dom.js";
 import { getJSON, postJSON } from "../api.js";
+import { ghAttention, ghWarning } from "./gh-tokens.js";
 import { toast } from "../toast.js";
 import { ago, when } from "../format.js";
 import { confirmDialog } from "../modal.js";
@@ -51,6 +52,12 @@ export async function mountHome(el) {
         h("button", { class: "btn sm", onclick: () => flip("resume", "") }, t("home.resume_everything"))]
       : [h("button", { class: "btn danger sm", title: t("home.nothing_is_published_and_no_2"), onclick: async () => { if (await confirmDialog({ title: t("home.stop_everything"), message: t("home.no_run_starts_and_nothing"), confirm: t("home.stop_everything_2"), danger: true })) flip("stop", ""); } }, t("home.stop_everything_2"))]);
   if (banner) el.firstChild.insertBefore(banner, table);
+
+  // The dot acts as a person and their gh is missing or signed out: say so here, without holding the page back.
+  getJSON("/api/gh-tokens").then((out) => {
+    const need = ghAttention(out);
+    if (need && !gone()) el.firstChild.insertBefore(ghWarning(need), table);
+  }).catch(() => {});
 
   // The projects this machine works on (owner only; a visitor gets a 403 and sees nothing).
   let projects = null;

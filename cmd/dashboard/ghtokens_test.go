@@ -43,9 +43,15 @@ func TestGitHubTokensAreWriteOnly(t *testing.T) {
 	if !strings.Contains(list.Body.String(), `"mode":"service"`) {
 		t.Fatalf("the list must say the identity mode: %s", list.Body)
 	}
+	origProbe := ghCLIProbe
+	defer func() { ghCLIProbe = origProbe }()
+	ghCLIProbe = func() (string, string) { return "ok", "octo" }
 	t.Setenv("DOTS_GH_MODE", "human")
 	if hm := ask(r.h, "GET", "/api/gh-tokens", "owner", "", ""); !strings.Contains(hm.Body.String(), `"mode":"human"`) {
 		t.Fatalf("human mode not reported: %s", hm.Body)
+	}
+	if !strings.Contains(hm0(r), `"state":"ok"`) {
+		t.Fatalf("human mode must say whether gh is signed in")
 	}
 	t.Setenv("DOTS_GH_MODE", "")
 	if v := ask(r.h, "PUT", "/api/gh-tokens", "visitor", "", `{"owner":"x","token":"y"}`); v.Code == 200 {
@@ -73,3 +79,5 @@ func TestGitHubTokensAreWriteOnly(t *testing.T) {
 		t.Error("the token is still there after delete")
 	}
 }
+
+func hm0(r *rig) string { return ask(r.h, "GET", "/api/gh-tokens", "owner", "", "").Body.String() }
