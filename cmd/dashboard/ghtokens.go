@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -47,6 +50,26 @@ const (
 	errGitHubRefused     ghTokenError = "GitHub refuses this token"
 )
 
+// ghCLIProbe says whether the `gh` the dot would use as a person is installed and signed in: missing, signed_out or
+// ok, and the account when it is. A variable so a test needs no gh. Tokens of the environment are removed first, as
+// the shim does in human mode (ADR 0059).
+var ghCLIProbe = func() (state, login string) {
+	if _, err := exec.LookPath("gh"); err != nil {
+		return "missing", ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "api", "user", "--jq", ".login")
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool {
+		return strings.HasPrefix(e, "GH_TOKEN=") || strings.HasPrefix(e, "GITHUB_TOKEN=")
+	})
+	out, err := cmd.Output()
+	if err != nil {
+		return "signed_out", ""
+	}
+	return "ok", strings.TrimSpace(string(out))
+}
+
 type ghTokenRow struct {
 	Owner   string `json:"owner"`
 	Storage string `json:"storage"` // encrypted: bin/gh-tokens; file: a line of the map file
@@ -82,7 +105,12 @@ func (d *dash) ghTokensAPI(w http.ResponseWriter, r *http.Request) {
 		if m, err := exec.Command(filepath.Join(d.root, "bin", "gh-mode")).Output(); err == nil {
 			mode = strings.TrimSpace(string(m))
 		}
-		writeJSON(w, map[string]any{"mode": mode, "tokens": rows})
+		resp := map[string]any{"mode": mode, "tokens": rows}
+		if mode == "human" {
+			state, login := ghCLIProbe()
+			resp["gh"] = map[string]string{"state": state, "login": login}
+		}
+		writeJSON(w, resp)
 	case http.MethodPut:
 		var in struct {
 			Owner string `json:"owner"`

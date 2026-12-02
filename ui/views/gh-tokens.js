@@ -13,30 +13,26 @@ export function ghTokensPanel() {
   const save = h("button", { class: "btn primary", type: "button" }, t("ghtokens.store"));
 
   const modeEl = h("div", {});
-  let human = false;
+  const root = h("div", { class: "stack", hidden: true });
 
   async function load() {
     try {
       const out = await getJSON("/api/gh-tokens");
-      paintMode(out.mode);
+      const need = ghAttention(out);
+      // As a person with gh signed in there is nothing to manage: no card (ADR 0059).
+      root.hidden = out.mode === "human" && !need;
+      mount(modeEl, need ? ghWarning(need) : h("p", { class: "muted" }, t("ghtokens.service_line")));
+      list.hidden = out.mode !== "service";
+      form.hidden = out.mode !== "service";
       paint(out.tokens);
     } catch (err) {
       mount(list, h("div", { class: "empty" }, err.body?.error || err.message));
     }
   }
 
-  // The identity the dot acts with on this machine (ADR 0059): a service token, or the person's own sign-in.
-  function paintMode(mode) {
-    human = mode === "human";
-    const ok = mode === "service" || human;
-    mount(modeEl, h("div", { class: human ? "warning" : "toolbar" },
-      h("span", { class: ok ? "badge ok" : "badge failed", style: { whiteSpace: "nowrap" } }, ok ? t(`ghtokens.mode_${mode}`) : t("ghtokens.mode_invalid")),
-      h("span", { class: "muted" }, ok ? t(`ghtokens.mode_${mode}_hint`) : t("ghtokens.mode_invalid_hint"))));
-  }
-
   function paint(rows) {
     if (!rows.length) {
-      mount(list, h("div", { class: "empty" }, t(human ? "ghtokens.none_human" : "ghtokens.none")));
+      mount(list, h("div", { class: "empty" }, t("ghtokens.none")));
       return;
     }
     mount(list, h("table", { class: "table" },
@@ -75,11 +71,28 @@ export function ghTokensPanel() {
     }
   });
 
+  const form = h("div", { class: "toolbar" }, owner, token, save);
   load();
-  return h("div", { class: "stack" },
+  root.append(
     h("h2", {}, t("ghtokens.title")),
     h("p", { class: "muted" }, t("ghtokens.hint")),
     modeEl,
     list,
-    h("div", { class: "toolbar" }, owner, token, save));
+    form);
+  return root;
+}
+
+// What needs a person's attention about GitHub on this machine, or null: an invalid mode, or the person's gh CLI missing
+// or signed out while the dot acts as a person (ADR 0059).
+export function ghAttention(out) {
+  if (out.mode === "invalid") return "invalid";
+  if (out.mode === "human" && out.gh && out.gh.state !== "ok") return out.gh.state;
+  return null;
+}
+
+export function ghWarning(kind) {
+  return h("div", { class: "warning", style: { flexDirection: "column", alignItems: "flex-start", gap: "6px" } },
+    h("b", {}, t(kind === "invalid" ? "ghtokens.mode_invalid" : "ghtokens.gh_needed")),
+    h("span", {}, t(`ghtokens.warn_${kind}`)),
+    kind === "invalid" ? null : h("code", { class: "mono", style: { whiteSpace: "nowrap" } }, "gh auth login"));
 }
