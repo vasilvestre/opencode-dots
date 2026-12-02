@@ -1,6 +1,6 @@
 # 0059. A machine acts with a service token or as the person who runs it
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-02
 - Supersedes: none
 - Superseded by: none
@@ -29,8 +29,9 @@ repository: what the dot publishes goes out under a real name, so a click stays 
 [0058](0058-workers-follow-repositories-they-choose.md) makes before a repository is followed runs through the same shim,
 so it answers with the identity that will do the work.
 
-The two modes may share a machine: the watcher and a worker are different processes, and each reads the mode of its own
-environment.
+The mode belongs to the environment of a process. The watcher's own polling (`awf-gh`, which sets `GH_TOKEN` itself) keeps
+its token. Every workflow that one `awf serve` runs, whoever queued it, shares that machine's mode: a machine that must
+act as the owner for some jobs and as a service for others needs two `awf serve`, which this record does not set up.
 
 ## Consequences
 

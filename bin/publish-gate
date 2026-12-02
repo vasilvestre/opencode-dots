@@ -59,6 +59,9 @@ case "$action" in
 esac
 
 level=${AUTONOMY:-}
+# As a person (ADR 0059) what goes out carries their name: with no ceiling set, a click is the default.
+gh_mode=$("$(dirname "$0")/gh-mode") || exit 5
+if [ -z "$level" ] && [ "$gh_mode" = human ]; then level=propose; fi
 class=${ITEM_CLASS:-}
 ref=${GATE_REF:-unknown}
 artifact=${GATE_ARTIFACT:-}

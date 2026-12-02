@@ -45,3 +45,14 @@ Run `bin/test-gh-token` and `bin/test-awf-gh-run` to see each rule.
 
 A command that names no repository and runs outside a checkout uses the default token. The pack repository
 (`bin/pack`) is read with the token of its owner, so add that owner's line too.
+
+## Acting as a person (`human` mode)
+
+`DOTS_GH_MODE` in `~/.config/dots/pack.env` (or the environment) is `service` (the default: `GH_TOKEN` and the tokens above)
+or `human` (ADR 0059): the dot acts with the `gh auth login` of the person who runs the machine, in every organization
+they belong to, with the rights they hold. The `gh` shim and the git helper drop `GH_TOKEN` from the call, `bin/gh-token`
+gives nothing, and `bin/publish-gate` treats an empty autonomy ceiling as `propose`, so a click stays the default; an
+explicit `act` or `auto` in `repos.yaml` is kept. `bin/gh-mode` prints the mode and refuses any other value.
+
+The mode is that of the process. The watcher's polling keeps the `.env` token; every workflow one `awf serve` runs shares
+the machine's mode. The agent step can still call `gh` itself, which in this mode is the person's sign-in.

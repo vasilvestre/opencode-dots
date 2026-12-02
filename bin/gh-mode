@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# bin/gh-mode: how this machine acts on GitHub (ADR 0059), `service` or `human`, on stdout.
+#   service  the machine's GH_TOKEN and the per-owner tokens (bin/gh-token): the default
+#   human    the sign-in (`gh auth login`) of the person who runs the machine
+# DOTS_GH_MODE in the environment wins; else the line in ~/.config/dots/pack.env (DOTS_PACK_CONF).
+# Any other value is refused, never read as the default.
+set -euo pipefail
+m=${DOTS_GH_MODE-}
+if [ -z "$m" ]; then
+  conf=${DOTS_PACK_CONF:-$HOME/.config/dots/pack.env}
+  [ -f "$conf" ] && m=$(sed -n 's/^DOTS_GH_MODE=//p' "$conf" | head -1 | tr -d '"'"'"' ')
+fi
+case ${m:-service} in
+  service|human) echo "${m:-service}" ;;
+  *) echo "gh-mode: DOTS_GH_MODE is service or human, not '$m'" >&2; exit 2 ;;
+esac

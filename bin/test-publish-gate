@@ -8,6 +8,7 @@ gate=$PWD/bin/publish-gate
 state=$(mktemp -d)
 trap 'rm -rf "$state"' EXIT
 fail=0
+export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service  # the machine's own settings must not leak in
 
 # check AUTONOMY CLASS ACTION WANT
 check() {
@@ -258,6 +259,16 @@ budget_cell propose push 4    # a note, not a held record, so nothing waits for 
 # An unwritable state dir never turns a hold into an allow.
 AUTONOMY=propose STATE_DIR=/proc/nope GATE_REF=o/r#7 "$gate" comment 2>/dev/null
 [ $? = 3 ] || { echo "FAIL unwritable state dir changed the exit code"; fail=1; }
+
+# As a person (ADR 0059): no ceiling set means propose; an explicit ceiling stays what the person wrote
+export DOTS_GH_MODE=human
+check "" 1 push 3
+check "" 1 comment 3
+check act 1 push 0
+check observe 1 push 4
+export DOTS_GH_MODE=oops
+check "" 1 push 5
+export DOTS_GH_MODE=service
 
 if [ "$fail" = 0 ]; then echo "publish-gate: all cells pass"; fi
 exit "$fail"

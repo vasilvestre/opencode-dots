@@ -11,7 +11,7 @@ F
 chmod +x "$w/bin/gh"
 printf 'tok-acme' > "$w/acme.tok"; printf 'tok-open' > "$w/open.tok"; chmod 600 "$w/acme.tok"; chmod 644 "$w/open.tok"
 printf '# owners\nacme %s\nOpen %s\n' "$w/acme.tok" "$w/open.tok" > "$w/map"
-export DOTS_GH_TOKENS=$w/map LOG=$w/log HOME=$w/home GIT_CONFIG_GLOBAL=$w/gitconfig GH_TOKEN=default-tok
+export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE= DOTS_GH_TOKENS=$w/map LOG=$w/log HOME=$w/home GIT_CONFIG_GLOBAL=$w/gitconfig GH_TOKEN=default-tok
 mkdir "$w/home"; : > "$w/gitconfig"
 check token        test "$(bin/gh-token acme)" = tok-acme
 check token-case   test "$(bin/gh-token ACME)" = tok-acme
@@ -61,4 +61,16 @@ check set-empty    bash -c '! printf "" | bin/gh-tokens set delta 2>/dev/null'
 check set-badowner bash -c '! printf "x" | bin/gh-tokens set "a/b" 2>/dev/null'
 check no-get       bash -c '! bin/gh-tokens get beta 2>/dev/null'
 bin/gh-tokens remove beta >/dev/null; check removed bash -c '! test -e "$0/enc/beta.cred"' "$w"
+# human mode (ADR 0059): the person's own sign-in, no token from the environment, no map, no encrypted file
+humanshim() { : > "$LOG"; DOTS_GH_MODE=human PATH=$root/bin/shim:$w/bin:$PATH bin/shim/gh "$@"; head -1 "$LOG" | cut -d' ' -f1; }
+check mode-default test "$(bin/gh-mode)" = service
+check mode-env     test "$(DOTS_GH_MODE=human bin/gh-mode)" = human
+printf 'DOTS_GH_MODE=human\n' > "$w/conf"
+check mode-conf    test "$(DOTS_PACK_CONF=$w/conf bin/gh-mode)" = human
+check mode-env-wins test "$(DOTS_PACK_CONF=$w/conf DOTS_GH_MODE=service bin/gh-mode)" = service
+check mode-bad     bash -c '! DOTS_GH_MODE=oops bin/gh-mode 2>/dev/null'
+check human-clean  test "$(humanshim pr view 1 -R acme/webapp)" = none
+check human-notoken bash -c '! DOTS_GH_MODE=human bin/gh-token acme 2>/dev/null'
+check human-bad    bash -c '! DOTS_GH_MODE=oops PATH=$0/bin/shim:$1/bin:$PATH bin/shim/gh pr list 2>/dev/null' "$root" "$w"
+check human-cred   test "$(printf 'protocol=https\nhost=github.com\npath=acme/webapp.git\n\n' | DOTS_GH_MODE=human PATH=$root/bin/shim:$w/bin:$PATH bin/git-credential-dots get | sed -n 's/^password=//p')" = none
 exit $fail
