@@ -2,10 +2,12 @@
 # Shim for gh: a call about a repository of an owner that has its own token (bin/gh-token) runs with that
 # token; anything else runs as before, with the machine's GH_TOKEN. The owner is read from -R/--repo, an
 # API path (repos/OWNER/...), a github.com URL or OWNER/REPO, else from the origin of the current checkout.
+# With DOTS_GH_MODE=human (bin/gh-mode) the call runs as the person: no token from the environment.
 # `gh auth setup-git` also points git at bin/git-credential-dots, so a push uses the same choice (ADR 0056).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 real=$(PATH=${PATH//"$here:"/} command -v gh)
+mode=$("$here/../gh-mode") || exit 2
 args=("$@"); flag=""; other=""
 repo_re='^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$'
 for ((i = 0; i < ${#args[@]}; i++)); do
@@ -24,7 +26,10 @@ if [ -z "$owner" ]; then
   url=$(git remote get-url origin 2>/dev/null || true); url=${url#*github.com[:/]}
   [[ $url =~ $repo_re || $url =~ ^[A-Za-z0-9][A-Za-z0-9-]*/.* ]] && owner=${url%%/*}
 fi
-if [ -n "$owner" ] && tok=$("$here/../gh-token" "$owner" 2>/dev/null); then export GH_TOKEN=$tok; fi
+if [ "$mode" = human ]; then
+  # as the person who runs the machine: gh's own sign-in, never a token from the environment (ADR 0059)
+  unset GH_TOKEN GITHUB_TOKEN
+elif [ -n "$owner" ] && tok=$("$here/../gh-token" "$owner" 2>/dev/null); then export GH_TOKEN=$tok; fi
 if [ "${1:-}" = auth ] && [ "${2:-}" = setup-git ]; then
   "$real" "$@"
   git config --global credential.https://github.com.useHttpPath true

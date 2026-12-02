@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 src=$PWD; w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
 check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
-mkdir "$w/bin"; cp bin/awf-gh-run bin/gh-token "$w/bin/"
+mkdir "$w/bin"; cp bin/awf-gh-run bin/gh-token bin/gh-mode "$w/bin/"
 cat > "$w/bin/awf-gh" <<'F'
 #!/usr/bin/env bash
 cfg=$2; echo "$GH_TOKEN $(grep -o '^  - repo: .*' "$cfg" | sed 's/.*: //' | tr '\n' ' ')" >> "$LOG"
@@ -26,7 +26,7 @@ repos:
     workflow: review-pr
 F
 printf 'tok-acme' > "$w/acme.tok"; chmod 600 "$w/acme.tok"; printf 'acme %s\n' "$w/acme.tok" > "$w/map"
-export LOG=$w/log DOTS_GH_TOKENS=$w/map; : > "$LOG"
+export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service LOG=$w/log DOTS_GH_TOKENS=$w/map; : > "$LOG"
 "$w/bin/awf-gh-run" awf-gh.yaml
 check two-passes  test "$(wc -l < "$LOG")" = 2
 check acme-token  grep -q '^tok-acme acme/webapp acme/api $' "$LOG"

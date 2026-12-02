@@ -6,6 +6,7 @@
 # in the map, and a file others can read is refused.
 set -euo pipefail
 owner=${1:-}; map=${DOTS_GH_TOKENS:-$HOME/.config/dots/gh-tokens}
+[ "$("$(dirname "$0")/gh-mode")" = service ] || exit 1   # human: the person's own sign-in (ADR 0059)
 [[ $owner =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || exit 1
 # An encrypted token (bin/gh-tokens, systemd-creds, bound to the owner's name) wins over the map.
 enc=${DOTS_GH_TOKENS_DIR:-$HOME/.config/dots/gh-tokens.d}/${owner,,}.cred
