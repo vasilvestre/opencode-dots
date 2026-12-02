@@ -63,6 +63,7 @@ your mind by writing a new one that supersedes it.
 | [0053](0053-sessions-slide-seven-hours.md) | A sign-in session slides for seven hours, up to a day | accepted | 2026-11-28 |
 | [0054](0054-classification-can-be-turned-off-per-repository.md) | Classification can be turned off for a repository | accepted | 2026-11-29 |
 | [0055](0055-workflows-are-a-pack.md) | Workflows ship as a pack; the tuned pack stays private | accepted | 2026-12-01 |
+| [0056](0056-one-github-token-per-owner.md) | One GitHub token per owner on a server | accepted | 2026-12-02 |
 
 ## When to write one
 

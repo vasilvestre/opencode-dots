@@ -2,6 +2,7 @@
 # bin/jira-take and bin/jira-ticket against a fake curl. No network, no Jira, no awf.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+export DOTS_PACK_CONF=/nonexistent DOTS_PACK=  # the machine's own pack.env must not leak in
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
 check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
 cat > "$w/curl" <<'FAKE'

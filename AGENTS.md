@@ -53,6 +53,7 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
 | Classify a work item (level 1, 2, 3) | `workflows/_classify-item.yaml`, `docs/classification.md` | hidden, posts nothing |
 | Work source adapters | `internal/sources`, `docs/sources.md` | advisory: `bin/advisories`; jira: `bin/jira-poll`; sentry: `bin/sentry-poll` |
 | Run the workflows as a (private) pack | `bin/pack`, `docs/pack.md` | `DOTS_PACK`, `~/.config/dots/pack.env`, `settings.pack`; ADR 0055 |
+| A GitHub token per organization | `bin/gh-token`, `bin/shim/gh`, `bin/git-credential-dots` | `~/.config/dots/gh-tokens`; ADR 0056 |
 | Check a push before it goes out | `bin/publish-gate` (patch guard, `bin/sandbox-test`), `docs/runner.md` | the `sandbox` key; required on trust client and above |
 | Stop the dot, or one repository | `bin/pause`, `docs/pause.md` | the gate, tend and the queue read `STATE_DIR/pause/` |
 | Install or check a machine | `bin/dots-units`, `docs/units.md` | roles: workstation, server, worker |

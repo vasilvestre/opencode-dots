@@ -2,6 +2,7 @@
 # bin/pack: path, build, install (from a folder and from a fake gh release). Offline; awf validates the build.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+export DOTS_PACK_CONF=/nonexistent DOTS_PACK=  # the machine's own pack.env must not leak in
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
 check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
 check path-local test "$(bin/pack path fix-issue)" = local/fix-issue
@@ -36,7 +37,7 @@ rm -rf "$w/packs"; bin/pack sync >/dev/null; check sync-installs test -f "$w/pac
 touch "$w/packs/acme/marker"; bin/pack sync >/dev/null; check sync-once test -f "$w/packs/acme/marker"
 check conf-path test "$(bin/pack path fix-issue)" = acme/fix-issue
 check env-wins test "$(DOTS_PACK=other bin/pack path fix-issue)" = other/fix-issue
-unset DOTS_PACK_CONF
+export DOTS_PACK_CONF=/nonexistent
 if command -v awf >/dev/null; then
   cd "$w" && mkdir -p proj/.awf/workflow-packs && cp -r p proj/.awf/workflow-packs/acme && cd proj
   check validate awf validate acme/fix-issue

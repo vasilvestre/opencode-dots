@@ -2,6 +2,7 @@
 # Tests bin/propose-links with a fake curl and a fake repos binary: the opt-in file, what is
 # posted for each workspace, what is skipped, and that a failed run gives a non-zero exit.
 set -uo pipefail
+export DOTS_PACK_CONF=/nonexistent DOTS_PACK=  # the machine's own pack.env must not leak in
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

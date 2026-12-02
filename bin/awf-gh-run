@@ -13,9 +13,31 @@ configs=("$@")
 [ ${#configs[@]} -gt 0 ] || { shopt -s nullglob; configs=(awf-gh.yaml awf-gh.*.yaml); }
 [ ${#configs[@]} -gt 0 ] || exit 0
 bin=bin/awf-gh; [ -x "$bin" ] || bin=$(command -v awf-gh) || { echo "awf-gh-run: no awf-gh binary" >&2; exit 1; }
-rc=0
+# An owner with its own token (bin/gh-token, ADR 0056) is watched by its own pass with that token, over only its
+# repositories; the rest is watched with the machine's GH_TOKEN, as before.
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+# subset CONFIG in|out OWNER...: the file with only the rules of these owners (in), or without them (out)
+subset() {
+  local c=$1 mode=$2; shift 2
+  awk -v mode="$mode" -v owners=" $* " '
+    /^repos:/ { print; inrules = 1; next }
+    !inrules { print; next }
+    /^  - repo: / { split($3, a, "/"); keep = (index(owners, " " a[1] " ") > 0) == (mode == "in") }
+    keep { print }' "$c"
+}
+rc=0; n=0
 for c in "${configs[@]}"; do
   [ -f "$c" ] || continue
-  "$bin" --config "$c" || rc=1
+  mapped=()
+  for o in $(awk '/^  - repo: /{split($3,a,"/"); print a[1]}' "$c" | sort -u); do
+    bin/gh-token "$o" >/dev/null 2>&1 && mapped+=("$o")
+  done
+  if [ ${#mapped[@]} -eq 0 ]; then "$bin" --config "$c" || rc=1; continue; fi
+  for o in "${mapped[@]}"; do
+    n=$((n + 1)); subset "$c" in "$o" > "$tmp/$n.yaml"
+    GH_TOKEN=$(bin/gh-token "$o") "$bin" --config "$tmp/$n.yaml" || rc=1
+  done
+  n=$((n + 1)); subset "$c" out "${mapped[@]}" > "$tmp/$n.yaml"
+  grep -q '^  - repo: ' "$tmp/$n.yaml" && { "$bin" --config "$tmp/$n.yaml" || rc=1; }
 done
 exit $rc
