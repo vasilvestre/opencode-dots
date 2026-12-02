@@ -4,6 +4,7 @@
 # hand-off to bin/publish-gate. No model, no network, no gh.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service  # the machine's own mode must not leak in
 wf=workflows/fix-issue.yaml
 
 fails=0

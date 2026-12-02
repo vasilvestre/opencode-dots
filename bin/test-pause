@@ -3,6 +3,7 @@
 # applies (even with no ceiling set, which otherwise allows everything), and resuming lifts it.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service  # the machine's own mode must not leak in
 root=$PWD
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 export STATE_DIR=$w
