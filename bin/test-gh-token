@@ -6,7 +6,16 @@ root=$PWD; w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
 check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
 mkdir "$w/bin"; cat > "$w/bin/gh" <<'F'
 #!/usr/bin/env bash
-echo "${GH_TOKEN:-none} $*" >> "$LOG"; [ "${1:-}" = auth ] && [ "${2:-}" = git-credential ] && printf 'username=u\npassword=%s\n' "${GH_TOKEN:-none}"; exit 0
+echo "${GH_TOKEN:-none} $*" >> "$LOG"
+[ "${1:-}" = auth ] && [ "${2:-}" = git-credential ] && { printf 'username=u\npassword=%s\n' "${GH_TOKEN:-none}"; exit 0; }
+if [ "${1:-}" = auth ] && [ "${2:-}" = setup-git ]; then
+  # older gh sets the helper with a plain `git config`, which refuses two values
+  if [ "$(git config --global --get-all credential.https://github.com.helper 2>/dev/null | wc -l)" -gt 1 ]; then
+    echo 'error: cannot overwrite multiple values with a single value' >&2; exit 1
+  fi
+  git config --global --add credential.https://github.com.helper "!$0 auth git-credential"
+fi
+exit 0
 F
 chmod +x "$w/bin/gh"
 printf 'tok-acme' > "$w/acme.tok"; printf 'tok-open' > "$w/open.tok"; chmod 600 "$w/acme.tok"; chmod 644 "$w/open.tok"

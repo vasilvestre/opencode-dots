@@ -31,6 +31,9 @@ if [ "$mode" = human ]; then
   unset GH_TOKEN GITHUB_TOKEN
 elif [ -n "$owner" ] && tok=$("$here/../gh-token" "$owner" 2>/dev/null); then export GH_TOKEN=$tok; fi
 if [ "${1:-}" = auth ] && [ "${2:-}" = setup-git ]; then
+  # gh older than 2.1xx writes the helper with a plain `git config`, which refuses two values: the two this
+  # shim leaves below make it fail on every later run. Collapse them to the one reset gh expects first.
+  git config --global --replace-all credential.https://github.com.helper ""
   "$real" "$@"
   # gh leaves two values (an empty one that resets inherited helpers, then its own): replace both, keep the reset
   git config --global --replace-all credential.https://github.com.useHttpPath true
