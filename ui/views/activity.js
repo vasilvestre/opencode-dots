@@ -556,13 +556,13 @@ export function mountActivity(el) {
   // every step, so the split between a slow agent step and a slow command is
   // measured, not guessed. The raw log stays below it.
   async function timeline(id) {
-    let t;
+    let run;
     try {
-      t = await getJSON(`/api/run?id=${encodeURIComponent(id)}`);
+      run = await getJSON(`/api/run?id=${encodeURIComponent(id)}`);
     } catch {
       return null;
     }
-    if (!t.steps?.length) return null;
+    if (!run.steps?.length) return null;
     let sess = [];
     try {
       sess = (await getJSON(`/api/sessions?id=${encodeURIComponent(id)}`)).sessions || [];
@@ -572,7 +572,7 @@ export function mountActivity(el) {
         t("activity.tools_out", [x.id.slice(-8), x.model || "", x.tool_calls, x.output_tokens]),
         x.loop ? h("span", { class: "badge failed" }, ts("loop")) : null,
         x.orphan ? h("span", { class: "badge failed" }, ts("orphan")) : null)));
-    const rows = t.steps.map((s) => h("tr", {},
+    const rows = run.steps.map((s) => h("tr", {},
       h("td", {}, s.name),
       h("td", { class: "muted" }, s.kind),
       h("td", { class: "muted" }, s.error ? h("span", { class: "badge failed" }, ts("error")) : s.status),

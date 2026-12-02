@@ -40,7 +40,10 @@ func (d *dash) runTimeline(w http.ResponseWriter, r *http.Request) {
 	}
 	path := d.transcriptPath(id)
 	if path == "" {
-		writeJSONStatus(w, 404, map[string]string{"error": "no transcript for this run"})
+		// A run without a transcript (one a worker did, or one older than the
+		// recorder) has no timeline, which is not a missing resource: answer
+		// with no steps, as /api/sessions does, so the page stays quiet.
+		writeJSON(w, map[string]any{"id": id, "steps": []runStep{}})
 		return
 	}
 	steps := []*runStep{}
