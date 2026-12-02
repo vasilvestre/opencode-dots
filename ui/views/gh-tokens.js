@@ -12,17 +12,31 @@ export function ghTokensPanel() {
   const token = h("input", { type: "password", class: "mono", placeholder: t("ghtokens.token"), autocomplete: "new-password", style: { width: "320px" } });
   const save = h("button", { class: "btn primary", type: "button" }, t("ghtokens.store"));
 
+  const modeEl = h("div", {});
+  let human = false;
+
   async function load() {
     try {
-      paint((await getJSON("/api/gh-tokens")).tokens);
+      const out = await getJSON("/api/gh-tokens");
+      paintMode(out.mode);
+      paint(out.tokens);
     } catch (err) {
       mount(list, h("div", { class: "empty" }, err.body?.error || err.message));
     }
   }
 
+  // The identity the dot acts with on this machine (ADR 0059): a service token, or the person's own sign-in.
+  function paintMode(mode) {
+    human = mode === "human";
+    const ok = mode === "service" || human;
+    mount(modeEl, h("div", { class: human ? "warning" : "toolbar" },
+      h("span", { class: ok ? "badge ok" : "badge failed", style: { whiteSpace: "nowrap" } }, ok ? t(`ghtokens.mode_${mode}`) : t("ghtokens.mode_invalid")),
+      h("span", { class: "muted" }, ok ? t(`ghtokens.mode_${mode}_hint`) : t("ghtokens.mode_invalid_hint"))));
+  }
+
   function paint(rows) {
     if (!rows.length) {
-      mount(list, h("div", { class: "empty" }, t("ghtokens.none")));
+      mount(list, h("div", { class: "empty" }, t(human ? "ghtokens.none_human" : "ghtokens.none")));
       return;
     }
     mount(list, h("table", { class: "table" },
@@ -65,6 +79,7 @@ export function ghTokensPanel() {
   return h("div", { class: "stack" },
     h("h2", {}, t("ghtokens.title")),
     h("p", { class: "muted" }, t("ghtokens.hint")),
+    modeEl,
     list,
     h("div", { class: "toolbar" }, owner, token, save));
 }

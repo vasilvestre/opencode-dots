@@ -78,7 +78,11 @@ func (d *dash) ghTokensAPI(w http.ResponseWriter, r *http.Request) {
 				rows = append(rows, ghTokenRow{Owner: f[0], Storage: f[1], OK: f[2] == "ok"})
 			}
 		}
-		writeJSON(w, map[string]any{"tokens": rows})
+		mode := "invalid" // bin/gh-mode refuses a value that is neither service nor human
+		if m, err := exec.Command(filepath.Join(d.root, "bin", "gh-mode")).Output(); err == nil {
+			mode = strings.TrimSpace(string(m))
+		}
+		writeJSON(w, map[string]any{"mode": mode, "tokens": rows})
 	case http.MethodPut:
 		var in struct {
 			Owner string `json:"owner"`
