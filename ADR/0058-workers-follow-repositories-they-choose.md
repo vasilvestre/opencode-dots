@@ -24,8 +24,10 @@ follows**, and the worker claims jobs only for those.
   never writes to the token. A repository that is not followed is not claimed, so another worker takes the job.
 - A repository new to the ceiling is **pending**, and the local dashboard asks: "New repository `example-org/x`: you can
   push to it. Follow it?" (`ask`, the default). A setting `auto` follows it by itself when the check passes.
-- The check asks GitHub, with the user's own `gh` on their machine, for the permission on the repository (pull for a
-  review, push for a fix). Followed repositories are checked again from time to time; a permission lost stops the claims.
+- The check asks GitHub for the permission on the repository (pull for a review, push for a fix), through the same `gh`
+  shim that will do the work, so it answers with the identity that will run the job: the machine's tokens in `service`
+  mode, the person's own sign-in in `human` mode ([0059](0059-github-identity-service-or-human.md)). Followed
+  repositories are checked again from time to time; a permission lost stops the claims.
 - A button, "Follow a new repository", lists what the ceiling offers and the worker does not follow yet, with where a
   clone already lives on this machine (`bin/where`), so a project already on disk is found and chosen in one click.
 - A Mercure update on a topic shared by the workers of a dot (the repository name only) wakes the worker when a
