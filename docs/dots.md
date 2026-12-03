@@ -59,7 +59,7 @@ overlap to a gap.
 not talk, ADR 0045). In this order:
 
 1. On the old dot: `bin/repo-move export OWNER/REPO` writes an archive of `tend/<repo>` and `fix/<repo>`,
-   without the checkouts, and of the review and reply folders whose `repo` file names the repository.
+   without the checkouts, and of the review and reply folders that belong to the repository.
 2. On both dots: set `dot:` and run `make repos`.
 3. Copy the archive to the new dot and run `bin/repo-move import FILE`. It refuses to overwrite an existing
    folder, and refuses an archive with a member outside the repository.
@@ -67,4 +67,6 @@ not talk, ADR 0045). In this order:
    `repos.map` still lists the repository, or while held work names it.
 
 `review-pr` and `reply-pr` write a `repo` file into each run folder they create. A folder made before that
-has none: it neither moves nor gets forgotten, and ages out through `bin/prune-state`.
+has none: it belongs to the repository when the pull request number in its name appears in a `held/*.txt`
+record or in `fix/OWNER/REPO/issue-<N>`. A folder that says nothing stays, and `export` prints how many it
+left; age removes those through `bin/prune-state`.

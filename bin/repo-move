@@ -7,16 +7,22 @@
 #   bin/repo-move forget OWNER/REPO          on the old dot: delete them once the repository left
 #
 # The archive holds tend/<repo> and fix/<repo> without the checkouts (work/), and the review and reply
-# folders whose `repo` file names the repository. Folders made before review-pr and reply-pr wrote that
-# file have none: they neither move nor get forgotten, and age out through bin/prune-state. Order: export, set `dot:` on both servers and run `make repos`, import on the
+# folders that belong to the repository: by their `repo` file, or by the pull request number their name
+# carries when a held record or fix/<repo>/issue-<N> names it. A folder that says nothing stays, and the
+# command says how many it left. Order: export, set `dot:` on both servers and run `make repos`, import on the
 # new dot, then forget on the old one. forget refuses while the old dot still acts on the repository
 # or holds unreleased work for it.
 set -euo pipefail
 state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
 root=$(cd "$(dirname "$0")/.." && pwd)
-# run folders (reviews/pr<N>-<sha>, replies/pr<N>) that name repository $1 in their `repo` file
-runs() { local f; for f in "$state"/reviews/pr*-*/repo "$state"/replies/pr*/repo; do
-  [ -f "$f" ] && [ "$(head -1 "$f")" = "$1" ] && { f=${f%/repo}; echo "${f#"$state"/}"; }; done; return 0; }
+# run folders (reviews/pr<N>-<sha>, replies/pr<N>) that belong to repository $1
+runs() { for d in "$state"/reviews/pr*-* "$state"/replies/pr*; do
+  [ -d "$d" ] || continue
+  if [ -f "$d/repo" ]; then [ "$(head -1 "$d/repo")" = "$1" ] && echo "${d#"$state"/}"
+  else f=${d##*/}; f=${f%%-*}; f=${f#pr}
+    { grep -qs "$1#$f" "$state"/held/*.txt 2>/dev/null || [ -d "$state/fix/$1/issue-$f" ]; } && echo "${d#"$state"/}"
+  fi
+done; return 0; }
 valid() { [[ $1 =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && $1 != *..* ]]; }
 die() { echo "repo-move: $*" >&2; exit 1; }
 usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -34,6 +40,13 @@ case $cmd in
     tar --exclude='work' -czf "$out" -C "$tmp" repo-move.repo -C "$state" "${dirs[@]}"
     rm -rf "$tmp"
     echo "exported ${dirs[*]} to $out"
+    moved=$(runs "$repo")
+    left=0
+    for d in "$state"/reviews/pr*-* "$state"/replies/pr*; do
+      [ -d "$d" ] || continue
+      if ! [ -f "$d/repo" ]; then echo "$moved" | grep -qx "${d#"$state"/}" || left=$((left + 1)); fi
+    done
+    [ "$left" = 0 ] || echo "left $left review/reply folder(s) that do not name $repo: they stay and age out through bin/prune-state"
     ;;
   import)
     f=${1:-}; [ -f "$f" ] || usage
