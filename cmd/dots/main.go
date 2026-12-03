@@ -4,19 +4,23 @@
 //	dots runs [--failed] [--workflow W] [--limit N] [--json]
 //	dots show <id|prefix|last> [--json]
 //	dots logs <id|prefix|last> [--step S] [--kind K] [--tail N] [--json]
+//	dots session <id|prefix|last> [--db FILE] [--dir DIR] [--json]   the agent sessions of a run: tools, tokens, longest silences
 //	dots cost [--days N] [--json]    what the runs of the last N days cost, per repository
 //
 // Exit codes: 0 ok, 1 the run shown failed, 2 usage or read error.
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"opencode-dots/internal/opencodelog"
 	"opencode-dots/internal/spend"
 	"opencode-dots/internal/statedir"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -45,6 +49,8 @@ func run(args []string, out, errw io.Writer) int {
 	step := fs.String("step", "", "logs: only this step")
 	kind := fs.String("kind", "", "logs: only events of this kind prefix, e.g. step.failed")
 	tail := fs.Int("tail", 0, "logs: only the last N events")
+	db := fs.String("db", opencodelog.DefaultDB(), "session: opencode database")
+	dir := fs.String("dir", "", "session: directory the sessions were opened in (default: the state directory)")
 	days := fs.Int("days", 7, "cost: how many days back, today included")
 
 	// Flags may follow the run reference: dots show last --json.
@@ -77,7 +83,7 @@ func run(args []string, out, errw io.Writer) int {
 		}
 		tw.Flush()
 		return 0
-	case "show", "logs":
+	case "show", "logs", "session":
 		if len(rest) != 1 {
 			fmt.Fprintf(errw, "usage: dots %s <id|prefix|last>\n", args[0])
 			return 2
@@ -86,6 +92,9 @@ func run(args []string, out, errw io.Writer) int {
 		if err != nil {
 			fmt.Fprintln(errw, "dots:", err)
 			return 2
+		}
+		if args[0] == "session" {
+			return sessionCmd(out, errw, r, events, *db, cmp.Or(*dir, *state), *asJSON)
 		}
 		if args[0] == "logs" {
 			return logs(out, errw, events, *step, *kind, *tail, *asJSON)
@@ -264,6 +273,39 @@ func costCmd(out, errw io.Writer, state string, days int, asJSON bool) int {
 			name = "(no repository)"
 		}
 		fmt.Fprintf(out, "%-40s $%.2f\n", name, total[r])
+	}
+	return 0
+}
+
+// sessionCmd lists the opencode sessions opened during the run. The run log names
+// none, so they are matched by directory and by the run's time window.
+func sessionCmd(out, errw io.Writer, r runlog.Run, events []runlog.Event, db, dir string, asJSON bool) int {
+	from, err := time.Parse(time.RFC3339Nano, r.Started)
+	if err != nil {
+		fmt.Fprintln(errw, "dots: run has no start time")
+		return 2
+	}
+	to := time.Now()
+	for _, e := range slices.Backward(events) {
+		if t, err := time.Parse(time.RFC3339Nano, e.At); err == nil {
+			to = t
+			break
+		}
+	}
+	got, err := opencodelog.ForRun(db, dir, from, to)
+	if err != nil {
+		fmt.Fprintln(errw, "dots:", err)
+		return 2
+	}
+	if asJSON {
+		return printJSON(out, errw, got)
+	}
+	if len(got) == 0 {
+		fmt.Fprintf(out, "no opencode session under %s between %s and %s\n", dir, from.UTC().Format("15:04:05"), to.UTC().Format("15:04:05"))
+		return 0
+	}
+	for _, s := range got {
+		s.Print(out, clock)
 	}
 	return 0
 }

@@ -9,6 +9,7 @@ bin/dots runs --failed --limit 5          # newest first; --workflow, --json
 bin/dots show last                        # steps, first failure, its last events
 bin/dots logs 00731462 --step review --tail 20
 bin/dots logs last --kind step.failed --json   # one JSON event per line
+bin/dots session last                     # the agent sessions of that run: tools, tokens, silences
 ```
 
 - A run is named by its id, a unique prefix, or `last`.
@@ -23,6 +24,9 @@ bin/dots logs last --kind step.failed --json   # one JSON event per line
 Source: `cmd/dots`, `internal/runlog`. The dashboard keeps its own readers.
 `bin/dots` reads what a run recorded; the model's own messages are opencode
 sessions, kept in another database ([agent.md](agent.md#where-the-sessions-live)).
+`dots session` reads it read-only (`internal/opencodelog`) and finds a run's sessions by
+directory and time window, since the run log names no session id. Claude Code sessions
+are not read yet.
 
 The image carries `dots` in `/opt/agent/bin`, and `agent/skills/debug-dots-run` tells the
 agent when and how to use it. `agent/` is mounted as the opencode config, so the skill is
