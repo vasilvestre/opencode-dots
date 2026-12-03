@@ -24,6 +24,7 @@ It writes a temporary file beside the config, checks that it parses, keeps the o
   Add the entry by hand in that case.
 - `user.sh` writes the same entry in the config it creates, when tower is already installed. Both
   use one function, `merge_tower_mcp` in `deploy/lib.sh`.
+- When `claude` is installed on the server, the script adds tower to it too (`claude mcp add --scope user`), so a job run by claude has the same memory. On a workstation: `claude mcp add --scope user tower -- tower mcp`.
 - Only tower goes to a server. The other MCP servers of a workstation hold personal keys.
 
 ## skills.sh: the team's skills and agents
