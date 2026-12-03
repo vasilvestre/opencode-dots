@@ -68,6 +68,29 @@ func TestAStoppedWorkerReleasesItsJob(t *testing.T) {
 	}
 }
 
+func TestACutRunsPriceStaysOnTheJob(t *testing.T) {
+	q := Open("")
+	j, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	for range MaxAttempts {
+		if _, err := q.Claim(j.ID, "ada", mine); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.Release(j.ID, "ada", mine, 0.25); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := q.All()[0]; got.State != Failed || got.Cost != 0.75 {
+		t.Fatalf("a job that used its attempts = %+v, want failed with 0.75 spent", got)
+	}
+	k, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	q.Claim(k.ID, "ada", mine)
+	q.Release(k.ID, "ada", mine, 0.25)
+	q.Claim(k.ID, "ada", mine)
+	if got, err := q.Finish(k.ID, "ada", Done, "ok", 0.5); err != nil || got.Cost != 0.75 {
+		t.Fatalf("a job that finished after a release = %+v, %v, want 0.75 spent", got, err)
+	}
+}
+
 func TestAJobClaimedMaxAttemptsTimesIsGivenUp(t *testing.T) {
 	q := Open("")
 	j, _ := q.Enqueue("local", "review-pr", run("org/app"))

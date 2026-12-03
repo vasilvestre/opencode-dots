@@ -175,7 +175,7 @@ func TestQueueReleaseGivesAJobBack(t *testing.T) {
 	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/release", bob, ""); rec.Code != 409 {
 		t.Fatalf("bob releasing ada's job = %d, want 409", rec.Code)
 	}
-	rec := workerDo(r, "POST", "/api/jobs/"+id+"/release", ada, "")
+	rec := workerDo(r, "POST", "/api/jobs/"+id+"/release", ada, `{"cost_usd":0.25}`)
 	if rec.Code != 200 {
 		t.Fatalf("release = %d %s", rec.Code, rec.Body)
 	}
@@ -183,10 +183,11 @@ func TestQueueReleaseGivesAJobBack(t *testing.T) {
 		State    string
 		By       string
 		Attempts int
+		Cost     float64 `json:"cost_usd"`
 	}
 	json.Unmarshal(rec.Body.Bytes(), &rel)
-	if rel.State != "pending" || rel.By != "" || rel.Attempts != 1 {
-		t.Fatalf("release = %+v, want pending with no owner after one attempt", rel)
+	if rel.State != "pending" || rel.By != "" || rel.Attempts != 1 || rel.Cost != 0.25 {
+		t.Fatalf("release = %+v, want pending with no owner and the price after one attempt", rel)
 	}
 	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/claim", ada, ""); rec.Code != 200 {
 		t.Fatalf("claim after the release = %d %s", rec.Code, rec.Body)

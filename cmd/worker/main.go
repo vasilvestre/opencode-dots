@@ -207,6 +207,9 @@ func (w *worker) drain(ctx context.Context) {
 			if err != nil || code != http.StatusOK {
 				continue // another worker was first, or the job is gone
 			}
+			if claimed.State != "taken" {
+				continue // a cancelled claim is a stop signal, not a new run
+			}
 			w.noteSeen(claimed.Repo, claimed.Workflow, true, time.Now())
 			w.keepReceived()
 			w.execute(ctx, claimed)
@@ -232,9 +235,10 @@ func (w *worker) execute(ctx context.Context, j job) {
 		// or that the job is free again.
 		fin, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
+		price := w.runPrice(fin, execID)
 		if released {
 			var back job
-			code, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/release", nil, &back)
+			code, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/release", map[string]any{"cost_usd": price}, &back)
 			switch {
 			case err != nil:
 				w.log.Printf("could not release %s: %v", j.ID, err)
@@ -245,7 +249,7 @@ func (w *worker) execute(ctx context.Context, j job) {
 			}
 			return
 		}
-		body := map[string]any{"status": status, "note": note, "cost_usd": w.runPrice(fin, execID)}
+		body := map[string]any{"status": status, "note": note, "cost_usd": price}
 		if _, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/finish", body, nil); err != nil {
 			w.log.Printf("could not report %s: %v", j.ID, err)
 		}
@@ -341,10 +345,14 @@ func (w *worker) runStatus(ctx context.Context, id string) (string, error) {
 
 // runPrice is what the run spent, read from the local dashboard, which prices the run's own log.
 // A missing dashboard or run gives 0: the server then shows the run as unpriced, never as free.
+// Its own short deadline keeps a hanging dashboard from eating the budget the caller needs
+// to report how the job ended.
 func (w *worker) runPrice(ctx context.Context, execID string) float64 {
 	if w.dashboard == "" || execID == "" {
 		return 0
 	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, w.dashboard+"/api/cost?id="+url.QueryEscape(execID), nil)
 	resp, err := w.client.Do(req)
 	if err != nil {

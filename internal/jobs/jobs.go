@@ -277,7 +277,8 @@ func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (J
 // lease, and the next claim starts it again (ADR 0064). A worker that stops uses it, so a restart
 // costs a second run and not a lost job. Like Claim, it is refused for a repository the worker does
 // not serve, and the job's age restarts so the pending expiry does not count the run that was cut.
-func (q *Queue) Release(id, by string, repos map[string]bool) (Job, error) {
+// The price of the run that was cut is kept, so it still counts when the job ends later.
+func (q *Queue) Release(id, by string, repos map[string]bool, cost ...float64) (Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.settle()
@@ -287,6 +288,11 @@ func (q *Queue) Release(id, by string, repos map[string]bool) (Job, error) {
 	}
 	if !repos[j.Repo] {
 		return Job{}, ErrForbidden
+	}
+	for _, c := range cost {
+		if c > 0 {
+			j.Cost += c
+		}
 	}
 	if j.Attempts >= MaxAttempts {
 		j.State, j.By, j.Lease, j.Finished = Failed, "", time.Time{}, q.Now()
@@ -315,7 +321,7 @@ func (q *Queue) Finish(id, by string, status State, note string, cost float64) (
 	}
 	j.Finished, j.Note = q.Now(), note
 	if cost > 0 {
-		j.Cost = cost
+		j.Cost += cost
 	}
 	q.save()
 	return *j, nil
