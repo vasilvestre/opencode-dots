@@ -40,8 +40,11 @@ done
 # The pull requests and issues the runs touched, whether or not a review or reply artifact exists.
 items=$state/items
 port=${DOTS_DASHBOARD_PORT:-8099}
-targets=$(curl -fsS --max-time 20 "http://127.0.0.1:$port/api/logs" 2>/dev/null \
-  | jq -r '.[] | select(.repo != null and ((.issue // .pr) != null)) | "\(.repo) \(.issue // .pr)"' 2>/dev/null | sort -u) || targets=
+# Runs of another machine's executor have no log here: the dashboard knows their target.
+targets=$({ curl -fsS --max-time 20 "http://127.0.0.1:$port/api/logs" 2>/dev/null \
+    | jq -r '.[] | select(.repo != null and ((.issue // .pr) != null)) | "\(.repo) \(.issue // .pr)"'
+  curl -fsS --max-time 20 "http://127.0.0.1:$port/api/remote-runs" 2>/dev/null \
+    | jq -r '(.entries // [])[] | .target // empty | sub("#"; " ")'; } 2>/dev/null | sort -u) || targets=
 mkdir -p "$items"
 while read -r repo n; do
   [ -n "$repo" ] || continue
