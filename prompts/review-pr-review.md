@@ -23,19 +23,14 @@ too: what the repository is for, how it is laid out, and the decisions
 already taken.
 
 When {{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/worklog.md
-exists, read it before the diff: it is the previous fix round's account
-of what it changed. Treat it as a claim to check, not as proof. For each
-finding it says is cleared, open the file at the place it names and check
-the change is there. Then list every cleared finding you confirm at the
-end of the Correctness section, under one line that says `Cleared by the
-previous round:`. Each is a bullet that starts with `- cleared:`, names
-the finding and the file and line, and ends with one exact line of the
-file from the work checkout quoted in backticks. Fence the quote with more
-backticks than the longest run inside it, so a line that contains backticks
-stays one quote. A cleared bullet records a fix, not a problem left, so it
-never counts as a finding. Do not list a finding you did not check, and do
-not reopen a cleared one over a matter of style. The diff on disk already
-contains the earlier rounds.
+exists, read it before the diff: it is the previous fix round's account of
+what it changed and what it left open. Read it as context, nothing more. Do
+not open the files it names to check it, and never write a `- cleared:` or
+`- unverified:` bullet: the `prove` step reads the fix round's proof of work
+and writes that record itself, after your review. Report a finding when the
+diff still shows the problem, not when the worklog fails to convince you.
+Every finding you report must rest on a file you read. The diff on disk
+already contains the earlier rounds.
 
 When {{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/ci-failed.log
 exists, read it before the diff: it holds the log of the checks that

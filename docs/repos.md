@@ -24,6 +24,10 @@ on), and a `profiles` entry bundles keys a repository takes with `use`.
 them. The dashboard validates `repos.yaml` when it saves it, refuses a file that
 would not generate, and rewrites the four files. `make configure` regenerates
 `awf-gh.yaml` with the `awf_url` and `state_path` that fit local or docker mode.
+`bin/awf-gh-run` rewrites `state_path` to the state directory of the machine that
+runs the pass (`$PWD/state` on the host, `/state` in the container), so a file
+generated for the other mode cannot stop the watcher. It leaves the file as it
+is.
 
 The importer that built the first `repos.yaml` from the four hand-written files is gone: the
 migration is done (see git history before this change). See [ADR 0022](../ADR/0022-repos-yaml-is-the-source-of-truth.md).

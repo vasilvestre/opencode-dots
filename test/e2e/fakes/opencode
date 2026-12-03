@@ -94,6 +94,14 @@ case "$prompt" in
     echo "cleared" >> "$d/work/src.txt"
     printf 'Clear the empty input finding\n\nsrc.txt now handles it.\n' > "$d/fixmsg.md"
     printf 'cleared src.txt:2 `cleared`\n' > "$d/worklog.md"
+    # proof.jsonl is what `prove` reads: the quote is the line the fix added, and
+    # FAKE_PROOF=wrong writes a line that is not in the file, to exercise the
+    # unverified path.
+    quote=cleared
+    [ "${FAKE_PROOF:-ok}" = wrong ] && quote=not-in-the-file
+    jq -nc --arg q "$quote" \
+      '{finding:"src.txt:1 breaks on empty input", file:"src.txt", line:3, quote:$q,
+        checks:[{cmd:"go test ./...", exit:0}]}' > "$d/proof.jsonl"
     ;;
 
   "You draft a bug report for an upstream project"*)

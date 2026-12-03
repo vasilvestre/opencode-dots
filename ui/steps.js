@@ -12,6 +12,7 @@ const LABELS = {
     rework: null,
     review: t("common.review"),
     verify: t("steps.verify_findings"),
+    prove: t("steps.prove_fix"),
     gate: t("steps.gate"),
     post: t("steps.post_review"),
     decide: t("steps.decide"),

@@ -649,6 +649,7 @@ export default {
   "steps.push_fix": "Push fix",
   "steps.push_fixes": "Push fixes",
   "steps.survey_repo": "Survey repo",
+  "steps.prove_fix": "Check the proof of work",
   "steps.verify_findings": "Verify findings",
   "steps.wait_for_ci": "Wait for CI",
   "steps.write_replies": "Write replies",
