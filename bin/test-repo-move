@@ -12,6 +12,9 @@ echo keep > "$old/tend/o/other/lessons.md"
 mkdir -p "$old/reviews/pr5-abc" "$old/reviews/pr6-def" "$old/replies/pr7" "$old/reviews/pr8-old"
 echo o/r > "$old/reviews/pr5-abc/repo"; echo o/other > "$old/reviews/pr6-def/repo"; echo o/r > "$old/replies/pr7/repo"
 echo review > "$old/reviews/pr5-abc/review.md"; echo nokey > "$old/reviews/pr8-old/review.md"
+# a folder with no `repo` file belongs to the repository whose fix work names its pull request number
+mkdir -p "$old/fix/o/r/issue-9" "$old/reviews/pr9-old"; echo fix > "$old/fix/o/r/issue-9/worklog.md"
+echo keyless > "$old/reviews/pr9-old/review.md"
 rm_ok() { STATE_DIR=$old bin/repo-move export o/r "$w/a.tgz" >/dev/null; }
 check export rm_ok
 nowork() { ! tar -tzf "$w/a.tgz" | grep -qE '/work(/|$)'; }; check no-checkout nowork
@@ -21,6 +24,7 @@ check lessons has tend/o/r/lessons.md
 check worklog has fix/o/r/issue-1/worklog.md
 check review-moved has reviews/pr5-abc/review.md
 check reply-moved has replies/pr7/repo
+check keyless-moved has reviews/pr9-old/review.md
 other_not() { [ ! -e "$new/reviews/pr6-def" ] && [ ! -e "$new/reviews/pr8-old" ]; }; check other-repo-stays other_not
 again() { ! STATE_DIR=$new bin/repo-move import "$w/a.tgz" >/dev/null 2>&1; }; check no-overwrite again
 # a hostile archive: a member outside the repository
@@ -36,7 +40,7 @@ echo "ref: o/r#7" > "$old/held/x.txt"
 heldref() { ! STATE_DIR=$old "$w/bin/repo-move" forget o/r >/dev/null 2>&1; }; check refuse-held heldref
 rm "$old/held/x.txt"
 fg() { STATE_DIR=$old "$w/bin/repo-move" forget o/r >/dev/null; }; check forget fg
-gone() { [ ! -e "$old/tend/o/r" ] && [ ! -e "$old/fix/o/r" ] && [ ! -e "$old/reviews/pr5-abc" ] && [ ! -e "$old/replies/pr7" ]; }; check removed gone
+gone() { [ ! -e "$old/tend/o/r" ] && [ ! -e "$old/fix/o/r" ] && [ ! -e "$old/reviews/pr5-abc" ] && [ ! -e "$old/replies/pr7" ] && [ ! -e "$old/reviews/pr9-old" ]; }; check removed gone
 kept() { [ -e "$old/reviews/pr6-def" ] && [ -e "$old/reviews/pr8-old" ]; }; check others-kept kept
 other() { [ -e "$old/tend/o/other/lessons.md" ]; }; check other-kept other
 exit $fail
