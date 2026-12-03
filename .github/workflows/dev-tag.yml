@@ -18,3 +18,19 @@ jobs:
           IFS=. read -r maj min pat <<<"${last#v}"
           tag="v$maj.$min.$((pat + 1))-dev.$GITHUB_RUN_NUMBER"
           git tag "$tag" "$GITHUB_SHA" && git push origin "$tag"
+      # dev-latest: a prerelease rebuilt on every push, with the binaries for linux amd64 and arm64.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(git describe --tags --exact-match HEAD --match '*-dev*')
+          mkdir dist
+          for arch in amd64 arm64; do
+            for cmd in dashboard repos health worker dots; do
+              CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -ldflags "-X main.version=$tag" -o "dist/$cmd-linux-$arch" "./cmd/$cmd"
+            done
+          done
+          gh release delete dev-latest --cleanup-tag --yes 2>/dev/null || true
+          gh release create dev-latest dist/* --prerelease --target "$GITHUB_SHA" --title "dev-latest ($tag)" --notes "Built from $GITHUB_SHA"
