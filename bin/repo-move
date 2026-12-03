@@ -15,14 +15,17 @@
 set -euo pipefail
 state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
 root=$(cd "$(dirname "$0")/.." && pwd)
+# every run folder (reviews/pr<N>-<sha>, replies/pr<N>), whatever repository it belongs to
+candidates() { for d in "$state"/reviews/pr*-* "$state"/replies/pr*; do
+  [ -d "$d" ] && echo "$d"
+done; return 0; }
 # run folders (reviews/pr<N>-<sha>, replies/pr<N>) that belong to repository $1
-runs() { for d in "$state"/reviews/pr*-* "$state"/replies/pr*; do
-  [ -d "$d" ] || continue
+runs() { local re; re=${1//./\\.}; while IFS= read -r d; do
   if [ -f "$d/repo" ]; then [ "$(head -1 "$d/repo")" = "$1" ] && echo "${d#"$state"/}"
   else f=${d##*/}; f=${f%%-*}; f=${f#pr}
-    { grep -qs "$1#$f" "$state"/held/*.txt 2>/dev/null || [ -d "$state/fix/$1/issue-$f" ]; } && echo "${d#"$state"/}"
+    { grep -qsE "(^|[^A-Za-z0-9_./-])${re}#$f([^0-9]|\$)" "$state"/held/*.txt 2>/dev/null || [ -d "$state/fix/$1/issue-$f" ]; } && echo "${d#"$state"/}"
   fi
-done; return 0; }
+done < <(candidates); return 0; }
 valid() { [[ $1 =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && $1 != *..* ]]; }
 die() { echo "repo-move: $*" >&2; exit 1; }
 usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -41,12 +44,12 @@ case $cmd in
     rm -rf "$tmp"
     echo "exported ${dirs[*]} to $out"
     moved=$(runs "$repo")
-    left=0
-    for d in "$state"/reviews/pr*-* "$state"/replies/pr*; do
-      [ -d "$d" ] || continue
-      if ! [ -f "$d/repo" ]; then echo "$moved" | grep -qx "${d#"$state"/}" || left=$((left + 1)); fi
-    done
-    [ "$left" = 0 ] || echo "left $left review/reply folder(s) that do not name $repo: they stay and age out through bin/prune-state"
+    left=()
+    while IFS= read -r d; do
+      [ -f "$d/repo" ] && continue
+      grep -qxF "${d#"$state"/}" <<<"$moved" || left+=("${d#"$state"/}")
+    done < <(candidates)
+    [ ${#left[@]} = 0 ] || echo "left ${#left[@]} review/reply folder(s) no record ties to $repo: they stay and age out through bin/prune-state: ${left[*]}"
     ;;
   import)
     f=${1:-}; [ -f "$f" ] || usage
@@ -80,7 +83,8 @@ case $cmd in
     for g in tend.list repos.map; do
       [ -f "$root/$g" ] && grep -qE "(^|[ =])$repo([ =:]|$)" "$root/$g" && die "$g still lists $repo: set dot: to the new owner and run make repos first"
     done
-    if grep -qs "$repo#" "$state"/held/*.txt 2>/dev/null; then die "unreleased held work names $repo: release or drop it first"; fi
+    re=${repo//./\\.}
+    if grep -qsE "(^|[^A-Za-z0-9_./-])${re}#" "$state"/held/*.txt 2>/dev/null; then die "unreleased held work names $repo: release or drop it first"; fi
     for p in "tend/$repo" "fix/$repo" "work/$repo" $(runs "$repo"); do
       [ -e "$state/$p" ] && { rm -rf -- "${state:?}/$p"; echo "removed $p"; }
     done

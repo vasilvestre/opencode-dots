@@ -15,8 +15,12 @@ echo review > "$old/reviews/pr5-abc/review.md"; echo nokey > "$old/reviews/pr8-o
 # a folder with no `repo` file belongs to the repository whose fix work names its pull request number
 mkdir -p "$old/fix/o/r/issue-9" "$old/reviews/pr9-old"; echo fix > "$old/fix/o/r/issue-9/worklog.md"
 echo keyless > "$old/reviews/pr9-old/review.md"
+# held records that name another repository, or another number under o/r, must not claim these folders
+mkdir -p "$old/reviews/pr1-w" "$old/reviews/pr3-q"; echo keyless > "$old/reviews/pr1-w/review.md"; echo keyless > "$old/reviews/pr3-q/review.md"
+printf 'ref: foo/r#3\nref: o/r#12\n' > "$old/held/y.txt"
 rm_ok() { STATE_DIR=$old bin/repo-move export o/r "$w/a.tgz" >/dev/null; }
 check export rm_ok
+rm "$old/held/y.txt"
 nowork() { ! tar -tzf "$w/a.tgz" | grep -qE '/work(/|$)'; }; check no-checkout nowork
 imp() { STATE_DIR=$new bin/repo-move import "$w/a.tgz" >/dev/null; }; check import imp
 has() { [ -e "$new/$1" ]; }
@@ -25,6 +29,7 @@ check worklog has fix/o/r/issue-1/worklog.md
 check review-moved has reviews/pr5-abc/review.md
 check reply-moved has replies/pr7/repo
 check keyless-moved has reviews/pr9-old/review.md
+held_other_not() { [ ! -e "$new/reviews/pr1-w" ] && [ ! -e "$new/reviews/pr3-q" ]; }; check held-other-stays held_other_not
 other_not() { [ ! -e "$new/reviews/pr6-def" ] && [ ! -e "$new/reviews/pr8-old" ]; }; check other-repo-stays other_not
 again() { ! STATE_DIR=$new bin/repo-move import "$w/a.tgz" >/dev/null 2>&1; }; check no-overwrite again
 # a hostile archive: a member outside the repository
