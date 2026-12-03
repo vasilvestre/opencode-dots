@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestContextInfo(t *testing.T) {
@@ -46,7 +49,7 @@ func TestPeersInfo(t *testing.T) {
 		case "/api/autonomy":
 			w.Write([]byte(`{"held":[{"action":"comment"},{"action":"file-issue"}],"notes":[],"released":[]}`))
 		case "/api/remote-runs":
-			w.Write([]byte(`{"executors":[],"executions":[{"status":"running"},{"status":"failed"}],"entries":[]}`))
+			w.Write([]byte(`{"executors":[],"executions":[{"status":"running"}],"entries":[{"status":"failed","started_at":"` + time.Now().UTC().Format(time.RFC3339) + `"},{"status":"failed","started_at":"2020-01-01T00:00:00Z"}]}`))
 		}
 	})
 	up.Config.Handler = quiet
@@ -76,5 +79,34 @@ func TestPeersInfo(t *testing.T) {
 	}
 	if got[1].Up || got[1].Summary == nil || *got[1].Summary != want || got[1].Checked != kept.Checked {
 		t.Fatalf("down peer lost its last counts: %+v", got[1])
+	}
+}
+
+func TestPeersInfoUpWithoutCounts(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/context" {
+			w.Write([]byte(`{"name":"Perso","kind":"personal"}`))
+			return
+		}
+		http.Error(w, "busy", http.StatusInternalServerError)
+	}))
+	defer up.Close()
+	state := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(state, "contexts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"summary":{"runs7d":4},"checked":"2020-01-01T00:00:00Z"}`
+	if err := os.WriteFile(filepath.Join(state, "contexts", "c-up.json"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := &dash{state: state, execDash: map[string]string{"c-up": up.URL}}
+	rec := httptest.NewRecorder()
+	d.peersInfo(rec, httptest.NewRequest(http.MethodGet, "/api/peers", nil))
+	var got []peer
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 1 {
+		t.Fatalf("body %s: %v", rec.Body, err)
+	}
+	if !got[0].Up || got[0].Summary != nil || got[0].Checked != "" {
+		t.Fatalf("an up peer that answers no counts must not show stale ones: %+v", got[0])
 	}
 }
