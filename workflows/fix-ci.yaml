@@ -114,8 +114,15 @@ states:
 
       # The failing checks and the tail of their logs: the only evidence the
       # agent gets, and the reason guard stops when there is none.
-      gh pr checks {{.inputs.pr}} --repo "$repo" \
-        --json name,bucket,link > "$d/checks.json" 2>/dev/null || true
+      # `gh pr checks --json` needs gh 2.50; statusCheckRollup works on older gh
+      # (a server's Debian package), and a missing flag left no evidence and a silent SKIP.
+      gh pr view {{.inputs.pr}} --repo "$repo" --json statusCheckRollup --jq '
+        [.statusCheckRollup[] | {
+          name: (.name // .context),
+          link: (.detailsUrl // .targetUrl // ""),
+          bucket: (if (.conclusion // .state) as $c
+            | ($c == "FAILURE" or $c == "TIMED_OUT" or $c == "STARTUP_FAILURE" or $c == "ERROR")
+            then "fail" else "other" end)}]' > "$d/checks.json" 2>/dev/null || true
       [ -s "$d/checks.json" ] || echo '[]' > "$d/checks.json"
       jq -r '.[] | select(.bucket == "fail") | .link // empty' "$d/checks.json" \
         | sed -n 's#.*/runs/\([0-9]\{1,\}\).*#\1#p' | sort -u | head -3 \
