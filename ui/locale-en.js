@@ -504,6 +504,7 @@ export default {
   "dot.executors": "Executors",
   "dot.executors_hint": "the awf serve instances that run the tasks of the repositories naming them",
   "repos.runs_on_for": "Runs on {0}",
+  "repos.runs_on_hint": "Server only: this machine's awf runs the tasks. Workers: they wait in the queue and the first free worker takes each one, the server's own worker included.",
   "repos.runs_on_server": "Server only",
   "repos.runs_on_workers": "Workers (server included)",
   "repos.provider_any": "Worker's choice",
