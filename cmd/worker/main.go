@@ -4,7 +4,8 @@
 //
 // It follows the hub (a nudge when a job arrives) and polls the queue too, so a missed message
 // delays a job and never loses it. It claims a job (the first claim wins), hands it to the local
-// awf, renews the claim while it runs, and reports how it ended.
+// awf, renews the claim while it runs, reports how it ended, and releases it when it is stopped
+// (ADR 0064).
 package main
 
 import (
@@ -218,15 +219,25 @@ func (w *worker) drain(ctx context.Context) {
 	}
 }
 
-// execute hands a claimed job to the local awf, keeps the claim alive, and reports the end.
+// execute hands a claimed job to the local awf, keeps the claim alive, and reports the end. A worker
+// that is stopped releases the job instead: it goes back to the queue for the next claim (ADR 0064).
 func (w *worker) execute(ctx context.Context, j job) {
 	w.log.Printf("took %s: %s/%s for %s", j.ID, j.Scope, j.Workflow, j.Repo)
 	w.adviseIfMissing(ctx, j.Repo)
 	status, note, execID := "failed", "", ""
+	released := false
 	defer func() {
-		// Report even when the worker is stopping: the server must hear that it is not coming back.
+		// Report even when the worker is stopping: the server must hear that it is not coming back,
+		// or that the job is free again.
 		fin, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
+		if released {
+			if _, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/release", nil, nil); err != nil {
+				w.log.Printf("could not release %s: %v", j.ID, err)
+			}
+			w.log.Printf("%s released: the worker was stopped", j.ID)
+			return
+		}
 		body := map[string]any{"status": status, "note": note, "cost_usd": w.runPrice(fin, execID)}
 		if _, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/finish", body, nil); err != nil {
 			w.log.Printf("could not report %s: %v", j.ID, err)
@@ -247,7 +258,7 @@ func (w *worker) execute(ctx context.Context, j job) {
 		select {
 		case <-ctx.Done():
 			w.cancelRun(context.WithoutCancel(ctx), id)
-			note = "the worker was stopped"
+			released = true
 			return
 		case <-hb.C:
 			var r struct{ Cancelled bool }

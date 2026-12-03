@@ -77,6 +77,14 @@ func newFakeServer(t *testing.T) *fakeServer {
 		}
 		w.Write([]byte(`{"status":"ok"}`))
 	}))
+	mux.HandleFunc("POST /api/jobs/{id}/release", auth(func(w http.ResponseWriter, r *http.Request) {
+		j, err := f.q.Release(r.PathValue("id"), r.Header.Get("X-Worker-Instance"))
+		if err != nil {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		json.NewEncoder(w).Encode(j)
+	}))
 	f.hub = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer hubtok" || len(r.URL.Query()["match"]) == 0 {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -222,6 +230,44 @@ func TestAWorkerStopsARunTheWatcherCancelled(t *testing.T) {
 	if got := find(t, srv.q, j.ID); got.State != jobs.Cancelled {
 		t.Fatalf("job = %+v", got)
 	}
+}
+
+func TestAStoppedWorkerReleasesItsJobAndCancelsTheRun(t *testing.T) {
+	srv, awf := newFakeServer(t), newFakeAWF(t, "running")
+	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
+	w := fast(newWorker(srv.URL, tok, awf.URL))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.drain(ctx)
+	started := time.Now().Add(3 * time.Second)
+	for {
+		awf.mu.Lock()
+		ran := len(awf.runs) > 0
+		awf.mu.Unlock()
+		if ran {
+			break
+		}
+		if time.Now().After(started) {
+			t.Fatal("the worker started no run")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	for time.Now().Before(started) {
+		if got := find(t, srv.q, j.ID); got.State == jobs.Pending {
+			if got.By != "" {
+				t.Fatalf("a released job keeps its owner: %+v", got)
+			}
+			awf.mu.Lock()
+			defer awf.mu.Unlock()
+			if awf.cancels != 1 {
+				t.Fatalf("the local run was cancelled %d times, want 1", awf.cancels)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the stopped worker left the job %+v, want it released", find(t, srv.q, j.ID))
 }
 
 func TestAWorkerWithABadTokenDoesNothing(t *testing.T) {

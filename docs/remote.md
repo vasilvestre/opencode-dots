@@ -119,12 +119,15 @@ and the token in `~/.config/dots/worker-token` (or `DOTS_WORKER_TOKEN`), and doe
 2. claim a job (`POST /api/jobs/{id}/claim`): the first worker wins, the others get 409;
 3. run it on the local awf, renew the claim every 30 s (`heartbeat`), which also tells it when the
    watcher cancelled the run;
-4. report `done` or `failed` (`finish`) with a note.
+4. report `done` or `failed` (`finish`) with a note; a worker that is stopped (a restart, a reboot) instead
+   gives the job back (`release`): it returns to `pending` and the next claim starts it again (ADR 0064).
 
 A claim is a lease of two minutes: a worker that vanishes gives the job back to the others. A job nobody
-takes within 24 hours expires, so a worker that comes back after days runs no stale work. A worker only
-sees the jobs of the repositories its token names. Each event is also published on the repository's
-private topic (`job`, `taken`, `finished`, `cancelled`) for whoever follows the hub.
+takes within 24 hours expires, so a worker that comes back after days runs no stale work. A job claimed three
+times without finishing ends `failed` with the note "gave up after 3 attempts", whether the worker released it
+or its lease expired. A worker only sees the jobs of the repositories its token names. Each event is also
+published on the repository's private topic (`job`, `taken`, `finished`, `released`, `cancelled`) for whoever
+follows the hub.
 
 ```bash
 DOTS_WORKER_URL=https://hub.example/worker bin/worker          # the daemon

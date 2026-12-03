@@ -111,5 +111,6 @@ func (d *dash) workerHandler() http.Handler {
 	mux.HandleFunc("POST /api/jobs/{id}/claim", d.jobClaim)
 	mux.HandleFunc("POST /api/jobs/{id}/heartbeat", d.jobHeartbeat)
 	mux.HandleFunc("POST /api/jobs/{id}/finish", d.jobFinish)
+	mux.HandleFunc("POST /api/jobs/{id}/release", d.jobRelease)
 	return mux
 }
