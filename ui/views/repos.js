@@ -11,13 +11,14 @@ const FEATURES = [
   ["reply", t("repos.reply"), t("repos.reply_pr_on_review_comments")],
   ["fix_issue", t("repos.fix_issue"), t("repos.fix_issue_on_new_issues")],
   ["fix_ci", t("repos.fix_ci"), t("repos.fix_ci_on_failed_checks")],
+  ["rebase", t("repos.rebase"), t("repos.rebase_conflicting_pull_requests")],
   ["tend", t("repos.tend"), t("repos.the_daily_tend_pass")],
   ["auto_merge", t("common.auto_merge"), t("repos.tend_merges_a_pull_request")],
   ["sync", t("repos.sync"), t("repos.keep_the_local_checkout_fast")],
 ];
 
 // The job name each switch starts, to match what the server queued for this machine's worker.
-const WORKFLOW = { review: "review-pr", reply: "reply-pr", fix_issue: "fix-issue", fix_ci: "fix-ci", tend: "tend-repo" };
+const WORKFLOW = { review: "review-pr", reply: "reply-pr", fix_issue: "fix-issue", fix_ci: "fix-ci", rebase: "rebase-pr", tend: "tend-repo" };
 
 // ghPath encodes each segment of owner/name before it goes into a URL.
 const ghPath = (name) => name.split("/").map(encodeURIComponent).join("/");
@@ -28,7 +29,7 @@ const ghPath = (name) => name.split("/").map(encodeURIComponent).join("/");
 // files follow. The raw files sit under "Advanced".
 const GROUPS = [
   ["repos.group_pr", ["review", "reply"]],
-  ["repos.group_work", ["fix_issue", "fix_ci"]],
+  ["repos.group_work", ["fix_issue", "fix_ci", "rebase"]],
   ["repos.group_maint", ["tend", "auto_merge", "sync"]],
 ];
 

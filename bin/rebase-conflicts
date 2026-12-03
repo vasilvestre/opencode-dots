@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Dispatch rebase-pr for each of my open pull requests that conflicts with its base.
-# Run by tick. Once per head commit: a rebase that got stuck is not retried until the branch moves.
+# Dispatch rebase-pr, for each repository of rebase.list (the `rebase` feature), for each of my open pull requests that conflicts with its base.
+# Run by tick; `rebase: true` in repos.yaml opts a repository in. Once per head commit: a rebase that got stuck is not retried until the branch moves.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 state=${STATE_DIR:-$(pwd)/state}
 awf_api=${AWF_URL:-http://127.0.0.1:2511}
-[ -f awf-gh.yaml ] || exit 0
+list=${REBASE_LIST:-rebase.list}
+[ -f "$list" ] || exit 0
 [ -e "$state/pause/all.json" ] && exit 0
 if [ -z "${GH_TOKEN:-}" ] && [ -f .env ]; then GH_TOKEN=$(sed -n 's/^GH_TOKEN=//p' .env | head -1); export GH_TOKEN; fi
 mkdir -p "$state/rebase-sweep"
-for repo in $(awk '/^  - repo: /{print $3}' awf-gh.yaml | sort -u); do
+while read -r repo _; do
   [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || continue
   [ -e "$state/pause/${repo/\//__}.json" ] && continue
   gh pr list --repo "$repo" --author @me --state open --json number,mergeable,headRefOid \
-    --jq '.[] | select(.mergeable == "CONFLICTING") | "\(.number) \(.headRefOid)"' 2>/dev/null |
+    --jq '.[] | select(.mergeable == "CONFLICTING") | "\(.number) \(.headRefOid)"' 2>/dev/null </dev/null |
   while read -r n sha; do
     f=$state/rebase-sweep/${repo/\//__}__$n
     [ "$(cat "$f" 2>/dev/null || true)" = "$sha" ] && continue
@@ -22,4 +23,4 @@ for repo in $(awk '/^  - repo: /{print $3}' awf-gh.yaml | sort -u); do
       -H 'Content-Type: application/json' -d "$body") || code=000
     case $code in 2??) echo "$sha" > "$f"; echo "rebase-pr: $repo#$n dispatched" ;; *) echo "rebase-pr: $repo#$n awf answered $code" >&2 ;; esac
   done
-done
+done < "$list"
