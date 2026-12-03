@@ -20,7 +20,21 @@ export async function showContext() {
     const name = p.name || p.label;
     const state = p.up ? (p.kind || "personal") : "down";
     const drift = p.up && p.checkout && c.checkout && p.checkout !== c.checkout;
+    const counts = countsOf(p);
     const title = p.up ? `${name} · ${versions(p)}${drift ? ` · differs from here (${c.checkout})` : ""}` : `${name} (unreachable)`;
-    box.append(h("span", { class: "peer", "data-kind": state, title }, h("i", { "aria-hidden": "true" }), name, drift ? h("b", { class: "drift" }, ` ${p.checkout}`) : ""));
+    box.append(h("span", { class: "peer", "data-kind": state, title }, h("i", { "aria-hidden": "true" }), name, drift ? h("b", { class: "drift" }, ` ${p.checkout}`) : "", counts ? h("small", { class: "counts", title: p.checked ? `read ${p.checked}` : "" }, counts) : ""));
   }
+}
+
+// countsOf says how much work a server has, never what it is: three reviews wait, two run, one failed.
+// A server that is down is reported from its last answer, and the tooltip says when that was.
+function countsOf(p) {
+  const s = p.summary;
+  if (!s) return "";
+  const parts = [];
+  if (s.waiting) parts.push(`${s.waiting} wait`);
+  if (s.running) parts.push(`${s.running} running`);
+  if (s.failed) parts.push(`${s.failed} failed`);
+  if (!parts.length) parts.push(`${s.runs7d} runs 7d`);
+  return parts.join(" · ");
 }

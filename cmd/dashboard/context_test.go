@@ -35,21 +35,46 @@ func TestContextInfo(t *testing.T) {
 }
 
 func TestPeersInfo(t *testing.T) {
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Write([]byte(`{"name":"Perso","kind":"personal","checkout":"abc1234","build":"abc1234+"}`))
-	}))
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	defer up.Close()
-	d := &dash{execDash: map[string]string{"b-up": up.URL, "a-down": "http://127.0.0.1:1"}}
+	quiet := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/context":
+			w.Write([]byte(`{"name":"Perso","kind":"personal","checkout":"abc1234","build":"abc1234+"}`))
+		case "/api/home":
+			w.Write([]byte(`[{"repo":"a/b","runs7d":2,"held":1,"notes":3},{"repo":"c/d","runs7d":1}]`))
+		case "/api/autonomy":
+			w.Write([]byte(`{"held":[{"action":"comment"},{"action":"file-issue"}],"notes":[],"released":[]}`))
+		case "/api/remote-runs":
+			w.Write([]byte(`{"executors":[],"executions":[{"status":"running"},{"status":"failed"}],"entries":[]}`))
+		}
+	})
+	up.Config.Handler = quiet
+	d := &dash{state: t.TempDir(), execDash: map[string]string{"b-up": up.URL, "a-down": "http://127.0.0.1:1"}}
 	rec := httptest.NewRecorder()
 	d.peersInfo(rec, httptest.NewRequest(http.MethodGet, "/api/peers", nil))
 	var got []peer
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 2 {
 		t.Fatalf("body %s: %v", rec.Body, err)
 	}
-	if got[0].Label != "a-down" || got[0].Up {
+	if got[0].Label != "a-down" || got[0].Up || got[0].Summary != nil {
 		t.Fatalf("down peer: %+v", got[0])
 	}
-	if got[1] != (peer{Label: "b-up", Name: "Perso", Kind: "personal", Checkout: "abc1234", Build: "abc1234+", Up: true}) {
+	want := peerSummary{Runs7d: 3, Running: 1, Failed: 1, Held: 2, Notes: 3, Comments: 1, Problems: 1}
+	if got[1].Name != "Perso" || got[1].Kind != "personal" || got[1].Checkout != "abc1234" || got[1].Build != "abc1234+" || !got[1].Up || got[1].Summary == nil || *got[1].Summary != want || got[1].Checked == "" {
 		t.Fatalf("up peer: %+v", got[1])
+	}
+
+	// The peer goes down: the numbers it last answered stay, with the time they were read.
+	up.Close()
+	kept := got[1]
+	rec = httptest.NewRecorder()
+	d.peersInfo(rec, httptest.NewRequest(http.MethodGet, "/api/peers", nil))
+	got = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 2 {
+		t.Fatalf("body after the peer went down %s: %v", rec.Body, err)
+	}
+	if got[1].Up || got[1].Summary == nil || *got[1].Summary != want || got[1].Checked != kept.Checked {
+		t.Fatalf("down peer lost its last counts: %+v", got[1])
 	}
 }
