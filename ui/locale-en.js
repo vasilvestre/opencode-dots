@@ -513,6 +513,8 @@ export default {
   "repos.expired": "{0} expired",
   "repos.expires": " · expires {0}",
   "repos.filter_by_feature": "Filter by feature",
+  "repos.rebase": "Rebase",
+  "repos.rebase_conflicting_pull_requests": "rebase my pull requests that conflict with their base",
   "repos.fix_ci": "Fix CI",
   "repos.fix_ci_on_failed_checks": "fix-ci on failed checks of my own pull requests",
   "repos.fix_issue": "Fix issue",

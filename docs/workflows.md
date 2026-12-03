@@ -657,7 +657,7 @@ systemctl --user enable --now dots-tend.timer
 Rebases one of your own pull requests that conflicts with its base, and pushes it back with
 `--force-with-lease` (the lease is the head the run started from, so a push made meanwhile is never lost).
 `awf-gh` has no conflict event, so `bin/rebase-conflicts` (a tick task) lists your open pull requests with
-`mergeable == CONFLICTING` in the repositories of `awf-gh.yaml` and posts the workflow, once per head commit.
+`mergeable == CONFLICTING` in the repositories that set `rebase: true` in `repos.yaml` (`rebase.list`) and posts the workflow, once per head commit.
 
 Shell runs the rebase; the agent is spent only on a stop with conflict markers and edits only the listed files.
 Shell then continues the rebase (at most 10 stops), refuses leftover markers, and pushes behind
