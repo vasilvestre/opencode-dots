@@ -241,7 +241,8 @@ export function mountRepos(el, arg) {
             h("a", { href: `https://github.com/${ghPath(row.name)}`, target: "_blank", rel: "noreferrer" }, t("common.open_on_github")),
             rule?.seen.length ? ` · ${t("repos.seen_prs", [rule.seen.length])}` : "",
             row.use?.length ? ` · ${row.use.join(", ")}` : "")),
-        h("div", { class: "row" }, cloneState(row), h("span", { "data-cell": `${row.name}|provider` }, providerSelect(row)))),
+        h("div", { class: "row" }, cloneState(row), h("span", { "data-cell": `${row.name}|provider` }, providerSelect(row)),
+          h("span", { "data-cell": `${row.name}|runs_on` }, runsOnSelect(row)))),
       rule?.tower_ignore ? h("div", { class: "warning" },
         rule.tower_ignore === "missing" ? t("repos.tower_indexes_this_repository_and") : t("repos.tower_indexes_this_repository_and_2")) : null,
       GROUPS.map(([title, keys]) => h("div", { class: "card feat-group" },
@@ -443,6 +444,15 @@ export function mountRepos(el, arg) {
         await write;
       },
     });
+  }
+
+  function runsOnSelect(row) {
+    const sel = h("select", { "aria-label": t("repos.runs_on_for", [row.name]), class: "provider" },
+      h("option", { value: "server" }, t("repos.runs_on_server")),
+      h("option", { value: "workers" }, t("repos.runs_on_workers")));
+    sel.value = row.runs_on || "server";
+    sel.addEventListener("change", () => save({ repo: row.name, key: "runs_on", value: sel.value }, { cell: sel.parentElement }));
+    return sel;
   }
 
   function providerSelect(row) {
