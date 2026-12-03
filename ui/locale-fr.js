@@ -631,6 +631,7 @@ export default {
   "steps.fetch_pr": "Récupérer la PR",
   "steps.file_issues": "Créer des issues",
   "steps.fix_ci": "Corriger la CI",
+  "steps.resolve_conflicts": "Résoudre les conflits",
   "steps.fix_findings": "Corriger les constats",
   "steps.fix_issue": "Corriger l'issue",
   "steps.fix_issue_upstream": "Corriger l'issue (upstream)",

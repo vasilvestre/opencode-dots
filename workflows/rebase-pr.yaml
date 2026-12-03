@@ -1,0 +1,246 @@
+# Rebase my own pull request that conflicts with its base, and push it back.
+#
+# Dispatched by bin/rebase-conflicts (awf-gh has no event for a conflict: it
+# appears when the base moves, not when the pull request changes). Shell tries
+# the rebase first; the agent is spent only on a stop with conflict markers, and
+# only writes the resolved files. Shell continues the rebase and force-pushes
+# with a lease, behind the publish gate.
+name: rebase-pr
+version: "1.0.0"
+inputs:
+  - name: repo
+    type: string
+    required: true
+  - name: pr
+    type: string
+    required: true
+  - name: autonomy
+    type: string
+    required: false
+    default: ""
+    description: ceiling from the repository (observe, propose, act, auto); empty means no ceiling, ADR 0040
+    validation:
+      pattern: '^(observe|propose|act|auto)?$'
+  - name: model
+    type: string
+    required: false
+    default: ""
+    description: model for the agent step; empty takes the preset of model-presets.yaml (bin/model)
+    validation:
+      pattern: '^([A-Za-z0-9][A-Za-z0-9._+-]*/[A-Za-z0-9][A-Za-z0-9._:+/@-]*(#[A-Za-z0-9][A-Za-z0-9._:+-]*)?)?$'
+  - name: sandbox
+    type: string
+    required: false
+    default: ""
+    description: base64 of the repository's sandbox block (patch guard and container test before a push); empty means no check, ADR 0032
+
+states:
+  initial: pick_model
+
+  pick_model:
+    type: step
+    command: |
+      m='{{.inputs.model}}'
+      printf '%s' "${m:-$("${DOTS_HOME:-/work}/bin/model" rebase-pr/model light)}"
+    timeout: 10
+    on_success: fetch
+    on_failure: error
+
+  fetch:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      base=${STATE_DIR:-/state}/rebase-pr/$repo/pr{{.inputs.pr}}
+      d=$base
+      rm -rf "$d"; mkdir -p "$d"
+      gh pr view {{.inputs.pr}} --repo "$repo" \
+        --json title,body,url,state,author,mergeable,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner \
+        > "$d/meta.json"
+      head_repo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
+      branch=$(jq -r '.headRefName' "$d/meta.json")
+      baseref=$(jq -r '.baseRefName' "$d/meta.json")
+      url="https://github.com/$head_repo.git"
+      work_root=${WORK_ROOT:-${STATE_DIR:-/state}/work}
+      mkdir -p "$work_root"
+      src=$("${DOTS_HOME:-/work}/bin/where" "$head_repo" 2>/dev/null || true)
+      if [ -z "$src" ] || [ ! -d "$src/.git" ]; then
+        src="$work_root/$head_repo"
+        [ -d "$src/.git" ] || git clone --quiet --filter=blob:none --no-checkout "$url" "$src"
+      fi
+      gh auth setup-git
+      ref="refs/dots/fetch/rebase-pr-{{.inputs.pr}}-$$"
+      bref="refs/dots/fetch/rebase-base-{{.inputs.pr}}-$$"
+      trap 'git -C "$src" update-ref -d "$ref" 2>/dev/null || true; git -C "$src" update-ref -d "$bref" 2>/dev/null || true' EXIT
+      git -C "$src" fetch --quiet "$url" "+refs/heads/$branch:$ref"
+      git -C "$src" fetch --quiet "https://github.com/$repo.git" "+refs/heads/$baseref:$bref"
+      git -C "$src" worktree prune
+      git -C "$src" worktree add --quiet --detach "$d/work" "$ref"
+      # The refs are deleted on exit: keep the base as a sha.
+      git -C "$src" rev-parse "$bref" > "$d/base.sha"
+    timeout: 300
+    on_success: guard
+    on_failure: error
+
+  guard:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      d=${STATE_DIR:-/state}/rebase-pr/$repo/pr{{.inputs.pr}}
+      [ "$(jq -r '.state // "OPEN"' "$d/meta.json")" = OPEN ] || { echo "SKIP: pull request is not open"; exit 0; }
+      me=$(gh api user --jq .login)
+      owner=$(jq -r '.headRepositoryOwner.login' "$d/meta.json")
+      branch=$(jq -r '.headRefName' "$d/meta.json")
+      if [ "$(jq -r '.author.login' "$d/meta.json")" != "$me" ] || [ "$owner" != "$me" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
+        echo "SKIP: not my branch ($owner/$branch)"; exit 0
+      fi
+      [ "$(jq -r '.mergeable' "$d/meta.json")" = CONFLICTING ] || { echo "SKIP: no conflict"; exit 0; }
+      # A human claim is a veto on this branch (ADR 0026).
+      if [ -x "${DOTS_HOME:-/work}/bin/held" ]; then
+        rc=0; "${DOTS_HOME:-/work}/bin/held" "$repo" "$branch" || rc=$?
+        [ "$rc" != 3 ] || { echo "SKIP: a human holds $branch"; exit 0; }
+      fi
+    timeout: 60
+    transitions:
+      - when: 'states.guard.Output contains "SKIP:"'
+        goto: done
+    on_success: rebase
+    on_failure: error
+
+  # Start the rebase, or continue it after the agent resolved a stop. Loops
+  # back to resolve while a stop has conflicts, at most 10 stops.
+  rebase:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/rebase-pr/{{.inputs.repo}}/pr{{.inputs.pr}}
+      w=$d/work
+      git -C "$w" config user.name "$(gh api user --jq .login)"
+      git -C "$w" config user.email "$(gh api user --jq .id)+$(gh api user --jq .login)@users.noreply.github.com"
+      export GIT_EDITOR=true
+      n=$(cat "$d/stops" 2>/dev/null || echo 0)
+      if [ "$n" = 0 ]; then
+        git -C "$w" rebase "$(cat "$d/base.sha")" >/dev/null 2>&1 || true
+      else
+        git -C "$w" add -A
+        git -C "$w" rebase --continue >/dev/null 2>&1 || true
+      fi
+      if git -C "$w" status | grep -q 'rebase in progress'; then
+        git -C "$w" diff --name-only --diff-filter=U > "$d/conflicts.txt"
+        n=$((n+1)); echo "$n" > "$d/stops"
+        if [ "$n" -gt 10 ] || [ ! -s "$d/conflicts.txt" ]; then
+          git -C "$w" rebase --abort || true
+          echo "rebase did not settle after $n stops" > "$d/stuck.md"
+          echo "STUCK"; exit 0
+        fi
+        echo "CONFLICT stop $n: $(tr '\n' ' ' < "$d/conflicts.txt")"
+      else
+        echo "REBASED"
+      fi
+    timeout: 120
+    transitions:
+      - when: 'states.rebase.Output contains "CONFLICT"'
+        goto: resolve
+      - when: 'states.rebase.Output contains "STUCK"'
+        goto: notify
+    on_success: push
+    on_failure: error
+
+  resolve:
+    type: agent
+    provider: opencode
+    options:
+      allowed_tools: "Read,Grep,Glob,Write,Edit"
+      model: "{{.states.pick_model.Output}}"
+    prompt_file: "{{.awf.prompts_dir}}/rebase-pr-resolve.md"
+    timeout: 1200
+    on_success: check
+    on_failure: error
+
+  # The agent may have left markers or asked for a human; settle that in shell.
+  check:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/rebase-pr/{{.inputs.repo}}/pr{{.inputs.pr}}
+      w=$d/work
+      if [ -s "$d/stuck.md" ]; then
+        git -C "$w" rebase --abort || true
+        echo "STUCK"; exit 0
+      fi
+      if (cd "$w" && grep -lE '^(<<<<<<< |>>>>>>> )' $(cat "$d/conflicts.txt") 2>/dev/null) | grep -q .; then
+        git -C "$w" rebase --abort || true
+        echo "markers left in the files" > "$d/stuck.md"
+        echo "STUCK"; exit 0
+      fi
+    timeout: 30
+    transitions:
+      - when: 'states.check.Output contains "STUCK"'
+        goto: notify
+    on_success: rebase
+    on_failure: error
+
+  push:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      d=${STATE_DIR:-/state}/rebase-pr/$repo/pr{{.inputs.pr}}
+      w=$d/work
+      branch=$(jq -r '.headRefName' "$d/meta.json")
+      old=$(jq -r '.headRefOid' "$d/meta.json")
+      head_repo=$(jq -r '(.headRepository.nameWithOwner // (.headRepositoryOwner.login + "/" + .headRepository.name))' "$d/meta.json")
+      if [ "$(git -C "$w" rev-parse HEAD)" = "$old" ]; then echo "nothing to push"; exit 0; fi
+      if [ -n "{{.inputs.autonomy}}" ] || [ -n "{{.inputs.sandbox}}" ]; then
+        grc=0
+        git -C "$w" diff "$old" HEAD > "$d/held.patch"
+        AUTONOMY="{{.inputs.autonomy}}" GATE_REF="$repo#{{.inputs.pr}}" GATE_ARTIFACT="$d/held.patch" \
+        GATE_REPO="$repo" GATE_BRANCH="$branch" GATE_PUSH_REPO="$head_repo" GATE_TITLE="Rebase onto $(jq -r .baseRefName "$d/meta.json")" \
+        GATE_SANDBOX="{{.inputs.sandbox}}" GATE_WORKDIR="$w" \
+          "${DOTS_HOME:-/work}/bin/publish-gate" push || grc=$?
+        [ "$grc" = 0 ] || { echo "autonomy: rebase not pushed (gate $grc)"; exit 0; }
+      fi
+      # The lease names the commit the rebase started from: a push made since is never overwritten.
+      git -C "$w" push --quiet --force-with-lease="$branch:$old" "https://github.com/$head_repo.git" "HEAD:$branch"
+      git -C "$w" rev-parse --short HEAD | tee "$d/pushed.sha"
+    timeout: 300
+    on_success: notify
+    on_failure: error
+
+  # Best effort: a dead webhook must never fail a run that already pushed.
+  notify:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      d=${STATE_DIR:-/state}/rebase-pr/$repo/pr{{.inputs.pr}}
+      url="https://github.com/$repo/pull/{{.inputs.pr}}"
+      if [ -s "$d/pushed.sha" ]; then
+        msg="Rebase poussé sur $repo#{{.inputs.pr}} : $(cat "$d/pushed.sha")
+      <$url>"
+      elif [ -s "$d/stuck.md" ]; then
+        msg="Conflit non résolu sur $repo#{{.inputs.pr}} :
+      $(cat "$d/stuck.md")
+      <$url>"
+      else
+        echo "nothing pushed and not stuck, no notification"; rm -rf "$d/work"; exit 0
+      fi
+      rm -rf "$d/work"
+      echo "$msg"
+      if [ -n "${DISCORD_WEBHOOK:-}" ]; then
+        jq -n --arg c "$msg" '{content: $c}' \
+          | curl -fsS -o /dev/null -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK" \
+          || echo "discord notification failed"
+      fi
+    timeout: 30
+    on_success: done
+    on_failure: done
+
+  done:
+    type: terminal
+    status: success
+
+  error:
+    type: terminal
+    status: failure

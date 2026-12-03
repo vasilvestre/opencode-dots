@@ -40,6 +40,7 @@ const LABELS = {
   "_fix-issue-owned": { fix: t("steps.fix_issue") },
   "_fix-issue-external": { fix: t("steps.fix_issue_upstream") },
   "fix-ci": { fetch: t("steps.fetch_ci_logs"), guard: t("steps.check_failure"), fix: t("steps.fix_ci"), push: t("steps.push_fix"), notify: t("steps.notify") },
+  "rebase-pr": { fetch: t("steps.fetch_pr"), guard: t("steps.check_failure"), resolve: t("steps.resolve_conflicts"), push: t("steps.push_fix"), notify: t("steps.notify") },
   "tend-repo": { survey: t("steps.survey_repo"), learn: t("steps.learn"), file: t("steps.file_issues"), patch: t("steps.patch"), notify: t("steps.notify") },
   "ask-pr": { fetch: t("steps.fetch_pr"), ask: t("steps.answer_question") },
 };
