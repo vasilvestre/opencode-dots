@@ -25,8 +25,10 @@ or CONTRIBUTING.md at the clone root).
 Do this:
 
 1. For each correctness and security finding in review.md, make the
-   smallest change that clears it. Change only what the findings ask for:
-   no refactor, no formatting pass, no new dependency, no unrelated test.
+   smallest change that clears it. A bullet that starts with `- cleared:`
+   or `- no new finding:` is not a finding: ignore it. Change only what the
+   findings ask for: no refactor, no formatting pass, no new dependency, no
+   unrelated test.
 2. Never weaken a check, a test or the CI to make something pass. Fix the
    code or stop.
 3. If a finding needs a decision only a human can make (an architecture

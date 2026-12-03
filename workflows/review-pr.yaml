@@ -543,8 +543,25 @@ states:
       while IFS= read -r line; do
         case "$line" in
           "- cleared:"*)
-            quote=$(printf '%s\n' "$line" | sed -n 's/^[^`]*`[^`]*`: `\(.*\)`$/\1/p')
-            [ -n "$quote" ] || quote=$(printf '%s\n' "$line" | sed -n 's/.*`\([^`]*\)`$/\1/p')
+            # The quote is the last backtick-fenced run on the line. A quote
+            # that contains backticks is fenced with more of them, so find the
+            # fence length at the end and the matching opening run, instead of
+            # assuming a single backtick. A quote the reviewer did not fence
+            # becomes empty, which the check below treats as unverified.
+            quote=$(printf '%s\n' "$line" | awk '
+              {
+                n = length($0); k = 0
+                while (n - k > 0 && substr($0, n - k, 1) == "`") k++
+                if (k == 0) exit
+                fence = ""
+                for (j = 0; j < k; j++) fence = fence "`"
+                for (i = n - k; i >= k; i--) {
+                  if (substr($0, i - k + 1, k) == fence) {
+                    print substr($0, i + 1, n - k - i)
+                    exit
+                  }
+                }
+              }')
             if [ -n "$quote" ] && grep -rqF -- "$quote" "$d/work" 2>/dev/null; then
               printf '%s\n' "$line" >> "$tmp"
             else
@@ -563,7 +580,9 @@ states:
   # The loop's brake. A review with no open finding ends the loop here, before a
   # model pass is spent fixing nothing. The same open findings as the previous
   # round means the fix made no progress, which is the stuck case push already
-  # knows. Cleared bullets are left out of both checks.
+  # knows. A bullet is coverage or a record of a fix, never a finding, when it
+  # starts with `- no new finding:` or `- cleared:`; `- checked:` stays for a
+  # prompt edited before that wording changed. Everything else is open.
   gate:
     type: step
     command: |
@@ -591,7 +610,8 @@ states:
         echo "the reviewer wrote no review.md after 3 tries" >&2
         exit 1
       fi
-      open=$(grep '^- ' "$d/review.md" | grep -v '^- cleared:' || true)
+      open=$(grep -E '^[[:space:]]*- ' "$d/review.md" \
+        | grep -v -i -E '^[[:space:]]*- (no new finding|cleared|checked):' || true)
       if [ -z "$open" ]; then
         echo "STOP: review has no open finding"
         exit 0
