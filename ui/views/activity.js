@@ -24,13 +24,18 @@ export function mountActivity(el) {
     filter: "",
     status: "all",
     page: 0,
-    prTab: "reviewed",
-    reviewsDone: false,
-    repliesDone: false,
+    kinds: new Map(), // execution id -> "pr" | "issue"
+    repo: "",
+    picked: false, // the reader chose a repository; until then the rail's first one is shown
+    itemFilter: "all",
+    q: "",
+    doneAll: false,
+    open: new Set(), // keys of the items shown unfolded
+    sig: "",
     artifacts: { reviews: [], replies: [], seen: [] },
   };
   const PAGE = 10; // history rows per page
-  const PR_LIMIT = 5; // pull request cards shown before folding
+  const DONE_LIMIT = 5; // finished items shown before folding
   const fileCache = new Map();
   const runCards = new Map(); // execution id -> {card, step, time, stream}
   const logText = new Map();
@@ -42,9 +47,15 @@ export function mountActivity(el) {
   const runsCount = h("span", { class: "muted" }, "");
   const historyBody = h("tbody", {});
   const historyCount = h("span", { class: "muted" }, "");
-  const reviews = h("div", { class: "list" });
-  const replies = h("div", { class: "list" });
-  const seen = h("div", {});
+  const rail = h("nav", { class: "act-rail", "aria-label": t("activity.repos") });
+  const main = h("div", { class: "stack" });
+  const repoTitle = h("h2", {}, "");
+  const repoSub = h("div", { class: "muted act-small" }, "");
+  const itemSeg = h("div", { class: "seg", role: "group", "aria-label": t("activity.filter_items") });
+  const itemSearch = h("input", {
+    type: "search", placeholder: t("activity.filter_items"), "aria-label": t("activity.filter_items"),
+    oninput: () => { state.q = itemSearch.value.trim(); state.sig = ""; renderItems(); },
+  });
   const pager = h("div", { class: "pager" });
 
   const search = h("input", {
@@ -60,26 +71,9 @@ export function mountActivity(el) {
   ["all", "succeeded", "failed", "running"].map((s) => h("option", { value: s }, s === "all" ? t("activity.all_statuses") : ts(s))),
   );
 
-  const prPanels = {
-    reviewed: reviews,
-    answered: replies,
-    seen: h("div", { class: "card" }, seen),
-  };
-  const prTabs = h("div", { class: "seg", role: "tablist", "aria-label": t("activity.pull_request_lists") });
-  const prCount = { reviewed: 0, answered: 0, seen: 0 };
-  function renderPrTabs() {
-    mount(prTabs, [["reviewed", t("activity.reviewed")], ["answered", t("activity.answered")], ["seen", t("activity.seen_by_the_watcher")]].map(([key, label]) =>
-      h("button", {
-        role: "tab",
-        "aria-selected": String(state.prTab === key),
-        onclick: () => { state.prTab = key; renderPrTabs(); },
-      }, `${label} ${prCount[key]}`)));
-    for (const [key, panel] of Object.entries(prPanels)) panel.hidden = state.prTab !== key;
-  }
-
   const historySection = h("section", { id: "history" },
     h("div", { class: "section-head" },
-      h("h2", {}, t("activity.history")),
+      h("h2", {}, t("activity.all_runs")),
       historyCount,
       h("span", { class: "spacer" }),
       search,
@@ -107,19 +101,15 @@ export function mountActivity(el) {
         runs,
         remoteBox,
       ),
+      h("section", { class: "act-grid" },
+        rail,
+        h("div", { class: "stack" },
+          h("div", { class: "act-head" }, h("div", {}, repoTitle, repoSub), h("span", { class: "spacer" }), itemSeg, itemSearch),
+          main)),
       historySection,
-      h("section", {},
-        h("div", { class: "section-head" },
-          h("h2", {}, t("activity.pull_requests")),
-          h("span", { class: "muted" }, t("activity.reviews_and_drafted_replies")),
-          h("span", { class: "spacer" }),
-          prTabs,
-        ),
-        reviews, replies, prPanels.seen,
-      ),
     ),
   );
-  renderPrTabs();
+  renderSeg();
 
   // --- data ---------------------------------------------------------------
   async function refresh() {
@@ -135,10 +125,11 @@ export function mountActivity(el) {
       state.executions = execRes.body?.executions || [];
       state.runs = state.executions.filter((e) => e.status === "running");
       state.targets = new Map((logsRes || []).map((l) => [l.execution_id, targetOf(l)]));
+      state.kinds = new Map((logsRes || []).filter((l) => l.pr || l.issue).map((l) => [l.execution_id, l.pr ? "pr" : "issue"]));
       state.routing = new Map((logsRes || []).filter((l) => l.provider).map((l) => [l.execution_id, { provider: l.provider, route: l.route }]));
       // Runs of an executor (another machine's awf) sit beside the local ones.
       state.history = attachLogIds(histRes.body?.entries || [], logsRes || [])
-        .concat(state.remote.entries.map((e) => ({ ...e, logId: e.execution_id, rounds: [], cost: e.cost || 0, target: e.target || "", models: null, routing: e.provider ? { provider: e.provider, route: e.route } : null })))
+        .concat(state.remote.entries.map((e) => ({ ...e, logId: e.execution_id, rounds: [], cost: e.cost || 0, target: e.target || "", models: null, kind: "", routing: e.provider ? { provider: e.provider, route: e.route } : null })))
         .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
       // Workflows named _x are called by another one; the caller's row stands for them.
       state.history = state.history.filter((e) => !isHelper(e.workflow_name));
@@ -148,6 +139,7 @@ export function mountActivity(el) {
       renderRuns();
       renderRemote();
       renderHistory();
+      renderItems();
     } catch {
       // app.js shows the awf banner; keep the last good data on screen.
       runsCount.textContent = t("activity.awf_unreachable");
@@ -173,7 +165,7 @@ export function mountActivity(el) {
     try {
       const data = await getJSON("/api/artifacts");
       state.artifacts = data;
-      renderArtifacts();
+      renderItems();
       renderKpis();
     } catch {
       // Keep the previous artifacts; the header pill reports the backend.
@@ -210,7 +202,7 @@ export function mountActivity(el) {
       const list = byKey.get(key);
       const logId = list?.length && list.length === wanted.get(key) ? list.shift() : undefined;
       wanted.set(key, wanted.get(key) - 1);
-      return { ...e, logId, rounds: (logId && roundsById.get(logId)) || [], cost: (logId && costs.get(logId)) || 0, target: (logId && state.targets.get(logId)) || "", models: (logId && models.get(logId)) || null, routing: (logId && state.routing.get(logId)) || null };
+      return { ...e, logId, rounds: (logId && roundsById.get(logId)) || [], cost: (logId && costs.get(logId)) || 0, target: (logId && state.targets.get(logId)) || "", models: (logId && models.get(logId)) || null, kind: (logId && state.kinds.get(logId)) || "", routing: (logId && state.routing.get(logId)) || null };
     });
   }
 
@@ -243,10 +235,6 @@ export function mountActivity(el) {
       stat(ts("recorded"), state.stats.total),
       stat(t("activity.avg_duration"), dur(state.stats.avg)),
     );
-    prCount.reviewed = state.artifacts.reviews.length;
-    prCount.answered = state.artifacts.replies.length;
-    prCount.seen = state.artifacts.seen.length;
-    renderPrTabs();
   }
 
   // --- running runs -------------------------------------------------------
@@ -633,87 +621,181 @@ export function mountActivity(el) {
     return modal;
   }
 
-  // A pulled request awf-gh already merged or that someone closed keeps its card
-  // on disk; the page folds those away instead of listing them forever. The
-  // state is what reply-pr saw when it last fetched, so a pull request merged
-  // after that fetch stays listed until a run fetches it again.
-  function isDone(state) {
-    return state === "MERGED" || state === "CLOSED";
+  // --- repository view ----------------------------------------------------
+  // One repository at a time: a rail of repositories, and for the chosen one a
+  // list of its pull requests and issues grouped by what the dot is doing with
+  // them. An item is joined from the review/reply artifacts (title, state) and
+  // from the runs whose target is "owner/repo#N".
+  const isDone = (st) => st === "MERGED" || st === "CLOSED";
+  const parseTarget = (s) => /^(.+)#(\d+)$/.exec(s || "");
+
+  function buildItems() {
+    const items = new Map();
+    const get = (repo, num, kind) => {
+      const key = `${repo}#${num}`;
+      if (!items.has(key)) items.set(key, { key, repo, num: String(num), kind: kind || "", title: "", state: "", author: "", url: "", review: null, reply: null, runs: [], live: false });
+      return items.get(key);
+    };
+    for (const r of state.artifacts.reviews) {
+      if (!r.repo || !r.pr) continue;
+      Object.assign(get(r.repo, r.pr, "pr"), { title: r.title || "", state: r.state || "", author: r.author || "", url: r.url || "", review: r });
+    }
+    for (const r of state.artifacts.replies) {
+      if (!r.repo || !r.pr) continue;
+      const it = get(r.repo, r.pr, "pr");
+      it.reply = r;
+      it.title ||= r.title || "";
+      it.state ||= r.state || "";
+      it.author ||= r.author || "";
+      it.url ||= r.url || "";
+    }
+    const addRun = (target, kind, run) => {
+      const m = parseTarget(target);
+      if (!m) return;
+      const it = get(m[1], m[2], kind);
+      it.kind ||= kind;
+      it.runs.push(run);
+      if (run.status === "running") it.live = true;
+    };
+    for (const e of state.history) addRun(e.target, e.kind, e);
+    for (const e of state.runs) addRun(state.targets.get(e.execution_id), state.kinds.get(e.execution_id) || "", { ...e, status: "running", logId: "" });
+    for (const e of liveRemote()) addRun(e.target, "", { ...e, status: "running", logId: "" });
+    for (const it of items.values()) {
+      it.kind ||= "pr";
+      it.runs.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
+    }
+    return [...items.values()];
   }
 
-  function stateBadge(state) {
-    if (!isDone(state)) return null;
-    return h("span", { class: `badge ${state === "MERGED" ? "completed" : "cancelled"}`, style: { marginLeft: "8px" } }, ts(state.toLowerCase()));
+  const latest = (it) => it.runs[0]?.started_at || "";
+  const failedNow = (it) => !isDone(it.state) && !it.live && it.runs[0]?.status === "failed";
+
+  function repoSummaries(items) {
+    const byRepo = new Map();
+    for (const it of items) {
+      const r = byRepo.get(it.repo) || { name: it.repo, live: 0, bad: 0, open: 0, last: "" };
+      if (it.live) r.live++;
+      if (failedNow(it)) r.bad++;
+      if (!isDone(it.state)) r.open++;
+      if (latest(it) > r.last) r.last = latest(it);
+      byRepo.set(it.repo, r);
+    }
+    return [...byRepo.values()].sort((a, b) => (b.live > 0) - (a.live > 0) || (b.bad > 0) - (a.bad > 0) || b.last.localeCompare(a.last) || a.name.localeCompare(b.name));
   }
 
-  function reviewCard(r) {
-    return h("div", { class: "item" },
-      h("div", {}, h("b", {}, r.title || t("activity.untitled_pull_request")), stateBadge(r.state)),
-      h("div", { class: "meta" },
-        t("activity.diff_lines", [r.author || t("activity.unknown_author"), r.base ? ` → ${r.base}` : "", r.diff_lines, r.has_review ? t("activity.review_written") : t("activity.no_review_yet")])),
-      r.url ? h("div", { class: "meta" }, h("a", { href: r.url, target: "_blank", rel: "noreferrer" }, t("common.open_on_github"))) : null,
-      r.has_review ? artifactDetails(`reviews/${r.id}/review.md`, "review") : null,
-      artifactDetails(`reviews/${r.id}/diff.patch`, "diff"),
-      askButton(r),
-    );
+  function renderSeg() {
+    mount(itemSeg, [["all", t("activity.items_all")], ["open", t("activity.items_open")], ["closed", t("activity.items_closed")]].map(([key, label]) =>
+      h("button", {
+        "aria-selected": String(state.itemFilter === key),
+        onclick: () => { state.itemFilter = key; state.sig = ""; renderSeg(); renderItems(); },
+      }, label)));
   }
 
-  // foldedList keeps the pull requests that still need attention visible and
-  // puts the merged and closed ones behind one button.
-  function foldedList(items, card, emptyText, keys) {
-    const active = items.filter((x) => !isDone(x.state));
-    const done = items.filter((x) => isDone(x.state));
-    return [
-      active.length
-        ? cardList(active, state[keys.open], () => { state[keys.open] = !state[keys.open]; renderArtifacts(); }, card)
-        : h("div", { class: "empty" }, items.length ? t("activity.every_pull_request_here_is") : emptyText),
-      done.length
-        ? h("button", {
-          class: "btn ghost sm",
-          onclick: () => { state[keys.done] = !state[keys.done]; renderArtifacts(); },
-        }, state[keys.done] ? t("activity.hide_merged_and_closed") : t("activity.show_merged_or_closed", [done.length]))
-        : null,
-      state[keys.done] ? done.map(card) : null,
-    ];
+  function renderItems() {
+    const items = buildItems();
+    const repos = repoSummaries(items);
+    if (!state.picked || !repos.some((r) => r.name === state.repo)) state.repo = repos[0]?.name || "";
+    const mine = items.filter((i) => i.repo === state.repo);
+    const q = state.q.toLowerCase();
+    const shown = mine.filter((i) => !q || `#${i.num} ${i.title}`.toLowerCase().includes(q));
+    // The page polls every few seconds: skip a repaint when nothing changed, or an
+    // opened review would fold itself shut under the reader.
+    const sig = JSON.stringify([state.repo, state.itemFilter, state.q, state.doneAll, [...state.open], Math.floor(Date.now() / 60000),
+      repos.map((r) => [r.name, r.live, r.bad, r.open]),
+      mine.map((i) => [i.key, i.state, i.title, !!i.review?.has_review, !!i.reply?.has_reply, i.runs.map((r) => [r.workflow_name, r.started_at, r.status, r.cost || 0])])]);
+    if (sig === state.sig) return;
+    state.sig = sig;
+
+    mount(rail, [
+      h("div", { class: "act-rail-h" }, t("activity.repos"), h("span", {}, String(repos.length))),
+      ...repos.map((r) => {
+        const [owner, name] = r.name.split("/");
+        return h("button", {
+          class: "act-rr", "aria-current": String(r.name === state.repo),
+          onclick: () => { state.repo = r.name; state.picked = true; state.doneAll = false; state.sig = ""; renderItems(); },
+        },
+        h("i", { class: `act-dot ${r.live ? "live" : r.bad ? "bad" : ""}`, "aria-hidden": "true" }),
+        h("span", { class: "act-rn" }, name ? `${owner}/` : "", h("b", {}, name || owner)),
+        r.live ? h("em", { class: "live" }, String(r.live)) : null,
+        r.bad ? h("em", { class: "bad" }, String(r.bad)) : null,
+        h("em", {}, String(r.open)));
+      }),
+    ]);
+
+    const cur = repos.find((r) => r.name === state.repo);
+    repoTitle.textContent = state.repo || "";
+    repoSub.textContent = cur ? `${t("activity.items_open_count", [cur.open])}${cur.last ? ` · ${t("activity.last_run", [ago(cur.last)])}` : ""}` : "";
+    if (!repos.length) {
+      mount(main, h("div", { class: "empty" }, t("activity.no_items")));
+      return;
+    }
+
+    const live = shown.filter((i) => i.live);
+    const waiting = shown.filter((i) => !i.live && !isDone(i.state));
+    const done = shown.filter((i) => !i.live && isDone(i.state));
+    const byRecent = (a, b) => latest(b).localeCompare(latest(a));
+    const doneRows = state.doneAll || state.itemFilter === "closed" ? done : done.slice(0, DONE_LIMIT);
+    const group = (tone, label, rows, extra) => rows.length
+      ? h("section", {},
+        h("div", { class: "act-group" }, h("span", { class: `act-gt ${tone}` }, label), h("span", { class: "muted" }, String(rows.length)), h("span", { class: "spacer" }), extra),
+        h("div", { class: "act-list" }, rows.sort(byRecent).map(itemRow)))
+      : null;
+    const only = state.itemFilter;
+    const blocks = [
+      only === "closed" ? null : group("live", t("activity.group_live"), live),
+      only === "closed" ? null : group("warn", t("activity.group_waiting"), waiting),
+      only === "open" ? null : group("ok", t("activity.group_done"), doneRows,
+        done.length > DONE_LIMIT && only === "all"
+          ? h("button", { class: "btn ghost sm", onclick: () => { state.doneAll = !state.doneAll; state.sig = ""; renderItems(); } },
+            state.doneAll ? t("activity.show_fewer") : t("activity.show_all", [done.length]))
+          : null),
+    ].filter(Boolean);
+    mount(main, blocks.length ? blocks : h("div", { class: "empty" }, t("activity.no_item_matches")));
   }
 
-  function replyCard(r) {
-    return h("div", { class: "item" },
-      h("div", {}, h("b", {}, r.title || t("activity.untitled_pull_request")), stateBadge(r.state)),
-      h("div", { class: "meta" },
-        t("activity.comment", [r.author || t("activity.unknown_author"), r.branch ? t("activity.on_branch", [r.branch]) : "", r.comments, r.comments === 1 ? "" : "s"]),
-        r.pushed ? t("activity.pushed", [r.pushed.slice(0, 8)]) : "",
-      ),
-      r.url ? h("div", { class: "meta" }, h("a", { href: r.url, target: "_blank", rel: "noreferrer" }, t("common.open_on_github"))) : null,
-      r.has_reply ? artifactDetails(`replies/${r.id}/reply.md`, "reply") : null,
-      artifactDetails(`replies/${r.id}/diff.patch`, "diff"),
-      askButton(r),
-    );
+  function itemRow(it) {
+    const open = state.open.has(it.key);
+    const stateWord = it.state === "MERGED" ? ts("merged") : it.state === "CLOSED" ? ts("closed") : t("activity.state_open");
+    const latestPerWorkflow = [...new Map(it.runs.map((r) => [r.workflow_name, r]).reverse()).values()].sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))).slice(0, 3);
+    const total = it.runs.reduce((n, r) => n + (r.cost || 0), 0);
+    return h("div", { class: `act-item${open ? " open" : ""}${isDone(it.state) ? " done" : ""}` },
+      h("button", {
+        class: "act-row", "aria-expanded": String(open),
+        onclick: () => { open ? state.open.delete(it.key) : state.open.add(it.key); state.sig = ""; renderItems(); },
+      },
+      h("span", { class: `act-ic ${it.kind} ${it.state.toLowerCase()}`, "aria-hidden": "true" }),
+      h("span", { class: "act-rt" },
+        h("b", {}, `#${it.num}`, it.title ? ` ${it.title}` : ""),
+        h("span", { class: "act-sub" },
+          h("span", { class: `act-st ${it.state.toLowerCase()}` }, `${it.kind === "issue" ? t("activity.kind_issue") : t("activity.kind_pr")} · ${stateWord}`),
+          it.author ? h("span", {}, `@${it.author}`) : null,
+          it.reply?.has_reply ? h("span", {}, t("activity.reply_drafted")) : it.review?.has_review ? h("span", {}, t("activity.review_written")) : null)),
+      h("span", { class: "act-wf" }, latestPerWorkflow.map((r) => h("span", { class: `badge ${r.status}` }, r.workflow_name))),
+      h("span", { class: "num muted" }, it.live ? "" : latest(it) ? ago(latest(it)) : "", total ? ` · ${money({ cost: total })}` : "")),
+      open ? itemDetail(it) : null);
   }
 
-  // cardList shows the newest few cards and folds the rest behind a button:
-  // the pull request lists grow without bound and would push History off screen.
-  function cardList(items, open, toggle, render) {
-    const shown = open ? items : items.slice(0, PR_LIMIT);
-    const rest = items.length - shown.length;
-    return [
-      ...shown.map(render),
-      items.length > PR_LIMIT
-        ? h("button", { class: "btn ghost sm", onclick: toggle },
-          rest > 0 ? t("activity.show_more", [rest]) : t("activity.show_fewer"))
-        : null,
-    ];
-  }
-
-  function renderArtifacts() {
-    const a = state.artifacts;
-    mount(reviews, foldedList(a.reviews, reviewCard, t("activity.no_pull_request_reviewed_yet"), { open: "reviewsOpen", done: "reviewsDone" }));
-    mount(replies, foldedList(a.replies, replyCard, t("activity.no_reply_drafted_yet"), { open: "repliesOpen", done: "repliesDone" }));
-
-    mount(seen, a.seen.length
-      ? h("div", { class: "chips" }, a.seen.slice().reverse().slice(0, 200).map((s) =>
-        h("span", { class: "chip" }, `${s.repo} `, h("b", {}, `#${s.pr}`))))
-      : h("div", { class: "empty" }, t("activity.the_watcher_has_not_marked")));
+  function itemDetail(it) {
+    const art = (r, dir, label) => r?.id ? artifactDetails(`${dir}/${r.id}/${label}`, label.replace(/\.\w+$/, "")) : null;
+    return h("div", { class: "act-detail" },
+      it.runs.length
+        ? h("div", { class: "act-runs" }, it.runs.map((e) => h("div", { class: "act-run" },
+          h("b", {}, e.workflow_name),
+          h("span", { class: `badge ${e.status}` }, ts(e.status)),
+          e.executor ? h("span", { class: "badge", title: t("activity.ran_on_another_machine_s") }, e.executor) : null,
+          h("span", { class: "muted num", title: when(e.started_at) }, ago(e.started_at)),
+          h("span", { class: "muted num" }, e.status === "running" ? "" : dur(e.duration_ms)),
+          h("span", { class: "muted num" }, e.cost ? money({ cost: e.cost }) : ""),
+          h("span", { class: "spacer" }),
+          e.status === "running" ? null : h("button", { class: "btn sm", disabled: !e.logId, onclick: () => showLog(e) }, t("common.details")),
+          e.status === "running" ? null : h("button", { class: "btn ghost sm", disabled: !!e.executor && !e.replayable, onclick: () => replay(e) }, t("activity.replay")))))
+        : h("div", { class: "muted" }, t("activity.no_runs_for_item")),
+      h("div", { class: "row" },
+        it.url ? h("a", { class: "btn sm", href: it.url, target: "_blank", rel: "noreferrer" }, t("common.open_on_github")) : null,
+        it.kind === "pr" ? askButton({ repo: it.repo, pr: it.num, title: it.title }) : null),
+      art(it.review?.has_review ? it.review : null, "reviews", "review.md"),
+      art(it.reply?.has_reply ? it.reply : null, "replies", "reply.md"),
+      art(it.review || it.reply, it.review ? "reviews" : "replies", "diff.patch"));
   }
 
   // askButton opens the conversation for this pull request. The repository is

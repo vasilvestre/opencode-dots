@@ -19,16 +19,19 @@ It shows:
   price of each run that spent an agent turn
 - Replay on a finished run: it reopens the run dialog of the same workflow with
   exact inputs when the browser kept them, otherwise recovered inputs you check
-- reviewed pull requests from `state/reviews/`, with the review and the diff
-  behind a click
-- answered pull requests from `state/replies/`, with the reply and the pushed
-  commit
+- Activity is centred on one repository at a time: a rail of repositories
+  (a blue count for items being worked on, a red one for a failed last run),
+  and for the chosen one its pull requests and issues grouped as In progress,
+  Waiting and Done (merged or closed, folded after five). An item joins the
+  review and reply artifacts (`state/reviews/`, `state/replies/`: title, state,
+  author) with the runs whose target is `owner/repo#N`; a click unfolds its
+  runs, the review, the reply and the diff. The full run table stays below as
+  "All runs"
 - Ask on a reviewed or answered pull request: a conversation with the agent,
   kept in `state/asks/<owner>/<repo>/pr<N>/thread.md`, which answers one
   question per run and can read the reply and checkout an earlier run left;
   when the answer names a next workflow, the message carries a button that
   opens the run dialog for it
-- the pull requests the watcher already saw
 - a Workflows tab: a workflow drawn as a diagram, with a detail panel per step,
   plus an editor linked to the diagram that
   saves, validates and runs the file without leaving the page
