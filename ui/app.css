@@ -827,3 +827,6 @@ details.help[open] > summary { margin-bottom: 8px; }
   .act-rail { position: static; }
   .act-wf { display: none; }
 }
+.act-line { display: flex; align-items: center; gap: 8px; padding-right: 12px; }
+.act-line .act-row { flex: 1; min-width: 0; }
+.act-quick { flex: none; }

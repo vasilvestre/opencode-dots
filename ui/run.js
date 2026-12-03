@@ -104,17 +104,7 @@ export function openRunModal({ scope, name, inputs, prefill = {}, note = "", que
       else values[input.Name] = raw;
     }
     try {
-      const runPath = `/api/workflows/${encodeURIComponent(scope)}/${encodeURIComponent(name)}/run`;
-      const opts = {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ inputs: values }),
-        timeout: 30000,
-      };
-      // A run a worker did is run again through the queue: this machine's awf would not hold it.
-      const res = await (queue ? request(`/queue${runPath}`, opts) : awf(runPath, opts));
-      const id = res.body?.execution_id || "";
-      rememberRun(id, { scope, name, inputs: values });
+      const id = await startRun({ scope, name, inputs: values, queue });
       close();
       onStarted(id);
     } catch (err) {
@@ -141,6 +131,22 @@ export function openRunModal({ scope, name, inputs, prefill = {}, note = "", que
     control.addEventListener("change", sync);
   }
   sync();
+}
+
+// startRun posts the run and returns its execution id. It throws what the server refused.
+export async function startRun({ scope, name, inputs, queue = false }) {
+  const runPath = `/api/workflows/${encodeURIComponent(scope)}/${encodeURIComponent(name)}/run`;
+  const opts = {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ inputs }),
+    timeout: 30000,
+  };
+  // A run a worker did is run again through the queue: this machine's awf would not hold it.
+  const res = await (queue ? request(`/queue${runPath}`, opts) : awf(runPath, opts));
+  const id = res.body?.execution_id || "";
+  rememberRun(id, { scope, name, inputs });
+  return id;
 }
 
 // rememberRun keeps the exact inputs of a run this page started, so Replay can

@@ -50,8 +50,8 @@ while read -r repo n; do
   [ "$(jq -r '.state // ""' "$f" 2>/dev/null)" = MERGED ] && continue
   [ "$(jq -r '.state // ""' "$f" 2>/dev/null)" = CLOSED ] && continue
   [ -n "$(find "$f.miss" -mmin -1440 2>/dev/null)" ] && continue
-  fields='{state, title, url, author: .author.login}'
-  if j=$(gh pr view "$n" --repo "$repo" --json state,title,url,author --jq "$fields + {kind: \"pr\"}" 2>/dev/null) ||
+  fields='{state, title, url, author: .author.login, head: .headRefOid}'
+  if j=$(gh pr view "$n" --repo "$repo" --json state,title,url,author,headRefOid --jq "$fields + {kind: \"pr\"}" 2>/dev/null) ||
      j=$(gh issue view "$n" --repo "$repo" --json state,title,url,author --jq "$fields + {kind: \"issue\"}" 2>/dev/null); then
     printf '%s\n' "$j" | jq -c --arg repo "$repo" --arg num "$n" '. + {repo: $repo, num: $num}' > "$f.tmp" && mv "$f.tmp" "$f"
   else
