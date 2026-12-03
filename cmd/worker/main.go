@@ -207,9 +207,6 @@ func (w *worker) drain(ctx context.Context) {
 			if err != nil || code != http.StatusOK {
 				continue // another worker was first, or the job is gone
 			}
-			if claimed.State != "taken" {
-				continue // the queue gave up on this job: it is not handed out again (ADR 0064)
-			}
 			w.noteSeen(claimed.Repo, claimed.Workflow, true, time.Now())
 			w.keepReceived()
 			w.execute(ctx, claimed)
@@ -276,7 +273,7 @@ func (w *worker) execute(ctx context.Context, j job) {
 			return
 		case <-hb.C:
 			var r struct{ Cancelled bool }
-			code, err := w.call(context.WithoutCancel(ctx), http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/heartbeat", nil, &r)
+			code, err := w.call(ctx, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/heartbeat", nil, &r)
 			if err == nil && (code == http.StatusConflict || code == http.StatusNotFound) {
 				w.cancelRun(ctx, id) // the server gave the job to someone else
 				note, status = "the claim was lost", "failed"
