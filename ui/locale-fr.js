@@ -504,6 +504,7 @@ export default {
   "dot.executors": "Exécuteurs",
   "dot.executors_hint": "les awf serve qui exécutent les tâches des dépôts qui les nomment",
   "repos.runs_on_for": "Tourne sur {0}",
+  "repos.runs_on_hint": "Serveur seul : l'awf de cette machine traite les tâches. Workers : elles attendent dans la file et le premier worker libre en prend une, y compris celui du serveur.",
   "repos.runs_on_server": "Serveur seul",
   "repos.runs_on_workers": "Workers (serveur inclus)",
   "repos.provider_any": "Au choix de l'exécutant",
