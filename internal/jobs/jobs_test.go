@@ -43,6 +43,100 @@ func TestAWorkerOnlyClaimsItsRepositories(t *testing.T) {
 	}
 }
 
+func TestAStoppedWorkerReleasesItsJob(t *testing.T) {
+	q := Open("")
+	j, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	if _, err := q.Release(j.ID, "ada", mine); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("release of a pending job = %v, want ErrNotYours", err)
+	}
+	q.Claim(j.ID, "ada", mine)
+	if _, err := q.Release(j.ID, "bob", mine); !errors.Is(err, ErrNotYours) {
+		t.Fatalf("release by another = %v, want ErrNotYours", err)
+	}
+	if _, err := q.Release(j.ID, "ada", map[string]bool{"other/repo": true}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("release for a repository the worker no longer serves = %v, want ErrForbidden", err)
+	}
+	got, err := q.Release(j.ID, "ada", mine)
+	if err != nil || got.State != Pending || got.By != "" || !got.Lease.IsZero() {
+		t.Fatalf("release = %+v, %v, want pending with no owner and no lease", got, err)
+	}
+	if p := q.Pending(mine); len(p) != 1 || p[0].ID != j.ID {
+		t.Fatalf("a released job must be offered again: %+v", p)
+	}
+	if b, err := q.Claim(j.ID, "bob", mine); err != nil || b.State != Taken || b.By != "bob" || b.Attempts != 2 {
+		t.Fatalf("the next claim = %+v, %v, want bob on the second attempt", b, err)
+	}
+}
+
+func TestACutRunsPriceStaysOnTheJob(t *testing.T) {
+	q := Open("")
+	j, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	for range MaxAttempts {
+		if _, err := q.Claim(j.ID, "ada", mine); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.Release(j.ID, "ada", mine, 0.25); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := q.All()[0]; got.State != Failed || got.Cost != 0.75 {
+		t.Fatalf("a job that used its attempts = %+v, want failed with 0.75 spent", got)
+	}
+	k, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	q.Claim(k.ID, "ada", mine)
+	q.Release(k.ID, "ada", mine, 0.25)
+	q.Claim(k.ID, "ada", mine)
+	if got, err := q.Finish(k.ID, "ada", Done, "ok", 0.5); err != nil || got.Cost != 0.75 {
+		t.Fatalf("a job that finished after a release = %+v, %v, want 0.75 spent", got, err)
+	}
+}
+
+func TestAJobClaimedMaxAttemptsTimesIsGivenUp(t *testing.T) {
+	q := Open("")
+	j, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	for i := 1; i <= MaxAttempts; i++ {
+		c, err := q.Claim(j.ID, "ada", mine)
+		if err != nil || c.Attempts != i || c.State != Taken {
+			t.Fatalf("claim %d = %+v, %v", i, c, err)
+		}
+		if _, err := q.Release(j.ID, "ada", mine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := q.Claim(j.ID, "ada", mine); !errors.Is(err, ErrTaken) {
+		t.Fatalf("claim after the cap = %v, want ErrTaken", err)
+	}
+	if got := q.All()[0]; got.State != Failed || got.Note != "gave up after 3 attempts" {
+		t.Fatalf("job after the cap = %+v, want failed with the note", got)
+	}
+	if got := q.Pending(mine); len(got) != 0 {
+		t.Fatalf("a job that used its attempts must not be offered: %+v", got)
+	}
+}
+
+func TestAJobWhoseLeaseExpiresMaxAttemptsTimesIsGivenUp(t *testing.T) {
+	q := Open("")
+	now := time.Now()
+	q.Now = func() time.Time { return now }
+	j, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	workers := []string{"ada", "bob", "ada"}
+	for i, by := range workers {
+		if c, err := q.Claim(j.ID, by, mine); err != nil || c.Attempts != i+1 || c.State != Taken {
+			t.Fatalf("claim %d = %+v, %v", i+1, c, err)
+		}
+		now = now.Add(q.Lease + time.Second) // the worker vanished without a word
+	}
+	if _, err := q.Claim(j.ID, "bob", mine); !errors.Is(err, ErrTaken) {
+		t.Fatalf("claim after three expired leases = %v, want ErrTaken", err)
+	}
+	if got := q.All()[0]; got.State != Failed || got.Note != "gave up after 3 attempts" {
+		t.Fatalf("job after three expired leases = %+v, want failed with the note", got)
+	}
+	if got := q.Pending(mine); len(got) != 0 {
+		t.Fatalf("a job that used its attempts must not be offered: %+v", got)
+	}
+}
+
 func TestALostWorkerGivesTheJobBack(t *testing.T) {
 	q := Open("")
 	now := time.Now()

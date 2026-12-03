@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -219,6 +220,29 @@ func (d *dash) jobFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	d.publish(j, "finished", workerName(t, r), in.Status)
 	writeJSON(w, map[string]string{"status": "ok"})
+}
+
+// jobRelease gives a job back when its worker stops: the job returns to pending for the next claim
+// (ADR 0064). Same token as the claim it gives back.
+func (d *dash) jobRelease(w http.ResponseWriter, r *http.Request) {
+	t, repos, ok := d.workerAuth(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Cost float64 `json:"cost_usd"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+		return
+	}
+	j, err := d.queue.Release(r.PathValue("id"), workerName(t, r), repos, in.Cost)
+	if err != nil {
+		jobError(w, err)
+		return
+	}
+	d.publish(j, "released", workerName(t, r), string(j.State))
+	writeJSON(w, j)
 }
 
 func jobError(w http.ResponseWriter, err error) {
