@@ -27,7 +27,10 @@ It shows:
   author) with the runs whose target is `owner/repo#N`; a click unfolds its
   runs, the review, the reply and the diff. The state of a pull request is
   refreshed from GitHub every ten minutes by `bin/pr-states` (a `pr-state` file
-  beside the artifact), so a merge shows without another run. The full run table stays below as
+  beside the artifact), so a merge shows without another run. The same task
+  describes every pull request and issue the runs touched in `state/items/`
+  (kind, state, title, author), which gives the real state to an item no review
+  or reply describes; one `gh` cannot see is left alone for a day. The full run table stays below as
   "All runs"
 - Ask on a reviewed or answered pull request: a conversation with the agent,
   kept in `state/asks/<owner>/<repo>/pr<N>/thread.md`, which answers one

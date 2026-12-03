@@ -5,6 +5,10 @@
 # pull request, so one merged afterwards stays OPEN there for good. This asks GitHub again for each
 # one still open and writes the answer to pr-state beside it, which the dashboard reads first. A pull
 # request that is done is not asked again; one gh cannot answer for is left as it was.
+#
+# It also describes every pull request or issue the runs touched, found through the local dashboard's
+# /api/logs, in state/items/<owner>__<repo>__<N>.json (state, title, author, url, and whether it is a
+# pull request or an issue). One gh cannot see is not asked again for a day.
 set -euo pipefail
 state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
 declare -A asked
@@ -32,3 +36,25 @@ for d in "$state"/replies/*/; do
   repo=$(jq -r '.url // ""' "$d/pr.json" | sed -E 's#^https://[^/]+/([^/]+/[^/]+)/pull/.*#\1#')
   refresh "${d%/}" "$repo" "$n" "$(jq -r '.state // "OPEN"' "$d/pr.json")"
 done
+
+# The pull requests and issues the runs touched, whether or not a review or reply artifact exists.
+items=$state/items
+port=${DOTS_DASHBOARD_PORT:-8099}
+targets=$(curl -fsS --max-time 20 "http://127.0.0.1:$port/api/logs" 2>/dev/null \
+  | jq -r '.[] | select(.repo != null and ((.issue // .pr) != null)) | "\(.repo) \(.issue // .pr)"' 2>/dev/null | sort -u) || targets=
+mkdir -p "$items"
+while read -r repo n; do
+  [ -n "$repo" ] || continue
+  [[ $repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $n =~ ^[0-9]+$ ]] || continue
+  f=$items/${repo/\//__}__$n.json
+  [ "$(jq -r '.state // ""' "$f" 2>/dev/null)" = MERGED ] && continue
+  [ "$(jq -r '.state // ""' "$f" 2>/dev/null)" = CLOSED ] && continue
+  [ -n "$(find "$f.miss" -mmin -1440 2>/dev/null)" ] && continue
+  fields='{state, title, url, author: .author.login}'
+  if j=$(gh pr view "$n" --repo "$repo" --json state,title,url,author --jq "$fields + {kind: \"pr\"}" 2>/dev/null) ||
+     j=$(gh issue view "$n" --repo "$repo" --json state,title,url,author --jq "$fields + {kind: \"issue\"}" 2>/dev/null); then
+    printf '%s\n' "$j" | jq -c --arg repo "$repo" --arg num "$n" '. + {repo: $repo, num: $num}' > "$f.tmp" && mv "$f.tmp" "$f"
+  else
+    touch "$f.miss"
+  fi
+done <<< "$targets"
