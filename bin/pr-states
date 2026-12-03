@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# bin/pr-states: keep the state of the pull requests the dashboard lists current.
+#
+# reviews/*/meta.json and replies/*/pr.json hold the state GitHub reported when a run last fetched the
+# pull request, so one merged afterwards stays OPEN there for good. This asks GitHub again for each
+# one still open and writes the answer to pr-state beside it, which the dashboard reads first. A pull
+# request that is done is not asked again; one gh cannot answer for is left as it was.
+set -euo pipefail
+state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
+declare -A asked
+
+refresh() { # DIR REPO N SNAPSHOT
+  local dir=$1 repo=$2 n=$3 snap=$4 cur key s
+  cur=$(cat "$dir/pr-state" 2>/dev/null || echo "$snap")
+  case $cur in MERGED|CLOSED) return 0 ;; esac
+  [[ $repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $n =~ ^[0-9]+$ ]] || return 0
+  key=$repo#$n
+  [ -n "${asked[$key]+x}" ] || asked[$key]=$(gh pr view "$n" --repo "$repo" --json state --jq .state 2>/dev/null || true)
+  s=${asked[$key]}
+  case $s in MERGED|CLOSED|OPEN) ;; *) return 0 ;; esac
+  printf '%s\n' "$s" > "$dir/pr-state.tmp" && mv "$dir/pr-state.tmp" "$dir/pr-state"
+}
+
+for d in "$state"/reviews/*/; do
+  [ -f "$d/meta.json" ] || continue
+  n=${d%/}; n=${n##*/}; n=${n#pr}; n=${n%%-*}
+  refresh "${d%/}" "$(tr -d ' \r\n' < "$d/repo" 2>/dev/null || true)" "$n" "$(jq -r '.state // "OPEN"' "$d/meta.json")"
+done
+for d in "$state"/replies/*/; do
+  [ -f "$d/pr.json" ] || continue
+  n=${d%/}; n=${n##*/}; n=${n#pr}
+  repo=$(jq -r '.url // ""' "$d/pr.json" | sed -E 's#^https://[^/]+/([^/]+/[^/]+)/pull/.*#\1#')
+  refresh "${d%/}" "$repo" "$n" "$(jq -r '.state // "OPEN"' "$d/pr.json")"
+done

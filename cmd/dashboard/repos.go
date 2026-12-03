@@ -218,7 +218,7 @@ func (d *dash) artifacts(w http.ResponseWriter, r *http.Request) {
 			Base:      meta.Base,
 			HasReview: exists(filepath.Join(dir, "review.md")),
 			DiffLines: strings.Count(diff, "\n"),
-			State:     meta.State,
+			State:     liveState(dir, meta.State),
 			URL:       reviewURL(meta.URL, repo, pr),
 		})
 	}
@@ -246,12 +246,21 @@ func (d *dash) artifacts(w http.ResponseWriter, r *http.Request) {
 			Comments: len(pr.Comments),
 			HasReply: exists(filepath.Join(dir, "reply.md")),
 			Pushed:   strings.TrimSpace(readFile(filepath.Join(dir, "pushed.sha"), 100)),
-			State:    pr.State,
+			State:    liveState(dir, pr.State),
 		})
 	}
 	lines := strings.Split(readFile(filepath.Join(d.state, "awf-gh", "seen.jsonl"), 1<<20), "\n")
 	out.Seen = dedupeSeen(lines)
 	writeJSON(w, out)
+}
+
+// liveState prefers pr-state, which bin/pr-states keeps current: the state in meta.json or pr.json
+// is only as new as the last run that fetched the pull request, so a merge after it never shows.
+func liveState(dir, snapshot string) string {
+	if s := strings.TrimSpace(readFile(filepath.Join(dir, "pr-state"), 16)); s != "" {
+		return s
+	}
+	return snapshot
 }
 
 // reviewURL prefers what gh reported and rebuilds the link for artifacts
