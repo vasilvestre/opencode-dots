@@ -33,6 +33,9 @@ function countsOf(p) {
   if (!s) return "";
   const parts = [];
   if (s.waiting) parts.push(`${s.waiting} wait`);
+  if (s.comments) parts.push(`${s.comments} comments`);
+  if (s.problems) parts.push(`${s.problems} problems`);
+  if (s.notes) parts.push(`${s.notes} notes`);
   if (s.running) parts.push(`${s.running} running`);
   if (s.failed) parts.push(`${s.failed} failed`);
   if (!parts.length) parts.push(`${s.runs7d} runs 7d`);

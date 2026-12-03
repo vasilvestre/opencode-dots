@@ -127,18 +127,28 @@ func (d *dash) peersInfo(w http.ResponseWriter, _ *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			summary, checked := d.peerNumbers(l)
-			out[i].Summary, out[i].Checked = summary, checked
+			var summary *peerSummary
+			var checked string
+			var fresh bool
+			numbers := make(chan struct{})
+			go func() {
+				defer close(numbers)
+				summary, checked, fresh = d.peerNumbers(l)
+			}()
 			resp, err := client.Get(d.execDash[l] + "/api/context")
-			if err != nil {
-				return
+			if err == nil {
+				defer resp.Body.Close()
+				var c struct{ Name, Kind, Checkout, Build string }
+				if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&c) == nil {
+					out[i].Name, out[i].Kind, out[i].Checkout, out[i].Build = c.Name, c.Kind, c.Checkout, c.Build
+				}
+				out[i].Up = true
 			}
-			defer resp.Body.Close()
-			var c struct{ Name, Kind, Checkout, Build string }
-			if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&c) == nil {
-				out[i].Name, out[i].Kind, out[i].Checkout, out[i].Build = c.Name, c.Kind, c.Checkout, c.Build
+			<-numbers
+			out[i].Summary, out[i].Checked = summary, checked
+			if out[i].Up && !fresh {
+				out[i].Summary, out[i].Checked = nil, ""
 			}
-			out[i].Up = true
 		}()
 	}
 	wg.Wait()
@@ -147,27 +157,28 @@ func (d *dash) peersInfo(w http.ResponseWriter, _ *http.Request) {
 
 // peerNumbers reads the counts of one peer and keeps them on disk, so a peer that is down
 // still shows the counts it last answered. A peer that answers nothing keeps what it had,
-// and its Checked is when those counts were read, not now.
-func (d *dash) peerNumbers(label string) (*peerSummary, string) {
+// and its Checked is when those counts were read, not now. fresh is false for those last ones.
+func (d *dash) peerNumbers(label string) (*peerSummary, string, bool) {
 	if s, checked := fetchPeerSummary(label, d.execDash[label]); s != nil {
 		if b, err := json.Marshal(peerSummaryFile{Summary: *s, Checked: checked}); err == nil {
 			if os.MkdirAll(filepath.Join(d.state, "contexts"), 0o755) == nil {
 				_ = atomicfile.Write(filepath.Join(d.state, "contexts", label+".json"), b, 0o644)
 			}
 		}
-		return s, checked
+		return s, checked, true
 	}
 	var disk peerSummaryFile
 	loadJSON(filepath.Join(d.state, "contexts", label+".json"), &disk)
 	if disk.Checked == "" {
-		return nil, ""
+		return nil, "", false
 	}
-	return &disk.Summary, disk.Checked
+	return &disk.Summary, disk.Checked, false
 }
 
 // fetchPeerSummary asks a peer's own dashboard for its counts: the rows of /api/home, the
-// gate files of /api/autonomy and the running runs of /api/remote-runs. It sends no token
-// and keeps only numbers, so a peer this machine may not read answers 401 and adds nothing.
+// gate files of /api/autonomy and the running and recently failed runs of /api/remote-runs.
+// It sends no token and keeps only numbers, so a peer this machine may not read answers 401
+// and adds nothing.
 func fetchPeerSummary(label, dashboard string) (*peerSummary, string) {
 	if dashboard == "" || !contextNameRE.MatchString(label) {
 		return nil, ""
@@ -187,6 +198,10 @@ func fetchPeerSummary(label, dashboard string) (*peerSummary, string) {
 	}
 	var runs struct {
 		Executions []struct{ Status string }
+		Entries    []struct {
+			Status    string `json:"status"`
+			StartedAt string `json:"started_at"`
+		}
 	}
 	if !get("/api/home", &home) || !get("/api/autonomy", &gate) || !get("/api/remote-runs", &runs) {
 		return nil, ""
@@ -197,10 +212,14 @@ func fetchPeerSummary(label, dashboard string) (*peerSummary, string) {
 		s.Notes += r.Notes
 	}
 	for _, e := range runs.Executions {
-		switch {
-		case strings.EqualFold(e.Status, "running"):
+		if strings.EqualFold(e.Status, "running") {
 			s.Running++
-		case strings.EqualFold(e.Status, "failed"):
+		}
+	}
+	since := time.Now().Add(-homeWindow)
+	for _, e := range runs.Entries {
+		at, err := time.Parse(time.RFC3339Nano, e.StartedAt)
+		if err == nil && at.After(since) && strings.EqualFold(e.Status, "failed") {
 			s.Failed++
 		}
 	}
