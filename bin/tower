@@ -188,10 +188,13 @@ cmd_update() {
     exit 0
   fi
 
+  case $tag in
+    '' | *[!A-Za-z0-9._-]* | *..*) die "the latest release tag '$tag' is not a plain version" ;;
+  esac
   asset="tower-$tag-$arch-unknown-linux-gnu.tar.gz"
-  url=$(printf '%s' "$json" | jq -r --arg n "$asset" \
-    '.assets[]? | select(.name == $n) | .browser_download_url // empty' 2>/dev/null | head -n 1 || true)
-  [ -n "$url" ] || url="https://github.com/awf-project/tower/releases/download/$tag/$asset"
+  printf '%s' "$json" | jq -e --arg n "$asset" '.assets[]? | select(.name == $n)' >/dev/null 2>&1 ||
+    die "the release $tag does not publish $asset"
+  url="https://github.com/awf-project/tower/releases/download/$tag/$asset"
   sha_url="$url.sha256"
 
   if [ "$dry" = 1 ]; then
@@ -212,8 +215,12 @@ cmd_update() {
   trap '[ -z "$work" ] || rm -rf "$work"' EXIT
   curl -fsSL -o "$work/$asset" "$url" || die "cannot download $asset"
   curl -fsSL -o "$work/$asset.sha256" "$sha_url" || die "cannot download $asset.sha256"
+  if ! grep -qF -- "$asset" "$work/$asset.sha256"; then
+    echo "tower: checksum verification failed: $asset.sha256 does not name $asset" >&2
+    exit 1
+  fi
   if ! (cd "$work" && sha256sum -c "$asset.sha256" >/dev/null); then
-    echo "tower: checksum verification failed for $asset" >&2
+    echo "tower: checksum verification failed: the digest of $asset does not match" >&2
     exit 1
   fi
   mkdir -p "$work/pkg"

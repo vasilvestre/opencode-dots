@@ -55,7 +55,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     -o) out=$2; shift 2 ;;
     -H) shift 2 ;;
-    --config) [ "${2:-}" = - ] && cat >/dev/null; shift 2 ;;
+    --config) [ "${2:-}" = - ] && cat > "${FAKE_CURL_CONFIG:-/dev/null}"; shift 2 ;;
     -*) shift ;;
     *) url=$1; shift ;;
   esac
@@ -115,6 +115,15 @@ jq -e '.installed == "0.1.4" and .latest == "0.1.5"
        and .asset == "tower-v0.1.5-x86_64-unknown-linux-gnu.tar.gz"' \
   "$STATE_DIR/tower.json" >/dev/null && ok "outdated check records latest and the asset name" \
   || ko "outdated check records latest and the asset name"
+
+# The token reaches curl through --config on stdin, never on the command line.
+export FAKE_CURL_CONFIG="$w/curl.config"
+: > "$FAKE_CURL_CONFIG"
+is "$(GH_TOKEN=sentinel-token run check)" 1 "a check with a token exits 1"
+grep -q 'Authorization: Bearer sentinel-token' "$FAKE_CURL_CONFIG" \
+  && ok "the token is read by curl from the config on stdin" \
+  || ko "the token is read by curl from the config on stdin"
+unset FAKE_CURL_CONFIG
 
 # A failing API keeps the previous values and adds error.
 jq -n '{installed:"0.1.4", latest:"0.1.3", checked_at:"2026-01-01T00:00:00Z"}' > "$STATE_DIR/tower.json"

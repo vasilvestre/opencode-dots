@@ -124,6 +124,42 @@ func TestTowerCheckReportsBothVersions(t *testing.T) {
 	}
 }
 
+func TestVersionBehind(t *testing.T) {
+	for _, tc := range []struct {
+		installed, latest string
+		want              bool
+	}{
+		{"0.1.4", "0.1.5", true},
+		{"v0.1.4", "v0.1.5", true},
+		{"0.1.5", "0.1.5", false},
+		{"0.2.0", "0.1.5", false},
+		{"0.1.5-rc1", "0.1.5", false},
+		{"0.1.4-rc1", "v0.1.5", true},
+		{"0.1", "0.1.1", true},
+	} {
+		if got := versionBehind(tc.installed, tc.latest); got != tc.want {
+			t.Errorf("versionBehind(%q, %q) = %v, want %v", tc.installed, tc.latest, got, tc.want)
+		}
+	}
+}
+
+func TestVersionKnown(t *testing.T) {
+	for _, tc := range []struct {
+		installed, latest string
+		want              bool
+	}{
+		{"0.1.4", "0.1.5", true},
+		{"v0.1.4-rc1", "v0.1.5", true},
+		{"0.1.x", "0.1.5", false},
+		{"0.1.4", "latest", false},
+		{"", "0.1.5", false},
+	} {
+		if got := versionKnown(tc.installed, tc.latest); got != tc.want {
+			t.Errorf("versionKnown(%q, %q) = %v, want %v", tc.installed, tc.latest, got, tc.want)
+		}
+	}
+}
+
 func TestParseExpiry(t *testing.T) {
 	if got := parseExpiry("2026-12-01 10:00:00 UTC"); got.Day() != 1 || got.Month() != 12 {
 		t.Fatalf("got %v", got)

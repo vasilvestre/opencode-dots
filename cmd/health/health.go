@@ -262,6 +262,8 @@ func checkTower(c Config, d Deps) Result {
 		r.Status, r.Detail = OK, "installed "+installed+", no release checked yet"
 	case installed == "":
 		r.Status, r.Detail = Warn, "latest "+latest+" is not installed"
+	case !versionKnown(installed, latest):
+		r.Status, r.Detail = Warn, fmt.Sprintf("cannot compare installed %s with latest %s", installed, latest)
 	case !versionBehind(installed, latest):
 		r.Status, r.Detail = OK, installed+" is current"
 	default:
@@ -273,8 +275,8 @@ func checkTower(c Config, d Deps) Result {
 // versionBehind reports whether installed is older than latest. Both are
 // dotted numbers, optionally prefixed with v; a suffix after '-' is ignored.
 func versionBehind(installed, latest string) bool {
-	a := strings.SplitN(strings.TrimPrefix(installed, "v"), "-", 2)[0]
-	b := strings.SplitN(strings.TrimPrefix(latest, "v"), "-", 2)[0]
+	a, _, _ := strings.Cut(strings.TrimPrefix(installed, "v"), "-")
+	b, _, _ := strings.Cut(strings.TrimPrefix(latest, "v"), "-")
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < len(as) || i < len(bs); i++ {
 		x, y := 0, 0
@@ -289,6 +291,20 @@ func versionBehind(installed, latest string) bool {
 		}
 	}
 	return false
+}
+
+// versionKnown reports whether every segment of both versions is a number, so
+// versionBehind can be trusted.
+func versionKnown(installed, latest string) bool {
+	for _, v := range []string{installed, latest} {
+		n, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), "-")
+		for _, s := range strings.Split(n, ".") {
+			if _, err := strconv.Atoi(s); err != nil {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func human(b uint64) string {
