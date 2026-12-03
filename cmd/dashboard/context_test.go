@@ -49,7 +49,12 @@ func TestPeersInfo(t *testing.T) {
 		case "/api/autonomy":
 			w.Write([]byte(`{"held":[{"action":"comment"},{"action":"file-issue"}],"notes":[],"released":[]}`))
 		case "/api/remote-runs":
-			w.Write([]byte(`{"executors":[],"executions":[{"status":"running"}],"entries":[{"status":"failed","started_at":"` + time.Now().UTC().Format(time.RFC3339) + `"},{"status":"failed","started_at":"2020-01-01T00:00:00Z"}]}`))
+			// The executors' runs are another machine's work, not this peer's counts.
+			w.Write([]byte(`{"executors":[],"executions":[{"status":"running"},{"status":"running"}],"entries":[{"status":"failed","started_at":"` + time.Now().UTC().Format(time.RFC3339) + `"},{"status":"failed","started_at":"` + time.Now().UTC().Format(time.RFC3339) + `"}]}`))
+		case "/awf/api/executions":
+			w.Write([]byte(`{"body":{"executions":[{"status":"running"}]}}`))
+		case "/awf/api/history":
+			w.Write([]byte(`{"body":{"entries":[{"status":"failed","started_at":"` + time.Now().UTC().Format(time.RFC3339) + `"},{"status":"failed","started_at":"2020-01-01T00:00:00Z"}]}}`))
 		}
 	})
 	up.Config.Handler = quiet
@@ -108,5 +113,64 @@ func TestPeersInfoUpWithoutCounts(t *testing.T) {
 	}
 	if !got[0].Up || got[0].Summary != nil || got[0].Checked != "" {
 		t.Fatalf("an up peer that answers no counts must not show stale ones: %+v", got[0])
+	}
+}
+
+func TestPeersInfoUsesQueueWhenAWFIsDown(t *testing.T) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/context":
+			w.Write([]byte(`{"name":"Perso","kind":"personal"}`))
+		case "/api/home":
+			w.Write([]byte(`[{"repo":"a/b","runs7d":2,"held":1,"notes":3}]`))
+		case "/api/autonomy":
+			w.Write([]byte(`{"held":[{"action":"comment"},{"action":"file-issue"}],"notes":[],"released":[]}`))
+		case "/awf/api/executions", "/awf/api/history":
+			http.Error(w, "awf restarting", http.StatusInternalServerError)
+		case "/queue/api/executions":
+			w.Write([]byte(`{"body":{"executions":[{"status":"running"},{"status":"running"}]}}`))
+		case "/queue/api/history":
+			w.Write([]byte(`{"body":{"entries":[{"status":"failed","started_at":"` + now + `"},{"status":"failed","started_at":"2020-01-01T00:00:00Z"}]}}`))
+		}
+	}))
+	defer up.Close()
+	d := &dash{state: t.TempDir(), execDash: map[string]string{"workers": up.URL}}
+	rec := httptest.NewRecorder()
+	d.peersInfo(rec, httptest.NewRequest(http.MethodGet, "/api/peers", nil))
+	var got []peer
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 1 {
+		t.Fatalf("body %s: %v", rec.Body, err)
+	}
+	want := peerSummary{Runs7d: 2, Running: 2, Failed: 1, Held: 2, Notes: 3, Comments: 1, Problems: 1}
+	if !got[0].Up || got[0].Summary == nil || *got[0].Summary != want || got[0].Checked == "" {
+		t.Fatalf("a stopped awf must keep the dashboard counts and add the queue's: %+v", got[0])
+	}
+}
+
+func TestPeersInfoKeepsDashboardCountsWithoutRuns(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/context":
+			w.Write([]byte(`{"name":"Perso","kind":"personal"}`))
+		case "/api/home":
+			w.Write([]byte(`[{"repo":"a/b","runs7d":2,"held":1,"notes":3}]`))
+		case "/api/autonomy":
+			w.Write([]byte(`{"held":[{"action":"comment"},{"action":"file-issue"}],"notes":[],"released":[]}`))
+		default:
+			http.Error(w, "no runs here", http.StatusInternalServerError)
+		}
+	}))
+	defer up.Close()
+	d := &dash{state: t.TempDir(), execDash: map[string]string{"quiet": up.URL}}
+	rec := httptest.NewRecorder()
+	d.peersInfo(rec, httptest.NewRequest(http.MethodGet, "/api/peers", nil))
+	var got []peer
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 1 {
+		t.Fatalf("body %s: %v", rec.Body, err)
+	}
+	want := peerSummary{Runs7d: 2, Held: 2, Notes: 3, Comments: 1, Problems: 1}
+	if !got[0].Up || got[0].Summary == nil || *got[0].Summary != want || got[0].Checked == "" {
+		t.Fatalf("unavailable run sources must not drop the dashboard counts: %+v", got[0])
 	}
 }
