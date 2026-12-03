@@ -1,17 +1,21 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"opencode-dots/internal/atomicfile"
 )
 
 var contextNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$`)
@@ -87,11 +91,29 @@ type peer struct {
 	Checkout string `json:"checkout,omitempty"`
 	Build    string `json:"build,omitempty"`
 	Up       bool   `json:"up"`
+	// Summary is the last counts the peer answered. Checked is when they were read: a peer
+	// that is down keeps its last ones, so the page can say how stale they are.
+	Summary *peerSummary `json:"summary,omitempty"`
+	Checked string       `json:"checked,omitempty"`
+}
+
+// peerSummary is what one server counts about its work, and never what it holds: no
+// repository, no pull request, no log line (ADR 0029, case C1). Only numbers are kept from
+// a peer's /api/home, /api/autonomy and its own awf or queue through /awf/ or /queue/.
+type peerSummary struct {
+	Runs7d   int `json:"runs7d"`
+	Running  int `json:"running"`
+	Failed   int `json:"failed"`
+	Held     int `json:"held"`
+	Notes    int `json:"notes"`
+	Waiting  int `json:"waiting"`
+	Comments int `json:"comments"`
+	Problems int `json:"problems"`
 }
 
 // peersInfo lists the other dots this one can see (DOTS_EXECUTOR_DASHBOARDS: the tunnels to their
 // dashboards): GET /api/peers. For each it asks /api/context, with a short timeout, and reports
-// name, kind and whether it answered. Nothing but those is read from a peer.
+// name, kind, its counts and whether it answered. Nothing but those is read from a peer.
 func (d *dash) peersInfo(w http.ResponseWriter, _ *http.Request) {
 	labels := make([]string, 0, len(d.execDash))
 	for l := range d.execDash {
@@ -106,18 +128,143 @@ func (d *dash) peersInfo(w http.ResponseWriter, _ *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			var summary *peerSummary
+			var checked string
+			var fresh bool
+			numbers := make(chan struct{})
+			go func() {
+				defer close(numbers)
+				summary, checked, fresh = d.peerNumbers(l)
+			}()
 			resp, err := client.Get(d.execDash[l] + "/api/context")
-			if err != nil {
-				return
+			if err == nil {
+				defer resp.Body.Close()
+				var c struct{ Name, Kind, Checkout, Build string }
+				if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&c) == nil {
+					out[i].Name, out[i].Kind, out[i].Checkout, out[i].Build = c.Name, c.Kind, c.Checkout, c.Build
+				}
+				out[i].Up = true
 			}
-			defer resp.Body.Close()
-			var c struct{ Name, Kind, Checkout, Build string }
-			if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&c) == nil {
-				out[i].Name, out[i].Kind, out[i].Checkout, out[i].Build = c.Name, c.Kind, c.Checkout, c.Build
+			<-numbers
+			out[i].Summary, out[i].Checked = summary, checked
+			if out[i].Up && !fresh {
+				out[i].Summary, out[i].Checked = nil, ""
 			}
-			out[i].Up = true
 		}()
 	}
 	wg.Wait()
 	writeJSON(w, out)
+}
+
+// peerNumbers reads the counts of one peer and keeps them on disk, so a peer that is down
+// still shows the counts it last answered. A peer that answers nothing keeps what it had,
+// and its Checked is when those counts were read, not now. fresh is false for those last ones.
+func (d *dash) peerNumbers(label string) (*peerSummary, string, bool) {
+	if s, checked := fetchPeerSummary(label, d.execDash[label]); s != nil {
+		if b, err := json.Marshal(peerSummaryFile{Summary: *s, Checked: checked}); err == nil {
+			if os.MkdirAll(filepath.Join(d.state, "contexts"), 0o755) == nil {
+				_ = atomicfile.Write(filepath.Join(d.state, "contexts", label+".json"), b, 0o644)
+			}
+		}
+		return s, checked, true
+	}
+	var disk peerSummaryFile
+	loadJSON(filepath.Join(d.state, "contexts", label+".json"), &disk)
+	if disk.Checked == "" {
+		return nil, "", false
+	}
+	return &disk.Summary, disk.Checked, false
+}
+
+// fetchPeerSummary asks a peer's own dashboard for its counts: the rows of /api/home, the
+// gate files of /api/autonomy and the running and recently failed runs of its own awf (/awf/)
+// or queue (/queue/), the same proxies its Activity page uses. The dashboard's own answers are
+// required; the run sources answer the same shape and either may be missing, so a stopped awf
+// or a server with no queue never hides the counts its dashboard gave. It sends no token and
+// keeps only numbers, so a peer this machine may not read answers 401 and adds nothing. All
+// calls share one deadline.
+func fetchPeerSummary(label, dashboard string) (*peerSummary, string) {
+	if dashboard == "" || !contextNameRE.MatchString(label) {
+		return nil, ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	client := &http.Client{}
+	get := func(path string, out any) bool {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, dashboard+path, nil)
+		if err != nil {
+			return false
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out) == nil
+	}
+	var home []struct{ Runs7d, Held, Notes int }
+	var gate struct {
+		Held []struct{ Action string }
+	}
+	if !get("/api/home", &home) || !get("/api/autonomy", &gate) {
+		return nil, ""
+	}
+	// A server keeps its runs in its own awf, or in its queue when its repositories run on
+	// workers. Both answer executions and history in the same shape; neither gates the counts
+	// the peer's dashboard answered.
+	type runs struct {
+		Body struct {
+			Executions []struct{ Status string } `json:"executions"`
+			Entries    []struct {
+				Status    string `json:"status"`
+				StartedAt string `json:"started_at"`
+			} `json:"entries"`
+		} `json:"body"`
+	}
+	var sources []runs
+	for _, base := range []string{"/awf", "/queue"} {
+		var execs, history runs
+		if get(base+"/api/executions", &execs) {
+			sources = append(sources, execs)
+		}
+		if get(base+"/api/history?limit=50", &history) {
+			sources = append(sources, history)
+		}
+	}
+	s := peerSummary{Held: len(gate.Held)}
+	for _, r := range home {
+		s.Runs7d += r.Runs7d
+		s.Notes += r.Notes
+	}
+	since := time.Now().Add(-homeWindow)
+	for _, src := range sources {
+		for _, e := range src.Body.Executions {
+			if strings.EqualFold(e.Status, "running") {
+				s.Running++
+			}
+		}
+		for _, e := range src.Body.Entries {
+			at, err := time.Parse(time.RFC3339Nano, e.StartedAt)
+			if err == nil && at.After(since) && strings.EqualFold(e.Status, "failed") {
+				s.Failed++
+			}
+		}
+	}
+	for _, h := range gate.Held {
+		switch h.Action {
+		case "comment", "reply":
+			s.Comments++
+		case "file-issue":
+			s.Problems++
+		default:
+			s.Waiting++
+		}
+	}
+	return &s, time.Now().UTC().Format(time.RFC3339)
+}
+
+// peerSummaryFile is what state/contexts/<name>.json keeps for one peer.
+type peerSummaryFile struct {
+	Summary peerSummary `json:"summary"`
+	Checked string      `json:"checked"`
 }
