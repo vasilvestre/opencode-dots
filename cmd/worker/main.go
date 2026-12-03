@@ -43,6 +43,7 @@ type job struct {
 	Scope    string         `json:"scope"`
 	Workflow string         `json:"workflow"`
 	Inputs   map[string]any `json:"inputs"`
+	State    string         `json:"state"`
 }
 
 type worker struct {
@@ -206,6 +207,9 @@ func (w *worker) drain(ctx context.Context) {
 			if err != nil || code != http.StatusOK {
 				continue // another worker was first, or the job is gone
 			}
+			if claimed.State != "taken" {
+				continue // the queue gave up on this job: it is not handed out again (ADR 0064)
+			}
 			w.noteSeen(claimed.Repo, claimed.Workflow, true, time.Now())
 			w.keepReceived()
 			w.execute(ctx, claimed)
@@ -232,10 +236,15 @@ func (w *worker) execute(ctx context.Context, j job) {
 		fin, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		if released {
-			if _, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/release", nil, nil); err != nil {
+			code, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/release", nil, nil)
+			switch {
+			case err != nil:
 				w.log.Printf("could not release %s: %v", j.ID, err)
+			case code != http.StatusOK:
+				w.log.Printf("could not release %s: server answered %d", j.ID, code)
+			default:
+				w.log.Printf("%s released: the worker was stopped", j.ID)
 			}
-			w.log.Printf("%s released: the worker was stopped", j.ID)
 			return
 		}
 		body := map[string]any{"status": status, "note": note, "cost_usd": w.runPrice(fin, execID)}
@@ -246,6 +255,10 @@ func (w *worker) execute(ctx context.Context, j job) {
 	}()
 	id, err := w.startRun(ctx, j)
 	if err != nil {
+		if ctx.Err() != nil {
+			released = true // the worker was stopped before the run started: give the job back
+			return
+		}
 		note = err.Error()
 		return
 	}

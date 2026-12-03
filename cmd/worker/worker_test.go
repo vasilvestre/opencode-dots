@@ -270,6 +270,57 @@ func TestAStoppedWorkerReleasesItsJobAndCancelsTheRun(t *testing.T) {
 	t.Fatalf("the stopped worker left the job %+v, want it released", find(t, srv.q, j.ID))
 }
 
+func TestAJobThatUsedItsAttemptsStartsNoRun(t *testing.T) {
+	srv, awf := newFakeServer(t), newFakeAWF(t, "completed")
+	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
+	for i := 0; i < jobs.MaxAttempts; i++ {
+		if _, err := srv.q.Claim(j.ID, "ada", srv.repos); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := srv.q.Release(j.ID, "ada"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fast(newWorker(srv.URL, tok, awf.URL)).drain(context.Background())
+	awf.mu.Lock()
+	defer awf.mu.Unlock()
+	if len(awf.runs) != 0 {
+		t.Fatalf("awf ran the job %d times after the cap, want none", len(awf.runs))
+	}
+	if got := find(t, srv.q, j.ID); got.State != jobs.Failed || !strings.Contains(got.Note, "gave up") {
+		t.Fatalf("job = %+v, want failed with the give-up note", got)
+	}
+}
+
+func TestAWorkerStoppedBeforeTheRunStartsReleasesItsJob(t *testing.T) {
+	srv := newFakeServer(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	awf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-release
+	}))
+	defer func() { close(release); awf.Close() }()
+	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
+	w := fast(newWorker(srv.URL, tok, awf.URL))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.drain(ctx)
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the worker never asked awf to start the run")
+	}
+	cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := find(t, srv.q, j.ID); got.State == jobs.Pending && got.By == "" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the job was not released after a stop before the run: %+v", find(t, srv.q, j.ID))
+}
+
 func TestAWorkerWithABadTokenDoesNothing(t *testing.T) {
 	srv, awf := newFakeServer(t), newFakeAWF(t, "completed")
 	srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
