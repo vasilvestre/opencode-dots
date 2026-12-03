@@ -72,6 +72,8 @@ your mind by writing a new one that supersedes it.
 | [0062](0062-take-delegates-merge.md) | /dots take also delegates the merge | accepted | 2026-12-03 |
 | [0063](0063-worker-fills-an-open-agent-from-its-own-choices.md) | A worker fills an open agent from its owner's own choices | accepted | 2026-12-03 |
 | [0064](0064-a-stopped-worker-gives-its-job-back.md) | A stopped worker gives its job back instead of failing it | accepted | 2026-12-03 |
+| [0065](0065-evidence-export-lists-what-a-repository-sent.md) | An evidence export lists what one repository sent to which model | proposed | 2026-12-03 |
+| [0066](0066-purge-of-a-person-deletes-the-runs-that-name-them.md) | A purge of a person deletes the runs that name them | proposed | 2026-12-03 |
 
 ## When to write one
 
