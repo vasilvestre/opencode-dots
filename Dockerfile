@@ -36,9 +36,9 @@ ENV GOFLAGS=-mod=mod GOPROXY=off GOCACHE=/work/.gocache GOTMPDIR=/work/.gotmp TM
 FROM debian:stable-slim
 
 ARG TARGETARCH=amd64
-ARG TOWER_VERSION=v0.1.2
-# 0 = skip tower, 1 = include it (it is 0.1.0, opt in on purpose)
+# 0 = skip tower, 1 = include it. The version and its checksums live in deploy/versions.env.
 ARG WITH_TOWER=0
+COPY deploy/versions.env /tmp/versions.env
 
 ENV DEBIAN_FRONTEND=noninteractive \
     HOME=/home/agent \
@@ -62,10 +62,18 @@ RUN set -eux; \
 
 # tower: opt-in, prebuilt linux tarball. It carries the binary and its extensions,
 # and a daemon that spins at 100% CPU once fixed the idle watcher (v0.1.1).
+# The pin and one checksum per architecture come from deploy/versions.env; a tarball that
+# does not match its checksum fails the build instead of being installed.
 RUN set -eux; \
     if [ "${WITH_TOWER}" = "1" ]; then \
-      case "${TARGETARCH}" in amd64) TARCH=x86_64-unknown-linux-gnu ;; arm64) TARCH=aarch64-unknown-linux-gnu ;; esac; \
+      . /tmp/versions.env; \
+      case "${TARGETARCH}" in \
+        amd64) TARCH=x86_64-unknown-linux-gnu; TSHA=${TOWER_SHA256_X86_64} ;; \
+        arm64) TARCH=aarch64-unknown-linux-gnu; TSHA=${TOWER_SHA256_AARCH64} ;; \
+        *) echo "no tower tarball for ${TARGETARCH}" >&2; exit 1 ;; \
+      esac; \
       curl -fsSL -o /tmp/tower.tgz "https://github.com/awf-project/tower/releases/download/${TOWER_VERSION}/tower-${TOWER_VERSION}-${TARCH}.tar.gz"; \
+      echo "${TSHA}  /tmp/tower.tgz" | sha256sum -c -; \
       mkdir -p /opt/tower; \
       tar -xzf /tmp/tower.tgz -C /opt/tower; \
       install -m 755 /opt/tower/tower /opt/agent/bin/tower; \
