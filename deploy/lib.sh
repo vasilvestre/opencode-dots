@@ -42,6 +42,28 @@ merge_tower_mcp() { # merge_tower_mcp <config file>
   echo changed
 }
 
+# Asks the running opencode server whether it started the tower MCP, and prints the
+# line it answers with. The config entry alone proves nothing: opencode spawns
+# `tower mcp` with the PATH it inherited, so a unit without ~/.local/bin keeps a
+# configured MCP that never starts ("failed: NotFound"). Returns 0 when tower is not
+# configured (nothing to check) or when the server reports it connected, 1 otherwise.
+# Shared by mcp.sh and user.sh with `declare -f`, like merge_tower_mcp.
+verify_tower_mcp() { # verify_tower_mcp <opencode binary> <config file>
+  local bin=$1 conf=$2 line
+  jq -e '.mcp.tower.enabled == true' "$conf" >/dev/null 2>&1 || return 0
+  [ -x "$bin" ] || {
+    echo "no opencode at $bin"
+    return 1
+  }
+  line=$("$bin" mcp list 2>&1 | grep -E '(^|[[:space:]])tower[[:space:]]+(connected|failed)' | head -n 1) || true
+  if [ -z "$line" ]; then
+    echo "opencode mcp list did not name tower"
+    return 1
+  fi
+  printf '%s\n' "$line"
+  case $line in *connected*) return 0 ;; *) return 1 ;; esac
+}
+
 # The machine's architecture as the release archives of awf name it.
 awf_arch() {
   case "$(uname -m)" in

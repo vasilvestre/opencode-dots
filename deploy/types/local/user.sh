@@ -216,6 +216,14 @@ opencode_config
 if [ "${DOTS_HUB:-0}" = 1 ]; then DOTS_HOME=$DOTS_HOME "$here/hub.sh"; fi
 memory_limits
 start_services
+# A unit that starts opencode without ~/.local/bin on PATH leaves a tower MCP that is
+# configured and never starts. Ask the server what it did, do not assume.
+if [ -f "$HOME/.local/state/opencode/service.json" ]; then
+  if ! tline=$(verify_tower_mcp "$HOME/.opencode/bin/opencode" "$HOME/.config/opencode/opencode.jsonc"); then
+    die "opencode runs but did not start the tower MCP: $tline. Its unit must put ~/.local/bin on PATH: run bin/dots-units install --role ${DOTS_ROLE:-server} --prune, restart dots-opencode.service, then run this again"
+  fi
+  [ -z "$tline" ] || log "tower MCP: $tline"
+fi
 configure_dots
 
 missing=

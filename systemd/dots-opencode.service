@@ -7,6 +7,10 @@ After=network-online.target
 # scripts (ADR 0028); on a workstation the opencode you already run does the same job.
 
 [Service]
+# opencode looks its MCP servers up on this PATH, and `tower` lives in ~/.local/bin.
+# Without it the agent keeps a tower MCP that opencode reports as
+# "failed: NotFound: ChildProcess.spawn (tower mcp)": configured, and never started.
+Environment=PATH=%h/projects/perso/opencode-dots/bin/shim:%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.opencode/bin/opencode serve --service
 Restart=on-failure
 RestartSec=5
