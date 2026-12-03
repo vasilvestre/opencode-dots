@@ -25,6 +25,19 @@ subset() {
     /^  - repo: / { split($3, a, "/"); keep = (index(owners, " " a[1] " ") > 0) == (mode == "in") }
     keep { print }' "$c"
 }
+# awf-gh reads state_path from its config, and that path belongs to the mode of
+# the machine that generated it: /state in the container, $root/state on the
+# host. A generated file can carry the other mode, and the watcher then refuses
+# ("state file does not exist"). Rewrite the path to the state directory this
+# pass actually runs in, and leave the file as it is.
+state_root=$PWD/state
+[ -d "$state_root" ] || state_root=/state
+with_state() { # with_state CONFIG OUT: CONFIG with state_path under this machine's state directory
+  local path
+  path=$(awk '/^state_path:/{print $2; exit}' "$1" 2>/dev/null)
+  if [ -z "$path" ]; then cp "$1" "$2"; return 0; fi
+  sed "s|^state_path:.*|state_path: $state_root/awf-gh/$(basename "$path")|" "$1" > "$2"
+}
 rc=0; n=0
 for c in "${configs[@]}"; do
   [ -f "$c" ] || continue
@@ -32,12 +45,16 @@ for c in "${configs[@]}"; do
   for o in $(awk '/^  - repo: /{split($3,a,"/"); print a[1]}' "$c" | sort -u); do
     bin/gh-token "$o" >/dev/null 2>&1 && mapped+=("$o")
   done
-  if [ ${#mapped[@]} -eq 0 ]; then "$bin" --config "$c" || rc=1; continue; fi
+  if [ ${#mapped[@]} -eq 0 ]; then
+    n=$((n + 1)); with_state "$c" "$tmp/$n.yaml"; "$bin" --config "$tmp/$n.yaml" || rc=1; continue
+  fi
   for o in "${mapped[@]}"; do
-    n=$((n + 1)); subset "$c" in "$o" > "$tmp/$n.yaml"
+    n=$((n + 1)); subset "$c" in "$o" > "$tmp/$n.owner.yaml"
+    with_state "$tmp/$n.owner.yaml" "$tmp/$n.yaml"
     GH_TOKEN=$(bin/gh-token "$o") "$bin" --config "$tmp/$n.yaml" || rc=1
   done
-  n=$((n + 1)); subset "$c" out "${mapped[@]}" > "$tmp/$n.yaml"
+  n=$((n + 1)); subset "$c" out "${mapped[@]}" > "$tmp/$n.rest.yaml"
+  with_state "$tmp/$n.rest.yaml" "$tmp/$n.yaml"
   grep -q '^  - repo: ' "$tmp/$n.yaml" && { "$bin" --config "$tmp/$n.yaml" || rc=1; }
 done
 exit $rc
