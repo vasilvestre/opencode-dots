@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# One row of the evidence export (ADR 0065): an agent step sent a prompt to a model. Called by a
+# workflow step right after the agent. It never fails the run: a missing build or database only
+# prints a line.
+#
+#   bin/evidence-record OWNER/REPO WORKFLOW STEP MODEL PROVIDER PROMPT_FILE
+root=$(cd "$(dirname "$0")/.." && pwd)
+repos=${DOTS_REPOS:-$root/bin/repos}
+[ $# -eq 6 ] || { echo "evidence-record: usage: OWNER/REPO WORKFLOW STEP MODEL PROVIDER PROMPT_FILE"; exit 0; }
+[ -x "$repos" ] || { echo "evidence-record: no $repos, nothing recorded"; exit 0; }
+STATE_DIR=${STATE_DIR:-$root/state} "$repos" evidence record -dir "$root" -repo "$1" -workflow "$2" -step "$3" -model "$4" -provider "$5" -file "$6" \
+  || echo "evidence-record: not recorded"
+exit 0

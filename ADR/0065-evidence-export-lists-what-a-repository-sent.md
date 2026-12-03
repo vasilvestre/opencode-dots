@@ -18,9 +18,11 @@ contain. Without it, a client who asks "which model saw my code" gets no answer 
 
 We record one row per agent step in the control-plane database
 ([0024](0024-control-plane-database.md)): repository, run identifier, workflow and state name, model, provider,
-the byte and token size of the text sent, a SHA-256 of that text, and the time. The row is written by the shell
-step that runs the agent, so the agent writes nothing about itself
-([0002](0002-shell-steps-own-side-effects.md)).
+the byte size and a SHA-256 of the prompt file, and the time. awf renders the final text inside the agent step
+and exposes neither it nor a run identifier, so the dot records the prompt template file, not the text after
+substitution. The row is written by a shell step, `bin/evidence-record`, that follows each agent step and never
+fails the run, so the agent writes nothing about itself ([0002](0002-shell-steps-own-side-effects.md)). A step
+that failed is not recorded.
 
 `bin/evidence-export OWNER/REPO [--since DATE]` prints the rows of that one repository, newest first, as JSON on
 stdout. It never names another repository. It never prints the text itself: the hash lets a client check a text
@@ -52,4 +54,5 @@ migration. Each agent step writes one more row, a small cost on every run.
 ## Open questions
 
 - Whether `--text RUN` is ever offered, and to which role, once [0037](0037-dashboard-users-and-roles.md) has roles.
-- Whether the token size is measured by the dot or taken from the agent CLI when it reports one.
+- Token counts and the run identifier: they need awf to expose them to a step.
+- `file-upstream`, whose two agent steps are not recorded yet: its `repo` input may name the upstream repository.

@@ -202,6 +202,21 @@ var migrations = []string{
 	DROP TABLE link_proposal;
 	ALTER TABLE link_proposal_new RENAME TO link_proposal;
 	CREATE UNIQUE INDEX link_proposal_open_pair ON link_proposal(min(work_item_a, work_item_b), max(work_item_a, work_item_b)) WHERE state = 'open';`,
+	// 8: one row per agent step: which model and provider a repository's text went to
+	// (ADR 0065). Never the text, only its size and hash. Unlike audit it is pruned by age.
+	`CREATE TABLE model_call (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		at         TEXT NOT NULL,
+		repo       TEXT NOT NULL,
+		run_id     TEXT NOT NULL DEFAULT '',
+		workflow   TEXT NOT NULL DEFAULT '',
+		step       TEXT NOT NULL DEFAULT '',
+		model      TEXT NOT NULL DEFAULT '',
+		provider   TEXT NOT NULL DEFAULT '',
+		bytes      INTEGER NOT NULL DEFAULT 0,
+		sha256     TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX model_call_repo ON model_call(repo, at);`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
