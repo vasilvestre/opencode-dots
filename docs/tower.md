@@ -36,3 +36,45 @@ requirement: the workflows write their own memory of a thread to
 and the agent reads and rewrites that file on every run. When tower memory is
 reachable, the same agent also stores one `session_summary` record per run with
 the pull request or issue number as provenance.
+
+## Update and monitor
+
+Releases since v0.1.2 carry the binary and the extensions, so an installed
+tower updates from the official tarball. `bin/tower` does that check and
+install.
+
+| Command | What it does |
+| --- | --- |
+| `bin/tower version` | prints the installed version, and exits 2 when tower is missing |
+| `bin/tower check` | compares the installed version with the latest GitHub release |
+| `bin/tower update` | downloads, verifies and installs the latest release |
+
+`check` reads the latest release of `awf-project/tower` from the GitHub API and
+compares it with `tower -V`. It exits 0 when the installed version is current,
+1 when a newer release exists, and 2 when it cannot tell. It sends `GH_TOKEN`
+when one is set (environment, then `.env`) and needs no token for a public
+repository.
+
+`check` writes one JSON object to `$STATE_DIR/tower.json` with `installed`,
+`latest`, `checked_at` (RFC 3339, UTC) and, when the release lists it, `asset`.
+The write is atomic. A failed check keeps the previous values and adds `error`,
+so a reader still sees the last known versions.
+
+`update` accepts `x86_64` and `aarch64` and refuses any other architecture. It
+downloads `tower-<tag>-<arch>-unknown-linux-gnu.tar.gz` and the matching
+`.sha256`, then verifies the checksum with `sha256sum -c`. A mismatch stops the
+install. On success it keeps the previous binary as `tower.<version>.bak` and
+the previous extensions as `extensions.bak-<version>`, installs the new
+extensions under `~/.local/share/tower/extensions`, and refreshes the
+`agent_memory_extension` symlink next to the binary. It then asks the daemon to
+shut down and restarts `dots-opencode.service` when that unit is active.
+
+Flags:
+
+- `--force` installs even when the installed version is current.
+- `--dry-run` prints the plan and changes nothing.
+- `--no-restart` skips the restart of `dots-opencode.service`.
+
+`bin/tick` runs `bin/tower check` once a day (`tower` in
+`deploy/tick/*.tasks`). `cmd/health` reads `tower.json` and warns when the
+installed version is behind. The health check never touches the network.

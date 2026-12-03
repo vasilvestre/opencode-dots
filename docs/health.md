@@ -19,6 +19,7 @@ bin/health --json     # machine summary: {"overall": "...", "checks": [...]}
 | `state dir` | `STATE_DIR` is not writable. Critical. |
 | `disk free` | free space under `STATE_DIR` is below the threshold (default 1024 MiB). Critical. |
 | `last run` | the newest file under `state/reviews`, `replies`, `tend`, `fix`, `ci-fix`, `held` or `logs` is older than 48 h, or none exists. |
+| `tower` | the installed tower is older than the latest release that `bin/tower check` recorded in `$STATE_DIR/tower.json`. Never critical; skipped when tower is not installed. |
 
 The token is sent only to `api.github.com` and is never printed.
 

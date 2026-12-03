@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -56,6 +58,10 @@ type Deps struct {
 	FreeBytes func(dir string) (uint64, error)
 	// LatestRun finds the newest run artifact under the state directory.
 	LatestRun func(dir string) (time.Time, bool, error)
+	// TowerState reads the installed and latest tower versions that
+	// bin/tower check recorded; it reports fs.ErrNotExist when tower is
+	// absent altogether.
+	TowerState func(stateDir string) (installed, latest, checked string, err error)
 }
 
 // Config says what to check.
@@ -80,6 +86,7 @@ func Run(c Config, d Deps) Report {
 	rs = append(rs, checkUnits(c, d)...)
 	rs = append(rs, checkState(c, d)...)
 	rs = append(rs, checkLastRun(c, d))
+	rs = append(rs, checkTower(c, d))
 	return Report{Overall: overall(rs), Checks: rs}
 }
 
@@ -224,6 +231,30 @@ func checkLastRun(c Config, d Deps) Result {
 			r.Status = OK
 		}
 		r.Detail = fmt.Sprintf("%s ago", age.Round(time.Minute))
+	}
+	return r
+}
+
+func checkTower(c Config, d Deps) Result {
+	r := Result{Name: "tower"}
+	if d.TowerState == nil {
+		r.Status, r.Detail = Skip, "not checked"
+		return r
+	}
+	installed, latest, _, err := d.TowerState(c.StateDir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		r.Status, r.Detail = Skip, "not installed"
+	case err != nil:
+		r.Status, r.Detail = Warn, "cannot read the tower state: "+err.Error()
+	case latest == "":
+		r.Status, r.Detail = OK, "installed "+installed+", no release checked yet"
+	case installed == "":
+		r.Status, r.Detail = Warn, "latest "+latest+" is not installed"
+	case installed == latest:
+		r.Status, r.Detail = OK, installed+" is current"
+	default:
+		r.Status, r.Detail = Warn, fmt.Sprintf("installed %s, latest %s", installed, latest)
 	}
 	return r
 }

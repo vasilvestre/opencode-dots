@@ -9,8 +9,10 @@ import (
 	"bufio"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"opencode-dots/internal/statedir"
 	"os"
@@ -49,6 +51,7 @@ func main() {
 		Probe: probe(client), Token: githubToken(client, token),
 		UnitsAvailable: unitsAvailable, UnitState: unitState,
 		Writable: writable, FreeBytes: freeBytes, LatestRun: latestRun,
+		TowerState: towerState,
 	})
 	if *asJSON {
 		json.NewEncoder(os.Stdout).Encode(rep)
@@ -75,6 +78,44 @@ func ghToken(dir string) string {
 		}
 	}
 	return ""
+}
+
+// towerState reads the versions bin/tower check recorded in tower.json. When
+// that file is missing it reports an installed tower instead, and says tower
+// is absent when there is none on PATH either.
+func towerState(dir string) (installed, latest, checked string, err error) {
+	b, err := os.ReadFile(filepath.Join(dir, "tower.json"))
+	if err == nil {
+		var f struct {
+			Installed string `json:"installed"`
+			Latest    string `json:"latest"`
+			CheckedAt string `json:"checked_at"`
+		}
+		if uerr := json.Unmarshal(b, &f); uerr != nil {
+			return "", "", "", uerr
+		}
+		return f.Installed, f.Latest, f.CheckedAt, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return "", "", "", err
+	}
+	if _, lerr := exec.LookPath("tower"); lerr != nil {
+		return "", "", "", fs.ErrNotExist
+	}
+	v, verr := installedTowerVersion()
+	if verr != nil {
+		return "", "", "", verr
+	}
+	return v, "", "", nil
+}
+
+// installedTowerVersion drops the "tower " prefix of `tower -V`.
+func installedTowerVersion() (string, error) {
+	out, err := exec.Command("tower", "-V").Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(strings.TrimPrefix(string(out), "tower ")), nil
 }
 
 func probe(c *http.Client) func(string) error {

@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# Tower, kept current. Compares the installed tower with the latest GitHub
+# release, and installs a verified release when one exists.
+#
+#   bin/tower version       print the installed version
+#   bin/tower check         compare with the latest release
+#                           0 current, 1 outdated, 2 cannot tell
+#   bin/tower update [--force] [--dry-run] [--no-restart]
+#                           download, verify and install the latest release
+#
+# check writes $STATE_DIR/tower.json (TOWER_STATE_DIR overrides it for tests).
+# It reads GH_TOKEN from the environment, then $DOTS_HOME/.env, then $PWD/.env.
+# update checks the release SHA-256 before it replaces the installed files, and
+# restarts dots-opencode.service only when that unit is active.
+set -euo pipefail
+
+root=${DOTS_HOME:-$(cd "$(dirname "$0")/.." && pwd)}
+state=${TOWER_STATE_DIR:-${STATE_DIR:-$PWD/state}}
+api=https://api.github.com/repos/awf-project/tower/releases/latest
+work=""
+
+usage() {
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+die() { echo "tower: $*" >&2; exit 2; }
+
+# installed_version prints the version from `tower -V`, without the `tower `
+# prefix. It fails when tower is not on PATH.
+installed_version() {
+  local out
+  command -v tower >/dev/null 2>&1 || return 1
+  out=$(tower -V 2>/dev/null) || return 1
+  out=${out#tower }
+  printf '%s\n' "${out%%$'\n'*}"
+}
+
+normalize() { printf '%s\n' "${1#v}"; }
+
+# version_gt A B says whether A is greater than B.
+version_gt() {
+  [ "$1" != "$2" ] || return 1
+  [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+# gh_token reads GH_TOKEN from the environment, then $DOTS_HOME/.env, then
+# $PWD/.env.
+gh_token() {
+  local f v
+  if [ -n "${GH_TOKEN:-}" ]; then
+    printf '%s\n' "$GH_TOKEN"
+    return 0
+  fi
+  for f in "$root/.env" "$PWD/.env"; do
+    [ -r "$f" ] || continue
+    v=$(sed -n 's/^GH_TOKEN=//p' "$f" | tail -n 1)
+    [ -n "$v" ] || continue
+    v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+    printf '%s\n' "$v"
+    return 0
+  done
+  return 0
+}
+
+# api_json fetches the latest release. It sends the token when there is one.
+api_json() {
+  local -a args=(-fsSL -H 'Accept: application/vnd.github+json')
+  local t
+  t=$(gh_token)
+  if [ -n "$t" ]; then args+=(-H "Authorization: Bearer $t"); fi
+  curl "${args[@]}" "$api"
+}
+
+# write_state records one successful check, in one atomic replace.
+write_state() { # installed latest asset
+  local now
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  mkdir -p "$state"
+  jq -n --arg installed "$1" --arg latest "$2" --arg asset "$3" --arg at "$now" \
+    '{installed:$installed, latest:$latest, checked_at:$at}
+     + (if $asset == "" then {} else {asset:$asset} end)' > "$state/tower.json.tmp"
+  mv "$state/tower.json.tmp" "$state/tower.json"
+}
+
+# write_error keeps what a previous check found and adds the error, so a reader
+# still sees the last known versions.
+write_error() { # message
+  local msg=$1 prev="$state/tower.json" installed
+  mkdir -p "$state"
+  if [ -r "$prev" ] && jq -e . "$prev" >/dev/null 2>&1; then
+    jq --arg e "$msg" '.error = $e' "$prev" > "$prev.tmp"
+  else
+    installed=$(installed_version || true)
+    jq -n --arg i "$installed" --arg e "$msg" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      '{installed:$i, latest:"", checked_at:$at, error:$e}' > "$prev.tmp"
+  fi
+  mv "$prev.tmp" "$prev"
+}
+
+cmd_version() {
+  local v
+  if ! v=$(installed_version); then
+    echo "tower: not installed" >&2
+    exit 2
+  fi
+  echo "$v"
+}
+
+cmd_check() {
+  local installed json tag latest arch asset candidate
+  if ! installed=$(installed_version); then
+    write_error "tower is not installed"
+    echo "tower: not installed" >&2
+    exit 2
+  fi
+  installed=$(normalize "$installed")
+  if ! json=$(api_json); then
+    write_error "cannot reach the GitHub API"
+    echo "tower: cannot reach the GitHub API" >&2
+    exit 2
+  fi
+  if ! tag=$(printf '%s' "$json" | jq -r '.tag_name // empty' 2>/dev/null); then
+    write_error "the latest release is not readable"
+    echo "tower: the latest release is not readable" >&2
+    exit 2
+  fi
+  if [ -z "$tag" ]; then
+    write_error "the latest release has no tag"
+    echo "tower: the latest release has no tag" >&2
+    exit 2
+  fi
+  latest=$(normalize "$tag")
+  asset=""
+  arch=$(uname -m 2>/dev/null || true)
+  if [ "$arch" = x86_64 ] || [ "$arch" = aarch64 ]; then
+    candidate="tower-$tag-$arch-unknown-linux-gnu.tar.gz"
+    asset=$(printf '%s' "$json" | jq -r --arg n "$candidate" \
+      '.assets[]? | select(.name == $n) | .name' 2>/dev/null | head -n 1 || true)
+  fi
+  if version_gt "$latest" "$installed"; then
+    write_state "$installed" "$latest" "$asset"
+    echo "tower $installed is outdated, latest $latest"
+    exit 1
+  fi
+  write_state "$installed" "$latest" "$asset"
+  echo "tower $installed is current"
+  exit 0
+}
+
+cmd_update() {
+  local force=0 dry=0 restart=1 installed json tag latest arch asset url sha_url
+  local bin_dir ext_dir new
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --force) force=1 ;;
+      --dry-run) dry=1 ;;
+      --no-restart) restart=0 ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift
+  done
+
+  arch=$(uname -m 2>/dev/null || true)
+  case $arch in
+    x86_64 | aarch64) ;;
+    *) die "unsupported architecture '$arch' (want x86_64 or aarch64)" ;;
+  esac
+
+  if ! installed=$(installed_version); then installed=""; fi
+  if ! json=$(api_json); then die "cannot reach the GitHub API"; fi
+  if ! tag=$(printf '%s' "$json" | jq -r '.tag_name // empty' 2>/dev/null); then tag=""; fi
+  [ -n "$tag" ] || die "the latest release has no tag"
+  latest=$(normalize "$tag")
+
+  if [ "$force" = 0 ] && [ -n "$installed" ] && ! version_gt "$latest" "$(normalize "$installed")"; then
+    echo "tower $(normalize "$installed") is already current"
+    exit 0
+  fi
+
+  asset="tower-$tag-$arch-unknown-linux-gnu.tar.gz"
+  url=$(printf '%s' "$json" | jq -r --arg n "$asset" \
+    '.assets[]? | select(.name == $n) | .browser_download_url // empty' 2>/dev/null | head -n 1 || true)
+  [ -n "$url" ] || url="https://github.com/awf-project/tower/releases/download/$tag/$asset"
+  sha_url="$url.sha256"
+
+  bin_dir=${TOWER_BIN_DIR:-$HOME/.local/bin}
+  ext_dir=${TOWER_EXT_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/tower/extensions}
+
+  if [ "$dry" = 1 ]; then
+    printf 'would install tower %s (installed: %s)\n' "$latest" "${installed:-none}"
+    printf '  download   %s\n' "$url"
+    printf '  verify     %s\n' "$sha_url"
+    printf '  binary     %s/tower\n' "$bin_dir"
+    printf '  extensions %s\n' "$ext_dir"
+    if [ "$restart" = 1 ]; then
+      printf '  restart    dots-opencode.service when active\n'
+    else
+      printf '  restart    no\n'
+    fi
+    exit 0
+  fi
+
+  work=$(mktemp -d)
+  trap '[ -z "$work" ] || rm -rf "$work"' EXIT
+  curl -fsSL -o "$work/$asset" "$url" || die "cannot download $asset"
+  curl -fsSL -o "$work/$asset.sha256" "$sha_url" || die "cannot download $asset.sha256"
+  if ! (cd "$work" && sha256sum -c "$asset.sha256" >/dev/null); then
+    echo "tower: checksum verification failed for $asset" >&2
+    exit 1
+  fi
+  mkdir -p "$work/pkg"
+  tar -xzf "$work/$asset" -C "$work/pkg" || die "cannot extract $asset"
+  [ -f "$work/pkg/tower" ] || die "the archive has no tower binary"
+
+  mkdir -p "$bin_dir"
+  if [ -f "$bin_dir/tower" ] && [ -n "$installed" ]; then
+    cp -p "$bin_dir/tower" "$bin_dir/tower.$installed.bak"
+  fi
+  install -m 755 "$work/pkg/tower" "$bin_dir/tower.new"
+  mv -f "$bin_dir/tower.new" "$bin_dir/tower"
+
+  if [ -d "$ext_dir" ] && [ -n "$installed" ]; then
+    rm -rf "$ext_dir.bak-$installed"
+    mv "$ext_dir" "$ext_dir.bak-$installed"
+  fi
+  mkdir -p "$ext_dir"
+  if [ -d "$work/pkg/extensions" ]; then
+    cp -R "$work/pkg/extensions/." "$ext_dir/"
+  fi
+  if [ -f "$ext_dir/agent_memory/agent_memory_extension" ]; then
+    ln -sfn "$ext_dir/agent_memory/agent_memory_extension" "$bin_dir/agent_memory_extension"
+  fi
+
+  "$bin_dir/tower" --workspace-dir "$state" shutdown >/dev/null 2>&1 || true
+
+  if [ "$restart" = 1 ] && systemctl --user is-active --quiet dots-opencode.service >/dev/null 2>&1; then
+    systemctl --user restart dots-opencode.service
+    echo "restarted dots-opencode.service"
+  fi
+
+  new=$("$bin_dir/tower" -V 2>/dev/null | head -n 1 || true)
+  new=${new#tower }
+  echo "tower ${installed:-none} -> ${new:-$latest}"
+}
+
+case ${1:-} in
+  version) cmd_version ;;
+  check) cmd_check ;;
+  update) shift; cmd_update "$@" ;;
+  *) usage ;;
+esac
