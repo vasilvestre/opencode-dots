@@ -12,7 +12,7 @@ export async function showContext() {
   document.documentElement.dataset.context = c.kind;
   const tools = document.querySelector(".tools");
   if (!tools) return;
-  const box = h("span", { class: "ctx-box" }, h("span", { class: "ctx", title: `${c.kind} · ${versions(c)}` }, c.name));
+  const box = h("span", { class: "ctx-box" }, h("span", { class: "ctx", title: `${c.kind} · ${versions(c)}` }, c.name, c.checkout ? h("small", {}, ` ${c.checkout}`) : ""));
   tools.prepend(box);
   let peers = [];
   try { peers = await getJSON("/api/peers"); } catch { return; } // owner only: a visitor sees just this server
