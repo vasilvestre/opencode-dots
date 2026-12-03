@@ -27,7 +27,7 @@ var ErrConflict = errors.New("workitem: references belong to different work item
 // have been read. There is no body field on purpose.
 type GitHubEvent struct {
 	Repo   string // owner/name
-	Kind   string // the awf-gh event: pr-opened, pr-updated, checks-failed, review-comment, issue-opened, issue-labeled, command
+	Kind   string // the awf-gh event: pr-opened, pr-updated, checks-failed, review-comment, issue-opened, issue-labeled, command, issue-command
 	Number int    // the issue or pull request number
 	// Branch is the head branch of a pull request; empty for an issue.
 	Branch string
