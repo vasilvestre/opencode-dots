@@ -29,7 +29,9 @@ written to a tracked file: tokens come from the environment or are typed on the 
    user is not logged in to GitHub; run `gh auth login --with-token` with a token limited to
    the repositories the machine may touch, then run it again.
 4. From your workstation: `deploy/types/local/push.sh dots@server --tower --repos-yaml repos.yaml`.
-   `repos.yaml` is private: it names your repositories.
+   `repos.yaml` is private: it names your repositories. The tower MCP is checked on
+   the server: the deploy refuses when `~/.opencode/bin/opencode mcp list` says tower
+   failed, instead of trusting the config entry.
 5. Enable the timers you want, for example `systemctl --user enable --now dots-tend.timer`,
    or `DOTS_ENABLE_TEND=1` on a second run of `user.sh`.
 

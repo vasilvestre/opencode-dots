@@ -40,6 +40,10 @@ rm -f "$u"/*; touch "$u/opencode.service"; : >"$h/sc.log"; bin/dots-units instal
 [ ! -e "$u/dots-opencode.service" ] && ! grep -q "dots-opencode" "$h/sc.log" && ok "an existing opencode.service is taken for dots-opencode" || ko "duplicate opencode"
 rm -f "$u"/*; bin/dots-units install --role server >/dev/null 2>&1
 
+# opencode spawns its MCP servers by name, and `tower` lives in ~/.local/bin: a unit without
+# it keeps a tower MCP that is configured and never starts (docs/tower.md).
+grep -q '^Environment=PATH=.*%h/.local/bin' "$u/dots-opencode.service" && ok "the opencode unit puts ~/.local/bin on PATH" || ko "the opencode unit has no PATH for tower"
+
 # A port already served by someone else's opencode: no dots-opencode, so no second server to fail.
 rm -f "$u"/*; : >"$h/sc.log"; DOTS_OPENCODE_PORT_BUSY=1 bin/dots-units install --role workstation >/dev/null 2>&1
 [ ! -e "$u/dots-opencode.service" ] && ok "opencode already serving its port is left alone" || ko "port busy"
