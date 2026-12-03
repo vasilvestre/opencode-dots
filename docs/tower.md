@@ -3,8 +3,8 @@
 
 
 Tower indexes a workspace in a daemon and exposes it to agents over MCP, plus a
-durable agent-memory store. The Linux release tarballs are still empty (PR
-awf-project/tower#99), so build it from source:
+durable agent-memory store. Since v0.1.2 the release tarball carries the
+binary and its extensions, so install that, or build from source:
 
 ```bash
 git clone https://github.com/awf-project/tower /tmp/tower-src
