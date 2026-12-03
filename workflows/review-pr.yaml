@@ -360,12 +360,15 @@ states:
         [(.comments // [])[] | select(.author.login != $me) | (.body // "" | cmd)] | add // 0
         ' "$d/delegation.json" 2>/dev/null) || delegation_read=failed
       headrepo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
+      rm -f "$d/delegated"
       if [ "$author" != "$me" ] || [ "$owner" != "$me" ] \
         || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
         printf 'not my branch to fix (%s/%s by %s)\n' "$owner" "$branch" "$author" > "$d/owned"
       elif [ "$delegation" = "/dots take" ] && [ "$headrepo" = "{{.inputs.repo}}" ] \
         && [ "${branch#tend/}" = "$branch" ]; then
         echo ok > "$d/owned"
+        # automerge reads this: the owner's own /dots take also grants the merge (ADR 0015)
+        echo take > "$d/delegated"
       else
         case "$branch" in
           fix/*)
@@ -970,12 +973,18 @@ states:
         exit 0
       fi
       branch=$(jq -r '.headRefName' "$d/meta.json")
-      case "$branch" in
-        fix/*) ;;
-        *) echo "automerge: branch '$branch' is not a fix-issue branch"; exit 0 ;;
-      esac
-      jq -e '.body | test("Closes #[0-9]+")' "$d/meta.json" >/dev/null \
-        || { echo "automerge: body has no Closes #N"; exit 0; }
+      # A fix-issue branch merges on its own. Any other branch of mine merges only
+      # when I delegated it with /dots take (fetch wrote `delegated`, my own login only).
+      delegated=
+      [ "$(head -1 "$d/delegated" 2>/dev/null || true)" = take ] && delegated=1
+      if [ -z "$delegated" ]; then
+        case "$branch" in
+          fix/*) ;;
+          *) echo "automerge: branch '$branch' is not a fix-issue branch and has no /dots take"; exit 0 ;;
+        esac
+        jq -e '.body | test("Closes #[0-9]+")' "$d/meta.json" >/dev/null \
+          || { echo "automerge: body has no Closes #N"; exit 0; }
+      fi
       # The class of the item this pull request came from (ADR 0040). A fix-issue
       # branch is fix/<N>-*: fix-issue wrote the class of issue N. With a ceiling
       # set, a missing or invalid class on such a branch is 3 (fail closed). Other
@@ -999,7 +1008,7 @@ states:
       if [ -n "{{.inputs.autonomy}}" ] || [ -n "$bover" ] || [ -n "{{.inputs.sandbox}}" ]; then
         grc=0
         ITEM_CLASS="$item_class" AUTONOMY="{{.inputs.autonomy}}" GATE_REF="{{.inputs.repo}}#{{.inputs.pr}}" GATE_ARTIFACT="$d/verdict.txt" GATE_REPO="{{.inputs.repo}}" GATE_BUDGET_OVER="$bover" \
-        GATE_PR_AUTHOR="$(jq -r '.author.login // empty' "$d/meta.json")" GATE_MERGE_SCOPE="${GATE_MERGE_SCOPE:-}" \
+        GATE_PR_AUTHOR="$(jq -r '.author.login // empty' "$d/meta.json")" GATE_MERGE_SCOPE="${GATE_MERGE_SCOPE:-${delegated:+all}}" \
         GATE_IDENTITY="{{.inputs.identity}}" GATE_DRY_RUN="{{.inputs.dry_run}}" \
         GATE_PR_BODY_MARKED="$(jq -r 'if (.body // "") | contains("<!-- opencode-dots:dot=") then 1 else 0 end' "$d/meta.json")" \
           "${DOTS_HOME:-/work}/bin/publish-gate" merge || grc=$?
