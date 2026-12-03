@@ -9,7 +9,7 @@ A server as code (ADR 0028), in two layers that do not depend on each other.
 | `types/local/user.sh` | no root | awf (release binary, checksum verified), opencode v2, the repository in `~/dots`, the user units |
 | `types/local/push.sh` | a workstation | builds and sends `bin/repos`, `bin/dashboard`, and with `--tower` tower and its extension |
 | `test/run.sh` | docker | runs both steps twice in a Debian 13 container (`make deploy-test`) |
-| `versions.env` | | the versions the scripts install |
+| `versions.env` | | the versions the scripts and the image install |
 
 Nothing here compiles on the server, needs Docker there, or needs `/dev/kvm`. No secret is
 written to a tracked file: tokens come from the environment or are typed on the server.

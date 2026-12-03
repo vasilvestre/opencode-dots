@@ -287,6 +287,7 @@ func Resolve(doc *Document) ([]*Resolved, error) {
 			}
 			r.Values[key] = value
 		}
+		expandRunsOn(r, doc)
 		out = append(out, r)
 	}
 	for name := range doc.Defaults {
