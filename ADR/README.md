@@ -69,6 +69,7 @@ your mind by writing a new one that supersedes it.
 | [0059](0059-github-identity-service-or-human.md) | A machine acts with a service token or as the person who runs it | accepted | 2026-12-02 |
 | [0060](0060-packs-wait-for-awf-serve.md) | Packs are not activated while awf serve cannot call a workflow inside a pack | accepted | 2026-12-02 |
 | [0061](0061-runs-on-one-switch.md) | One switch decides where a repository's tasks run | accepted | 2026-12-03 |
+| [0062](0062-take-delegates-merge.md) | /dots take also delegates the merge | accepted | 2026-12-03 |
 
 ## When to write one
 

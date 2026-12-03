@@ -221,8 +221,8 @@ Steps:
    branch. `/dots stop` does not block my own
    `fix/*` pull request that closes an issue. `fetch` reads it and sets `owned`;
    others' commands are ignored.
-   Merge is not delegated: `automerge` still needs a `fix/*` branch with
-   `Closes #N`. A comment starts no run; the next event or a manual run reads it.
+   Merge is delegated too (ADR 0062): `automerge` takes a `fix/*` branch with
+   `Closes #N`, or any branch `fetch` marked `delegated`, at the `auto` ceiling. A comment starts no run; the next event or a manual run reads it.
    Commits use the identity of `gh api user`. See ADR 0015.
 6. `notify` posts to Discord when `DISCORD_WEBHOOK` is set.
 
