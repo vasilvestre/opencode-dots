@@ -649,6 +649,14 @@ export function mountActivity(el) {
       it.author ||= r.author || "";
       it.url ||= r.url || "";
     }
+    // What GitHub says now, for the items a run touched (bin/pr-states): wins over a run's guess.
+    for (const x of state.artifacts.items || []) {
+      const it = get(x.repo, x.num, x.kind);
+      Object.assign(it, { kind: x.kind || it.kind, state: x.state || it.state });
+      it.title ||= x.title || "";
+      it.author ||= x.author || "";
+      it.url ||= x.url || "";
+    }
     const addRun = (target, kind, run) => {
       const m = parseTarget(target);
       if (!m) return;

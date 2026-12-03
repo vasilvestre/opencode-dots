@@ -193,7 +193,7 @@ func (d *dash) tendMemory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *dash) artifacts(w http.ResponseWriter, r *http.Request) {
-	out := artifacts{Reviews: []review{}, Replies: []reply{}, Seen: []seen{}}
+	out := artifacts{Reviews: []review{}, Replies: []reply{}, Seen: []seen{}, Items: d.items()}
 	for _, name := range listDirs(filepath.Join(d.state, "reviews")) {
 		dir := filepath.Join(d.state, "reviews", name)
 		var meta struct {
@@ -252,6 +252,19 @@ func (d *dash) artifacts(w http.ResponseWriter, r *http.Request) {
 	lines := strings.Split(readFile(filepath.Join(d.state, "awf-gh", "seen.jsonl"), 1<<20), "\n")
 	out.Seen = dedupeSeen(lines)
 	writeJSON(w, out)
+}
+
+// items reads the records bin/pr-states keeps of the pull requests and issues the runs touched.
+func (d *dash) items() []item {
+	out := []item{}
+	files, _ := filepath.Glob(filepath.Join(d.state, "items", "*.json"))
+	for _, f := range files {
+		var it item
+		if loadJSON(f, &it); it.Repo != "" && it.Num != "" {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // liveState prefers pr-state, which bin/pr-states keeps current: the state in meta.json or pr.json

@@ -63,6 +63,19 @@ type artifacts struct {
 	Reviews []review `json:"reviews"`
 	Replies []reply  `json:"replies"`
 	Seen    []seen   `json:"seen"`
+	Items   []item   `json:"items"`
+}
+
+// item is a pull request or an issue a run touched, as GitHub last described it (bin/pr-states writes
+// state/items/*.json). It gives the real state to an item no review or reply artifact describes.
+type item struct {
+	Repo   string `json:"repo"`
+	Num    string `json:"num"`
+	Kind   string `json:"kind"` // pr or issue
+	State  string `json:"state"`
+	Title  string `json:"title"`
+	Author string `json:"author"`
+	URL    string `json:"url"`
 }
 
 type ghEntry struct {

@@ -311,7 +311,12 @@ func shapeArtifacts(v *viewer, r *http.Request, body []byte) ([]byte, error) {
 	if err := decodeAny(body, &in); err != nil {
 		return nil, err
 	}
-	out := artifacts{Reviews: []review{}, Replies: []reply{}, Seen: []seen{}}
+	out := artifacts{Reviews: []review{}, Replies: []reply{}, Seen: []seen{}, Items: []item{}}
+	for _, x := range in.Items {
+		if v.can(x.Repo) {
+			out.Items = append(out.Items, x)
+		}
+	}
 	for _, x := range in.Reviews {
 		if v.can(x.Repo) {
 			out.Reviews = append(out.Reviews, x)
