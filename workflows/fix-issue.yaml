@@ -116,10 +116,11 @@ states:
     command: |
       if [ -z "{{.inputs.ticket}}" ]; then
         d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+        rm -f "$d/pickup"
         AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" start "{{.inputs.repo}}" "{{.inputs.issue}}" || true
-        if [ "${AUTONOMY:-}" != observe ]; then
+        if [ "{{.inputs.autonomy}}" != observe ]; then
           mkdir -p "$d"
-          : > "$d/pickup"
+          echo 1 > "$d/pickup"
         fi
       fi
     timeout: 60
@@ -242,7 +243,7 @@ states:
       - when: 'states.classify_check.Output contains "CLASSIFY"'
         goto: classify_text
     on_success: route
-    on_failure: error
+    on_failure: release_error
 
   # Drop any earlier result first, so a failed classification reads as missing
   # (level 3) and never as a stale lower level. Then print the item text: the
@@ -285,7 +286,7 @@ states:
       echo "classification gave no valid answer: the item is treated as level 3"
     timeout: 10
     on_success: level
-    on_failure: error
+    on_failure: release_error
 
   # The level the publish gate reads. A missing, unreadable or out-of-range
   # result is level 3: with a ceiling set, an unclassified item fails closed.
@@ -302,7 +303,7 @@ states:
       echo "item class $lvl"
     timeout: 30
     on_success: route
-    on_failure: error
+    on_failure: release_error
 
   # The token decides, not a list of repositories: write access means the repo is
   # mine to push to, anything else is somebody's upstream.
@@ -320,7 +321,7 @@ states:
       - when: 'states.route.Output contains "EXTERNAL"'
         goto: fix_external
     on_success: fix_owned
-    on_failure: error
+    on_failure: release_error
 
   fix_owned:
     type: call_workflow
@@ -330,7 +331,7 @@ states:
       issue: "{{.inputs.issue}}"
     timeout: 1700
     on_success: verify
-    on_failure: error
+    on_failure: release_error
 
   fix_external:
     type: call_workflow
@@ -340,7 +341,7 @@ states:
       issue: "{{.inputs.issue}}"
     timeout: 1700
     on_success: verify
-    on_failure: error
+    on_failure: release_error
 
   # Verification: with a `verify` input, run the repository's own script on the patched tree (tests, a stack,
   # a browser) and put the result in the pull request text and the answer, so the person who releases the
@@ -600,7 +601,7 @@ states:
       git -C "$work" --no-pager diff --stat "HEAD~1"
     timeout: 900
     on_success: notify
-    on_failure: error
+    on_failure: release_error
 
   notify:
     type: step
@@ -658,7 +659,7 @@ states:
       if [ -z "{{.inputs.ticket}}" ]; then
         d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
         if [ -e "$d/pickup" ]; then
-          "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
+          AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
           rm -f "$d/pickup"
         fi
       fi
@@ -672,7 +673,7 @@ states:
       if [ -z "{{.inputs.ticket}}" ]; then
         d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
         if [ -e "$d/pickup" ]; then
-          "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
+          AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
           rm -f "$d/pickup"
         fi
       fi
