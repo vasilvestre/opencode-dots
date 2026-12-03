@@ -5,6 +5,7 @@ package opencodelog
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
@@ -51,6 +52,47 @@ type Session struct {
 	Gaps      []Gap   `json:"slowest_gaps,omitempty"`
 }
 
+// queries differ between opencode's schemas: v1 keeps sessions in session, message and part;
+// v2 (opencode 2.x) in session_v2, session_message and session_part, and leaves v1 frozen.
+type queries struct {
+	sessions, tools, replies string
+}
+
+var (
+	v1 = queries{
+		sessions: `select id, title, directory, coalesce(agent,''), coalesce(model,''),
+		time_created, time_updated, cost, tokens_input, tokens_output, tokens_cache_read,
+		(select count(*) from message m where m.session_id = s.id)
+		from session s`,
+		tools: `select json_extract(data,'$.tool'), json_extract(data,'$.state.status'),
+		json_extract(data,'$.state.time.start'), json_extract(data,'$.state.time.end')
+		from part where session_id = ? and json_extract(data,'$.type') = 'tool'`,
+		replies: `select json_extract(data,'$.time.created'), json_extract(data,'$.time.completed')
+		from message where session_id = ? and json_extract(data,'$.role') = 'assistant'`,
+	}
+	v2 = queries{
+		sessions: `select id, coalesce(title,''), directory, coalesce(agent,''), coalesce(model,''),
+		time_created, time_updated, cost, tokens_input, tokens_output, tokens_cache_read,
+		(select count(*) from session_message m where m.session_id = s.id)
+		from session_v2 s`,
+		tools: `select json_extract(data,'$.name'), json_extract(data,'$.state.status'),
+		coalesce(json_extract(data,'$.time.ran'), json_extract(data,'$.time.created')), json_extract(data,'$.time.completed')
+		from session_part where session_id = ? and type = 'tool'`,
+		replies: `select json_extract(data,'$.time.created'), json_extract(data,'$.time.completed')
+		from session_message where session_id = ? and type = 'assistant'`,
+	}
+)
+
+// pick returns the queries of the schema this database has: v2 when it exists.
+func pick(d *sql.DB) (queries, error) {
+	var n int
+	err := d.QueryRow(`select count(*) from sqlite_master where type = 'table' and name = 'session_v2'`).Scan(&n)
+	if n > 0 {
+		return v2, err
+	}
+	return v1, err
+}
+
 // DefaultDB is where opencode keeps its sessions.
 func DefaultDB() string {
 	if p := os.Getenv("OPENCODE_DB"); p != "" {
@@ -75,6 +117,21 @@ func scan(d *sql.DB, each func(*sql.Rows) error, q string, args ...any) error {
 	return rows.Err()
 }
 
+// minGap is the shortest silence worth reporting, in milliseconds.
+const minGap = 1000
+
+// modelName turns v2's {"id":..,"providerID":..} into provider/id; a plain name stays as it is.
+func modelName(m string) string {
+	var v struct{ ID, ProviderID string }
+	if json.Unmarshal([]byte(m), &v) != nil || v.ID == "" {
+		return m
+	}
+	if v.ProviderID == "" {
+		return v.ID
+	}
+	return v.ProviderID + "/" + v.ID
+}
+
 func iso(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339) }
 
 // ForRun returns the sessions opened under dir that started within [from, to],
@@ -88,6 +145,10 @@ func ForRun(db, dir string, from, to time.Time) ([]Session, error) {
 		return nil, err
 	}
 	defer d.Close()
+	q, err := pick(d)
+	if err != nil {
+		return nil, err
+	}
 	pad := time.Minute
 	var out []Session
 	err = scan(d, func(rows *sql.Rows) error {
@@ -98,12 +159,10 @@ func ForRun(db, dir string, from, to time.Time) ([]Session, error) {
 			return err
 		}
 		s.Start, s.End, s.Secs = iso(c), iso(u), float64(u-c)/1000
+		s.Model = modelName(s.Model)
 		out = append(out, s)
 		return nil
-	}, `select id, title, directory, coalesce(agent,''), coalesce(model,''),
-		time_created, time_updated, cost, tokens_input, tokens_output, tokens_cache_read,
-		(select count(*) from message m where m.session_id = s.id)
-		from session s
+	}, q.sessions+`
 		where (directory = ?1 or directory like ?1 || '/%') and time_created between ?2 and ?3
 		order by time_created`,
 		dir, from.Add(-pad).UnixMilli(), to.Add(pad).UnixMilli())
@@ -111,7 +170,7 @@ func ForRun(db, dir string, from, to time.Time) ([]Session, error) {
 		return nil, err
 	}
 	for i := range out {
-		if err := fill(d, &out[i]); err != nil {
+		if err := fill(d, q, &out[i]); err != nil {
 			return nil, err
 		}
 	}
@@ -126,7 +185,7 @@ type span struct {
 // fill adds the tool totals and the longest silences. A silence is time with no
 // tool running and no message in flight, which is the model thinking or waiting
 // on the provider.
-func fill(d *sql.DB, s *Session) error {
+func fill(d *sql.DB, q queries, s *Session) error {
 	var spans []span
 	tools := map[string]*Tool{}
 
@@ -151,9 +210,7 @@ func fill(d *sql.DB, s *Session) error {
 		}
 		spans = append(spans, span{st.Int64, en.Int64, "tool " + name.String})
 		return nil
-	}, `select json_extract(data,'$.tool'), json_extract(data,'$.state.status'),
-		json_extract(data,'$.state.time.start'), json_extract(data,'$.state.time.end')
-		from part where session_id = ? and json_extract(data,'$.type') = 'tool'`, s.ID)
+	}, q.tools, s.ID)
 	if err != nil {
 		return err
 	}
@@ -166,8 +223,7 @@ func fill(d *sql.DB, s *Session) error {
 			spans = append(spans, span{st.Int64, en.Int64, "model reply"})
 		}
 		return nil
-	}, `select json_extract(data,'$.time.created'), json_extract(data,'$.time.completed')
-		from message where session_id = ? and json_extract(data,'$.role') = 'assistant'`, s.ID)
+	}, q.replies, s.ID)
 	if err != nil {
 		return err
 	}
@@ -187,7 +243,7 @@ func gaps(spans []span, n int) []Gap {
 	var reach int64
 	var label string
 	for _, sp := range spans {
-		if reach > 0 && sp.start > reach {
+		if reach > 0 && sp.start-reach >= minGap {
 			out = append(out, Gap{Start: iso(reach), Secs: float64(sp.start-reach) / 1000, Before: label})
 		}
 		if sp.end > reach {
