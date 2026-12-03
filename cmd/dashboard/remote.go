@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -266,8 +267,13 @@ func priceRemote(s *remoteSnapshot, dashboard string) {
 		r := rows[i]
 		e["cost"] = r.Cost
 		e["provider"], e["route"] = r.Provider, r.Route
-		if num := r.PR + r.Issue; r.Repo != "" && num != "" {
+		// fix-issue records the same number as pr and as issue: take it once, and call it an issue.
+		if num := cmp.Or(r.Issue, r.PR); r.Repo != "" && num != "" {
 			e["target"] = r.Repo + "#" + num
+			e["kind"] = "pr"
+			if r.Issue != "" {
+				e["kind"] = "issue"
+			}
 		}
 	}
 }

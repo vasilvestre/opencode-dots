@@ -125,11 +125,11 @@ export function mountActivity(el) {
       state.executions = execRes.body?.executions || [];
       state.runs = state.executions.filter((e) => e.status === "running");
       state.targets = new Map((logsRes || []).map((l) => [l.execution_id, targetOf(l)]));
-      state.kinds = new Map((logsRes || []).filter((l) => l.pr || l.issue).map((l) => [l.execution_id, l.pr ? "pr" : "issue"]));
+      state.kinds = new Map((logsRes || []).filter((l) => l.pr || l.issue).map((l) => [l.execution_id, l.issue ? "issue" : "pr"]));
       state.routing = new Map((logsRes || []).filter((l) => l.provider).map((l) => [l.execution_id, { provider: l.provider, route: l.route }]));
       // Runs of an executor (another machine's awf) sit beside the local ones.
       state.history = attachLogIds(histRes.body?.entries || [], logsRes || [])
-        .concat(state.remote.entries.map((e) => ({ ...e, logId: e.execution_id, rounds: [], cost: e.cost || 0, target: e.target || "", models: null, kind: "", routing: e.provider ? { provider: e.provider, route: e.route } : null })))
+        .concat(state.remote.entries.map((e) => ({ ...e, logId: e.execution_id, rounds: [], cost: e.cost || 0, target: e.target || "", models: null, kind: e.kind || "", routing: e.provider ? { provider: e.provider, route: e.route } : null })))
         .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
       // Workflows named _x are called by another one; the caller's row stands for them.
       state.history = state.history.filter((e) => !isHelper(e.workflow_name));
@@ -669,7 +669,7 @@ export function mountActivity(el) {
 
   // An item no artifact describes (a review folder was pruned, or only an issue run touched it) has no
   // state: its last run says whether anything is left to do. A failed run still needs a look.
-  const finished = (it) => isDone(it.state) || (!it.state && !it.live && it.runs[0]?.status === "succeeded");
+  const finished = (it) => isDone(it.state) || (!it.state && !it.live && ["succeeded", "completed"].includes(it.runs[0]?.status));
   const latest = (it) => it.runs[0]?.started_at || "";
   const failedNow = (it) => !finished(it) && !it.live && it.runs[0]?.status === "failed";
 
