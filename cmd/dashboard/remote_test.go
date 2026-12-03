@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRemoteRunsKeepLastSeenWhenExecutorIsDown(t *testing.T) {
@@ -47,8 +48,60 @@ func TestRemoteRunsKeepLastSeenWhenExecutorIsDown(t *testing.T) {
 	if got := d2.loadSnapshot("workstation"); len(got.Entries) != 1 {
 		t.Fatalf("snapshot not persisted: %+v", got)
 	}
-	if got := tagged(snap.Executions[0], "workstation", false); got["status"] != "failed" || got["error"] == nil {
-		t.Fatalf("stale running run = %v", got)
+	if got := tagged(snap.Executions[0], "workstation", false); got["status"] != "unknown" {
+		t.Fatalf("stale running run = %v", got["status"])
+	}
+}
+
+func TestInterruptedRunAppearsOnceTheExecutorAnswersAgain(t *testing.T) {
+	var running, up = true, true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/executions":
+			if running {
+				w.Write([]byte(`{"body":{"executions":[{"execution_id":"e1","workflow_name":"fix-issue","status":"running","started_at":"2026-11-26T18:47:52.4+01:00"}]}}`))
+			} else {
+				w.Write([]byte(`{"body":{"executions":[]}}`))
+			}
+		case "/api/history":
+			w.Write([]byte(`{"body":{"entries":[]}}`))
+		}
+	}))
+	defer srv.Close()
+
+	root, state := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(root, "repos.yaml"), []byte("version: 1\nsettings:\n  executors:\n    workstation: "+srv.URL+"\nrepos:\n  a/b:\n    executor: workstation\n    fix_issue: true\n"), 0o644)
+	d := &dash{root: root, state: state}
+	poll := func() {
+		d.remoteAt = time.Time{}
+		d.pollExecutors()
+	}
+
+	poll()
+	if snap := d.remote["workstation"]; !snap.Up || len(snap.Executions) != 1 {
+		t.Fatalf("first poll = %+v", snap)
+	}
+	up = false
+	poll()
+	if snap := d.remote["workstation"]; snap.Up || len(snap.Executions) != 1 || snap.Executions[0]["status"] != "running" {
+		t.Fatalf("a blip changed the stored run: %+v", snap)
+	}
+	up, running = true, false
+	poll()
+	snap := d.remote["workstation"]
+	if !snap.Up {
+		t.Fatal("executor did not answer again")
+	}
+	if len(snap.Entries) != 1 || snap.Entries[0]["status"] != "failed" || snap.Entries[0]["error"] != "interrupted by a restart of workstation" {
+		t.Fatalf("interrupted run = %+v", snap.Entries)
+	}
+	poll()
+	if got := d.remote["workstation"].Entries; len(got) != 1 {
+		t.Fatalf("interrupted run drawn twice: %+v", got)
 	}
 }
 
