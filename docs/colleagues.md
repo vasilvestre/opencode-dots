@@ -29,6 +29,7 @@ talks to GitHub with the owner's identity. The page `docs/workflows.md` describe
 | --- | --- |
 | a review comment on a pull request the dot watches | it answers, and changes the code when the comment asks for it |
 | `/dots take` alone on a line, in a comment or the body | the owner lets the dot fix and push that pull request. Only the owner's login counts, from anyone else the line is ignored |
+| `/dots take` alone in a comment on an issue | the owner lets the dot turn that issue into a pull request (`fix-issue`, rule `on: [issue-command]`). Only the owner's login counts, whoever filed the issue |
 | `/dots stop` alone on a line | the owner takes the delegation back |
 | a question on the dashboard's Ask page | it answers about that pull request, and the exchange is kept |
 

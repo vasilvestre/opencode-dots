@@ -130,6 +130,8 @@ repos:
       - {on: [command], only_authors: ["your-login"], ignore_authors: []}
     # Only the issues that carry a label:
     fix_issue: {label: dot}
+    # Or run it when I comment `/dots take` on an issue, whoever filed it:
+    # fix_issue: {on: [issue-command], only_authors: ["your-login"]}
 
   # Watched here, run elsewhere: the tasks go to the awf serve named in
   # settings.executors. tend still runs on the watching machine.

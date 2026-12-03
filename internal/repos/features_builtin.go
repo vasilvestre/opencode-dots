@@ -10,7 +10,7 @@ import (
 
 // The events awf-gh knows. A rule naming another one would stop the whole
 // polling pass, so it is refused here, before anything is generated.
-var events = []string{"pr-opened", "pr-updated", "checks-failed", "review-comment", "issue-opened", "issue-labeled", "command"}
+var events = []string{"pr-opened", "pr-updated", "checks-failed", "review-comment", "issue-opened", "issue-labeled", "command", "issue-command"}
 
 func init() {
 	Register(checkout{})
