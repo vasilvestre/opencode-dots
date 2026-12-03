@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -97,8 +98,8 @@ type peer struct {
 }
 
 // peerSummary is what one server counts about its work, and never what it holds: no
-// repository, no pull request, no log line (ADR 0029, case C1). A peer's own /api/home,
-// /api/autonomy and /api/remote-runs answer numbers alone, and those are every field.
+// repository, no pull request, no log line (ADR 0029, case C1). Only numbers are kept from
+// a peer's /api/home, /api/autonomy and its own awf or queue through /awf/ or /queue/.
 type peerSummary struct {
 	Runs7d   int `json:"runs7d"`
 	Running  int `json:"running"`
@@ -176,16 +177,25 @@ func (d *dash) peerNumbers(label string) (*peerSummary, string, bool) {
 }
 
 // fetchPeerSummary asks a peer's own dashboard for its counts: the rows of /api/home, the
-// gate files of /api/autonomy and the running and recently failed runs of /api/remote-runs.
-// It sends no token and keeps only numbers, so a peer this machine may not read answers 401
-// and adds nothing.
+// gate files of /api/autonomy and the running and recently failed runs of its own awf (/awf/)
+// or queue (/queue/), the same proxies its Activity page uses. The dashboard's own answers are
+// required; the run sources answer the same shape and either may be missing, so a stopped awf
+// or a server with no queue never hides the counts its dashboard gave. It sends no token and
+// keeps only numbers, so a peer this machine may not read answers 401 and adds nothing. All
+// calls share one deadline.
 func fetchPeerSummary(label, dashboard string) (*peerSummary, string) {
 	if dashboard == "" || !contextNameRE.MatchString(label) {
 		return nil, ""
 	}
-	client := &http.Client{Timeout: 2 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	client := &http.Client{}
 	get := func(path string, out any) bool {
-		resp, err := client.Get(dashboard + path)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, dashboard+path, nil)
+		if err != nil {
+			return false
+		}
+		resp, err := client.Do(req)
 		if err != nil {
 			return false
 		}
@@ -196,31 +206,48 @@ func fetchPeerSummary(label, dashboard string) (*peerSummary, string) {
 	var gate struct {
 		Held []struct{ Action string }
 	}
-	var runs struct {
-		Executions []struct{ Status string }
-		Entries    []struct {
-			Status    string `json:"status"`
-			StartedAt string `json:"started_at"`
-		}
-	}
-	if !get("/api/home", &home) || !get("/api/autonomy", &gate) || !get("/api/remote-runs", &runs) {
+	if !get("/api/home", &home) || !get("/api/autonomy", &gate) {
 		return nil, ""
+	}
+	// A server keeps its runs in its own awf, or in its queue when its repositories run on
+	// workers. Both answer executions and history in the same shape; neither gates the counts
+	// the peer's dashboard answered.
+	type runs struct {
+		Body struct {
+			Executions []struct{ Status string } `json:"executions"`
+			Entries    []struct {
+				Status    string `json:"status"`
+				StartedAt string `json:"started_at"`
+			} `json:"entries"`
+		} `json:"body"`
+	}
+	var sources []runs
+	for _, base := range []string{"/awf", "/queue"} {
+		var execs, history runs
+		if get(base+"/api/executions", &execs) {
+			sources = append(sources, execs)
+		}
+		if get(base+"/api/history?limit=50", &history) {
+			sources = append(sources, history)
+		}
 	}
 	s := peerSummary{Held: len(gate.Held)}
 	for _, r := range home {
 		s.Runs7d += r.Runs7d
 		s.Notes += r.Notes
 	}
-	for _, e := range runs.Executions {
-		if strings.EqualFold(e.Status, "running") {
-			s.Running++
-		}
-	}
 	since := time.Now().Add(-homeWindow)
-	for _, e := range runs.Entries {
-		at, err := time.Parse(time.RFC3339Nano, e.StartedAt)
-		if err == nil && at.After(since) && strings.EqualFold(e.Status, "failed") {
-			s.Failed++
+	for _, src := range sources {
+		for _, e := range src.Body.Executions {
+			if strings.EqualFold(e.Status, "running") {
+				s.Running++
+			}
+		}
+		for _, e := range src.Body.Entries {
+			at, err := time.Parse(time.RFC3339Nano, e.StartedAt)
+			if err == nil && at.After(since) && strings.EqualFold(e.Status, "failed") {
+				s.Failed++
+			}
 		}
 	}
 	for _, h := range gate.Held {
