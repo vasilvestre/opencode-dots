@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Adds the tower memory MCP to the opencode config of a server and restarts opencode.
+# Adds the tower memory MCP to the opencode config of a server and restarts opencode; claude, if it
+# is installed there, gets it too (user scope).
 # Only tower: the other MCP servers of a workstation hold personal keys and never go
 # to a server. Run it on the workstation. It can be run again: a second run changes
 # nothing and says so.
@@ -40,6 +41,10 @@ mkdir -p "\$(dirname "\$conf")"
 res=\$(merge_tower_mcp "\$conf"); rc=\$?
 [ \$rc = 0 ] || { echo "MERGE_FAILED \$rc"; exit 11; }
 echo "RESULT \$res"
+# Claude, when it is installed there, gets the same MCP at user scope (never a project's own file).
+if [ -x "\$HOME/.local/bin/claude" ] && ! "\$HOME/.local/bin/claude" mcp get tower >/dev/null 2>&1; then
+  "\$HOME/.local/bin/claude" mcp add --scope user tower -- tower mcp >/dev/null 2>&1 && echo "CLAUDE added"
+fi
 unit=opencode.service; systemctl --user cat dots-opencode.service >/dev/null 2>&1 && unit=dots-opencode.service
 if [ "\$res" = changed ]; then systemctl --user restart "\$unit" || { echo "RESTART_FAILED"; exit 12; }; fi
 echo "ACTIVE \$(systemctl --user is-active "\$unit")"
@@ -67,6 +72,7 @@ case $res in
   changed) log "tower MCP added, opencode restarted (the previous config is kept beside it as .bak-<time>)" ;;
   *) log "tower MCP already there, nothing changed" ;;
 esac
+[ "$(printf '%s\n' "$out" | sed -n 's/^CLAUDE //p')" != added ] || log "tower MCP added to claude (user scope)"
 log "opencode service: $(printf '%s\n' "$out" | sed -n 's/^ACTIVE //p')"
 line=$(printf '%s\n' "$out" | sed -n 's/^TOWER //p')
 [ -z "$line" ] || log "tower MCP: $line"

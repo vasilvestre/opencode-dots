@@ -48,7 +48,13 @@ func (d *dash) checkoutCommit() string {
 
 // buildRevision is the commit this binary was compiled from, with a "+" when the tree had edits. It
 // can differ from the checkout: push.sh ships a binary built on another machine.
+// version is stamped at build time (-ldflags "-X main.version=..."): git describe, so a tag reads v0.1.0.
+var version string
+
 func buildRevision() string {
+	if version != "" {
+		return version
+	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return ""

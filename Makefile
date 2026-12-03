@@ -121,8 +121,10 @@ health: ## build bin/health and run it: exit 0 healthy, 1 degraded, 2 down
 	go build -o bin/dots ./cmd/dots
 	./bin/health
 
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null)
+
 go-build: ## build every Go command into bin/ (a bare `go build` inside cmd/NAME drops a binary there)
-	go build -o bin/dashboard ./cmd/dashboard
+	go build -ldflags "-X main.version=$(VERSION)" -o bin/dashboard ./cmd/dashboard
 	go build -o bin/repos ./cmd/repos
 	go build -o bin/health ./cmd/health
 	go build -o bin/worker ./cmd/worker

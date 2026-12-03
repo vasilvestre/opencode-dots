@@ -98,7 +98,8 @@ rules for editing them.
   comment. The reviewer runs on a different effective model from `address`, with
   a fresh session each round. `gate` ends the loop on a review with no finding,
   or on a review unchanged after a fix round, and writes `stuck.md` for the
-  second.
+  second. A `- no new finding:` bullet is coverage and a `- cleared:` bullet is
+  a record of a fix; neither counts as a finding.
 - `review-pr` runs drop themselves when the pull request head no longer matches
   the input sha (`guard` at the start, and again before `push` and merge), so a
   force-push never leaves two runs acting on two commits. On `hold` for my own `fix/*`
