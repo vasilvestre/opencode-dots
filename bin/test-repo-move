@@ -12,8 +12,8 @@ echo keep > "$old/tend/o/other/lessons.md"
 mkdir -p "$old/reviews/pr5-abc" "$old/reviews/pr6-def" "$old/replies/pr7" "$old/reviews/pr8-old" "$old/reviews/pr9-old"
 echo o/r > "$old/reviews/pr5-abc/repo"; echo o/other > "$old/reviews/pr6-def/repo"; echo o/r > "$old/replies/pr7/repo"
 echo review > "$old/reviews/pr5-abc/review.md"; echo nokey > "$old/reviews/pr8-old/review.md"
-# pr9-old has no `repo` file but a fix folder of the repository names it, so it belongs to the repository
-mkdir -p "$old/fix/o/r/issue-9"; echo review > "$old/reviews/pr9-old/review.md"
+# pr9-old has no `repo` file but held work of the repository names its pull request, so it belongs to it
+echo "ref: o/r#9" > "$old/held/y.txt"; echo review > "$old/reviews/pr9-old/review.md"
 rm_ok() { STATE_DIR=$old bin/repo-move export o/r "$w/a.tgz" >/dev/null; }
 check export rm_ok
 nowork() { ! tar -tzf "$w/a.tgz" | grep -qE '/work(/|$)'; }; check no-checkout nowork
@@ -37,7 +37,7 @@ still() { ! STATE_DIR=$old "$w/bin/repo-move" forget o/r >/dev/null 2>&1; }; che
 : > "$w/tend.list"
 echo "ref: o/r#7" > "$old/held/x.txt"
 heldref() { ! STATE_DIR=$old "$w/bin/repo-move" forget o/r >/dev/null 2>&1; }; check refuse-held heldref
-rm "$old/held/x.txt"
+rm "$old/held/x.txt" "$old/held/y.txt"
 fg() { STATE_DIR=$old "$w/bin/repo-move" forget o/r >/dev/null; }; check forget fg
 gone() { [ ! -e "$old/tend/o/r" ] && [ ! -e "$old/fix/o/r" ] && [ ! -e "$old/reviews/pr5-abc" ] && [ ! -e "$old/reviews/pr9-old" ] && [ ! -e "$old/replies/pr7" ]; }; check removed gone
 kept() { [ -e "$old/reviews/pr6-def" ] && [ -e "$old/reviews/pr8-old" ]; }; check others-kept kept
