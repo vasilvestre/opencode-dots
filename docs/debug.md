@@ -21,6 +21,8 @@ bin/dots logs last --kind step.failed --json   # one JSON event per line
   `steps[]`) for scripts and agents.
 
 Source: `cmd/dots`, `internal/runlog`. The dashboard keeps its own readers.
+`bin/dots` reads what a run recorded; the model's own messages are opencode
+sessions, kept in another database ([agent.md](agent.md#where-the-sessions-live)).
 
 The image carries `dots` in `/opt/agent/bin`, and `agent/skills/debug-dots-run` tells the
 agent when and how to use it. `agent/` is mounted as the opencode config, so the skill is
