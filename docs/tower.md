@@ -3,8 +3,8 @@
 
 
 Tower indexes a workspace in a daemon and exposes it to agents over MCP, plus a
-durable agent-memory store. The Linux release tarballs are still empty (PR
-awf-project/tower#99), so build it from source:
+durable agent-memory store. Since v0.1.2 the release tarball carries the
+binary and its extensions, so install that, or build from source:
 
 ```bash
 git clone https://github.com/awf-project/tower /tmp/tower-src
@@ -28,7 +28,9 @@ runs on the host, so it finds `tower` on `PATH`. `tower init` in a repository
 scaffolds `.towerignore` and `.tower/config.toml`; without `tower init` the
 daemon warns and indexes every non-hidden file.
 
-The image build keeps `WITH_TOWER=0` by default. Since v0.1.2 the release
+The image build keeps `WITH_TOWER=0` by default. It reads the tower version and
+both architecture checksums from `deploy/versions.env` and verifies the release
+tarball before installing it, so a mismatch fails the build. Since v0.1.2 the
 tarball carries the binary and its extensions, so `WITH_TOWER=1` yields a
 working tower. The default stays off because tower is a bonus, never a
 requirement: the workflows write their own memory of a thread to
