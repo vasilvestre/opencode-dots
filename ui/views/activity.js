@@ -3,7 +3,7 @@ import { awf, getJSON, getText } from "../api.js";
 import { ago, dur, elapsed, eventLine, formatLog, isHelper, when } from "../format.js";
 import { toast } from "../toast.js";
 import { confirmDialog, openModal } from "../modal.js";
-import { openRunModal, recalledRun } from "../run.js";
+import { openRunModal, recalledRun, startRun } from "../run.js";
 import { openAskModal } from "../ask.js";
 import { stepLabel, trailText } from "../steps.js";
 import { t, ts } from "../i18n.js";
@@ -633,7 +633,7 @@ export function mountActivity(el) {
     const items = new Map();
     const get = (repo, num, kind) => {
       const key = `${repo}#${num}`;
-      if (!items.has(key)) items.set(key, { key, repo, num: String(num), kind: kind || "", title: "", state: "", author: "", url: "", review: null, reply: null, runs: [], live: false });
+      if (!items.has(key)) items.set(key, { key, repo, num: String(num), kind: kind || "", title: "", state: "", author: "", url: "", head: "", review: null, reply: null, runs: [], live: false });
       return items.get(key);
     };
     for (const r of state.artifacts.reviews) {
@@ -656,6 +656,7 @@ export function mountActivity(el) {
       it.title ||= x.title || "";
       it.author ||= x.author || "";
       it.url ||= x.url || "";
+      it.head = x.head || "";
     }
     const addRun = (target, kind, run) => {
       const m = parseTarget(target);
@@ -770,6 +771,7 @@ export function mountActivity(el) {
     const latestPerWorkflow = [...new Map(it.runs.map((r) => [r.workflow_name, r]).reverse()).values()].sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))).slice(0, 3);
     const total = it.runs.reduce((n, r) => n + (r.cost || 0), 0);
     return h("div", { class: `act-item${open ? " open" : ""}${finished(it) ? " done" : ""}` },
+      h("div", { class: "act-line" },
       h("button", {
         class: "act-row", "aria-expanded": String(open),
         onclick: () => { open ? state.open.delete(it.key) : state.open.add(it.key); state.sig = ""; renderItems(); },
@@ -783,7 +785,33 @@ export function mountActivity(el) {
           it.reply?.has_reply ? h("span", {}, t("activity.reply_drafted")) : it.review?.has_review ? h("span", {}, t("activity.review_written")) : null)),
       h("span", { class: "act-wf" }, latestPerWorkflow.map((r) => h("span", { class: `badge ${r.status}` }, r.workflow_name))),
       h("span", { class: "num muted" }, it.live ? "" : latest(it) ? ago(latest(it)) : "", total ? ` · ${money({ cost: total })}` : "")),
+      reviewAgain(it)),
       open ? itemDetail(it) : null);
+  }
+
+  // The fast action: review a pull request again, with no dialog. The head commit comes from GitHub
+  // (bin/pr-states), so nobody types a sha; the other inputs are the ones of the last review.
+  // Offered only on an unfinished pull request nothing is running on.
+  function reviewAgain(it) {
+    const last = it.runs.find((r) => r.workflow_name === "review-pr" && r.status !== "running");
+    if (it.kind !== "pr" || finished(it) || it.live || !last) return null;
+    const btn = h("button", { class: "btn sm act-quick", title: t("activity.review_again_hint") }, t("activity.review_again"));
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        const info = await getJSON(`/api/replay?${new URLSearchParams({ workflow: "review-pr", ...(last.logId ? { id: last.logId } : {}) })}`);
+        const inputs = { ...info.inputs, ...(recalledRun(last.logId)?.inputs || {}), repo: it.repo, pr: it.num };
+        if (it.head) inputs.sha = it.head;
+        if (!inputs.sha) throw new Error(t("activity.no_head_commit"));
+        const id = await startRun({ scope: info.scope, name: "review-pr", inputs, queue: !!last.replayable });
+        toast(t("common.run_started", [String(id).slice(0, 8)]), { tone: "ok" });
+        refresh();
+      } catch (err) {
+        toast(t("run.run_refused", [err.body?.error || err.message]), { tone: "err", timeout: 9000 });
+        btn.disabled = false;
+      }
+    };
+    return btn;
   }
 
   function itemDetail(it) {

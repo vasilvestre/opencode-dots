@@ -749,4 +749,7 @@ export default {
   "activity.items_open_count": "{0} open",
   "activity.last_run": "last run {0}",
   "activity.all_runs": "All runs",
+  "activity.review_again": "Review again",
+  "activity.review_again_hint": "Start a review of the pull request's current head commit",
+  "activity.no_head_commit": "no head commit known yet: wait for the next bin/pr-states pass",
 };
