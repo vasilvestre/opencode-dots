@@ -10,6 +10,7 @@ cat > "$w/bin/gh" <<'SH'
 echo "$*" >> "${GH_LOG:?}"
 case "$*" in *title*)
   case "$1 $3" in "pr 5") echo '{"state":"MERGED","title":"T5","url":"u","author":"x","kind":"pr","closes":["7"]}'; exit 0 ;;
+    "pr 6") echo '{"state":"OPEN","title":"T6","url":"u","author":"x","kind":"pr","head":"abc"}'; exit 0 ;;
     "issue 7") echo '{"state":"CLOSED","title":"T7","url":"u","author":"x","kind":"issue"}'; exit 0 ;; esac
   exit 1 ;;
 esac
@@ -22,6 +23,7 @@ echo '{"state":"OPEN","url":"https://github.com/o/r/pull/3"}' > "$s/replies/pr3/
 echo '{"state":"OPEN","url":"https://github.com/o/r/pull/4"}' > "$s/replies/pr4/pr.json"
 cat > "$w/bin/curl" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *remote-runs*) echo '{"entries":[{"target":"o/r#5"},{"target":"o/r#6"},{"workflow_name":"x"}]}'; exit 0 ;; esac
 echo '[{"repo":"o/r","pr":"5"},{"repo":"o/r","pr":"7","issue":"7"},{"repo":"o/r","issue":"8"},{"repo":"not a repo","pr":"9"},{"workflow_name":"x"}]'
 SH
 chmod +x "$w/bin/curl"
@@ -36,6 +38,7 @@ bin/pr-states
 check done-not-asked-again [ "$(grep -c ' 1 ' "$w/log")" = 1 ]
 item() { jq -r "$2" "$s/items/o__r__$1.json" 2>/dev/null; }
 check item-pr      [ "$(item 5 '[.kind,.state,.title,.repo,.num]|join(" ")')" = "pr MERGED T5 o/r 5" ]
+check item-remote  [ "$(item 6 ".head")" = abc ]
 check item-closes  [ "$(item 5 ".closes[0]")" = 7 ]
 check item-issue   [ "$(item 7 '[.kind,.state]|join(" ")')" = "issue CLOSED" ]
 check item-unseen  [ ! -e "$s/items/o__r__8.json" ] && [ -e "$s/items/o__r__8.json.miss" ]
