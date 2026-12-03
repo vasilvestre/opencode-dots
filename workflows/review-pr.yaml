@@ -528,7 +528,7 @@ states:
       # point of view instead of approving its own output.
       model: "{{.states.pick_review_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/review-pr-review.md"
-    timeout: 600
+    timeout: 900
     on_success: rework
     on_failure: release_error
 
