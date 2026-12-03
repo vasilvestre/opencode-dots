@@ -39,7 +39,7 @@ func (d *dash) contextInfo(w http.ResponseWriter, r *http.Request) {
 // checkoutCommit is the commit of the repository this dashboard runs from: the prompts and workflows
 // it serves. Empty when the folder is not a git checkout.
 func (d *dash) checkoutCommit() string {
-	out, err := exec.Command("git", "-C", d.root, "rev-parse", "--short", "HEAD").Output()
+	out, err := exec.Command("git", "-C", d.root, "describe", "--tags", "--always", "--dirty").Output()
 	if err != nil {
 		return ""
 	}
