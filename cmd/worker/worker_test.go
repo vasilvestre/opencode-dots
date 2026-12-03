@@ -373,3 +373,28 @@ func TestAgentListAndAnyProvider(t *testing.T) {
 		t.Fatalf("a named provider must stay: %v", got)
 	}
 }
+
+func TestAWorkerLeavesASkippedJobToTheOthersAndCountsWhatItSaw(t *testing.T) {
+	srv, awf := newFakeServer(t), newFakeAWF(t, "completed")
+	dir := t.TempDir()
+	skip := filepath.Join(dir, "skip")
+	os.WriteFile(skip, []byte("# not mine\nORG/App review-pr\n"), 0o600)
+	review, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app", "pr": "1"})
+	fix, _ := srv.q.Enqueue("local", "fix-ci", map[string]any{"repo": "org/app", "pr": "1"})
+	w := fast(newWorker(srv.URL, tok, awf.URL))
+	w.skipFile, w.receivedFile = skip, filepath.Join(dir, "received.json")
+	w.drain(context.Background())
+	if got := find(t, srv.q, review.ID); got.State != jobs.Pending {
+		t.Errorf("skipped job = %+v, want still pending for another worker", got)
+	}
+	if got := find(t, srv.q, fix.ID); got.State != jobs.Done {
+		t.Errorf("other workflow = %+v, want done", got)
+	}
+	saved := loadSeen(w.receivedFile)
+	if s := saved["org/app review-pr"]; s == nil || s.Skipped != 1 || s.Taken != 0 {
+		t.Errorf("review-pr seen = %+v", s)
+	}
+	if s := saved["org/app fix-ci"]; s == nil || s.Taken != 1 {
+		t.Errorf("fix-ci seen = %+v", s)
+	}
+}

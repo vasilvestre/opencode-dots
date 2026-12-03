@@ -16,6 +16,9 @@ const FEATURES = [
   ["sync", t("repos.sync"), t("repos.keep_the_local_checkout_fast")],
 ];
 
+// The job name each switch starts, to match what the server queued for this machine's worker.
+const WORKFLOW = { review: "review-pr", reply: "reply-pr", fix_issue: "fix-issue", fix_ci: "fix-ci", tend: "tend-repo" };
+
 // ghPath encodes each segment of owner/name before it goes into a URL.
 const ghPath = (name) => name.split("/").map(encodeURIComponent).join("/");
 
@@ -30,7 +33,7 @@ const GROUPS = [
 ];
 
 export function mountRepos(el, arg) {
-  const state = { cfg: null, clones: null, projects: new Map(), rules: new Map(), filter: "", sel: "", error: "" };
+  const state = { wl: { skip: [], received: {} }, cfg: null, clones: null, projects: new Map(), rules: new Map(), filter: "", sel: "", error: "" };
   let chain = Promise.resolve(); // one write at a time, in click order
 
   const search = h("input", {
@@ -368,6 +371,39 @@ export function mountRepos(el, arg) {
 
   // One line per thing the dot does: a switch, what it is, when it runs, and the next step when
   // something is missing (a clone, the tend pass) instead of a silent gray box.
+  // What the server sent this machine's worker for this switch, and whether this machine leaves it
+  // alone. Both are local facts (the worker's own files): the server is told nothing. When the switch
+  // is on here too and the server also sends jobs, two watchers see the same event: nothing stops both
+  // from acting, so say so.
+  function serverBits(row, key, on) {
+    const wf = WORKFLOW[key];
+    if (!wf) return null;
+    const repo = row.name.toLowerCase();
+    const seen = state.wl.received[`${repo} ${wf}`];
+    const left = state.wl.skip.includes(repo) || state.wl.skip.includes(`${repo} ${wf}`);
+    const count = (seen?.taken || 0) + (seen?.skipped || 0);
+    if (!count && !left) return null;
+    const toggle = h("button", {
+      class: "btn ghost sm", title: t("repos.srv_skip_hint"),
+      onclick: () => skipJobs(row, wf, !state.wl.skip.includes(`${repo} ${wf}`)),
+    }, left ? t("repos.srv_resume") : t("repos.srv_skip"));
+    return h("span", { class: "row", style: { gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" } },
+      count ? h("span", { class: "badge ok", title: seen.last ? new Date(seen.last).toLocaleString() : "" }, t("repos.srv_received", [count])) : null,
+      left ? h("span", { class: "badge warn" }, t("repos.srv_left")) : null,
+      on && count ? h("span", { class: "badge warn", title: t("repos.srv_twice_hint") }, t("repos.srv_twice")) : null,
+      toggle);
+  }
+
+  async function skipJobs(row, workflow, skip) {
+    try {
+      const res = await postJSON("/api/worker-local", { repo: row.name, workflow, skip });
+      state.wl.skip = res.skip;
+      render();
+    } catch (err) {
+      toast(err.body?.error || err.message, { tone: "err", timeout: 9000 });
+    }
+  }
+
   function featureRow(row, key) {
     const tend = row.features.tend;
     const f = row.features[key] || {}; // auto_merge is a tend setting, not a feature of its own
@@ -392,6 +428,7 @@ export function mountRepos(el, arg) {
         h("b", {}, labelOf(key)),
         h("div", { class: "muted" }, blocked || (when_ ? t("repos.runs_on", [when_]) : hintOf(key)))),
       action,
+      serverBits(row, key, on),
       hasRules ? h("button", {
         class: `btn ghost sm${f.custom ? " custom" : ""}`,
         title: t("repos.choose_when_it_runs"),
@@ -475,6 +512,7 @@ export function mountRepos(el, arg) {
       const projects = (await getJSON("/api/checkouts").catch(() => ({ projects: [] }))).projects;
       state.projects = new Map(projects.map((p) => [p.repo, p]));
       state.clones = new Set(projects.filter((p) => p.state === "found").map((p) => p.repo));
+      state.wl = await getJSON("/api/worker-local").catch(() => ({ skip: [], received: {} }));
       state.error = "";
     } catch (err) {
       state.cfg = null;
