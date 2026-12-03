@@ -13,6 +13,7 @@ Long agent prompts live in `prompts/`; a step loads one with `prompt_file: "{{.a
 | `tend-repo` | `bin/tend`, daily | yes, one per repo | yes, through a pull request |
 | `fix-issue` | `awf-gh`, on `issue-labeled` | yes, one per issue | yes, one branch per issue |
 | `fix-ci` | `awf-gh`, on `checks-failed` | yes, one per red commit | yes, on your own pull request branch |
+| `rebase-pr` | `bin/rebase-conflicts` (tick, 10 min) | yes, one per conflicting head | yes, force-with-lease on your own pull request branch |
 | `ask-pr` | the Ask button on a pull request card | yes, one per message | no |
 | `publish-held` | the Release button, or by hand | no | what the held record says, once a person releases it ([publish-held.md](publish-held.md)) |
 | `file-upstream` | `tend-repo`, or by hand | yes | no: it files an issue on an upstream repository ([upstream.md](upstream.md)) |
@@ -91,7 +92,7 @@ through `GET /api/models` and `PUT /api/models`. Its role mapping is fixed:
 
 | Preset | Roles |
 | --- | --- |
-| `light` | `ask-pr/model`, `fix-ci/model`, `_classify-item/model`, `reply-pr/model`, `review-pr/address_model` |
+| `light` | `ask-pr/model`, `fix-ci/model`, `rebase-pr/model`, `_classify-item/model`, `reply-pr/model`, `review-pr/address_model` |
 | `default` | `_fix-issue-owned/model`, `_fix-issue-external/model`, `tend-repo/model`, `review-pr/review_model` |
 | `claude_default` | `review-pr/claude_review_model` |
 | `claude_light` | `review-pr/claude_address_model` |
@@ -649,3 +650,15 @@ $EDITOR repos.yaml; make repos  # tend: true on the repositories to tend
 bin/tend                         # one pass, by hand
 systemctl --user enable --now dots-tend.timer
 ```
+
+## rebase-pr
+
+Rebases one of your own pull requests that conflicts with its base, and pushes it back with
+`--force-with-lease` (the lease is the head the run started from, so a push made meanwhile is never lost).
+`awf-gh` has no conflict event, so `bin/rebase-conflicts` (a tick task) lists your open pull requests with
+`mergeable == CONFLICTING` in the repositories of `awf-gh.yaml` and posts the workflow, once per head commit.
+
+Shell runs the rebase; the agent is spent only on a stop with conflict markers and edits only the listed files.
+Shell then continues the rebase (at most 10 stops), refuses leftover markers, and pushes behind
+`bin/publish-gate push`. A conflict that needs a product decision writes `stuck.md` and a Discord notice. Skips: not
+open, not your branch, `main`/`master`, no conflict, a human claim (ADR 0026). Role `rebase-pr/model` is a `light` preset.

@@ -631,6 +631,7 @@ export default {
   "steps.fetch_pr": "Fetch PR",
   "steps.file_issues": "File issues",
   "steps.fix_ci": "Fix CI",
+  "steps.resolve_conflicts": "Resolve conflicts",
   "steps.fix_findings": "Fix findings",
   "steps.fix_issue": "Fix issue",
   "steps.fix_issue_upstream": "Fix issue (upstream)",

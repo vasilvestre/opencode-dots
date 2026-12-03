@@ -11,6 +11,7 @@ rules for editing them.
 | `tend-repo.yaml` | `bin/tend`, daily | yes, one PR |
 | `fix-issue.yaml` | `awf-gh`: issue-labeled | yes, one branch; on my fork when I cannot write upstream |
 | `fix-ci.yaml` | `awf-gh`: checks-failed | yes, on your own PR branch |
+| `rebase-pr.yaml` | `bin/rebase-conflicts` (tick) | yes, force-with-lease on your own PR branch |
 | `ask-pr.yaml` | the dashboard's Ask button, one per message | no |
 
 ## HIDDEN WORKFLOWS
@@ -39,7 +40,7 @@ rules for editing them.
 
 - The tracked root `model-presets.yaml` uses version 1. It holds four required presets (`light`,
   `default`, `claude_light`, `claude_default`) plus optional per-role overrides (ADR 0052).
-- The fixed mapping assigns `ask-pr/model`, `fix-ci/model`, `_classify-item/model`, `reply-pr/model` and
+- The fixed mapping assigns `ask-pr/model`, `fix-ci/model`, `rebase-pr/model`, `_classify-item/model`, `reply-pr/model` and
   `review-pr/address_model` to `light`. It assigns `_fix-issue-owned/model`, `_fix-issue-external/model`,
   `tend-repo/model` and `review-pr/review_model` to `default`. The claude pair covers
   `review-pr/claude_review_model` and `review-pr/claude_address_model`.

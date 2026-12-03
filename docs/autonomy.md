@@ -112,6 +112,7 @@ At `propose`, when the push of `fix-issue` is held the same step also writes the
 | `review-pr` | `post` (comment), `push`, `automerge` (merge) |
 | `reply-pr` | `push`, `post` (comment) |
 | `fix-ci` | `push` |
+| `rebase-pr` | `push` |
 | `fix-issue` | `push`, `open-pr`, the issue comment in `push` and `notify` |
 | `file-upstream` | `file` (`file-issue`, on an upstream repository) |
 | `tend-repo` | `file` (issue, as comment), `patch` (push, open-pr), merge; the nested `review-pr` run receives the same ceiling |
