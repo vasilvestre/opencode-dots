@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"opencode-dots/internal/atomicfile"
+	"opencode-dots/internal/repos"
 )
 
 type job struct {
@@ -57,6 +58,7 @@ type worker struct {
 	servedFile   string   // the repositories this worker serves, for the local dashboard; empty: not kept
 	hintsFile    string   // where the team's folder suggestions are kept for bin/where; empty: not kept
 	whereBin     string   // bin/where, to say where a missing project should go; empty: no advice
+	reposFile    string   // this machine's repos.yaml, whose agent choice fills an open job (ADR 0063); empty: not read
 	skipFile     string   // jobs this machine never claims, see local.go; empty: none
 	receivedFile string   // what the server sent this machine, for the local dashboard; empty: not kept
 	received     map[string]*seen
@@ -75,6 +77,7 @@ func main() {
 	served := flag.String("served-file", cmp.Or(os.Getenv("DOTS_SERVED"), filepath.Join(home, ".config", "dots", "served")), "where the repositories this worker serves are listed, for the local dashboard (empty: not kept)")
 	skip := flag.String("skip-file", cmp.Or(os.Getenv("DOTS_SKIP"), filepath.Join(home, ".config", "dots", "skip")), "jobs this machine never claims: owner/name or owner/name workflow per line (empty: none)")
 	receivedF := flag.String("received-file", cmp.Or(os.Getenv("DOTS_RECEIVED"), filepath.Join(home, ".config", "dots", "received.json")), "where what the server sent this machine is counted, for the local dashboard (empty: not kept)")
+	reposF := flag.String("repos-file", cmp.Or(os.Getenv("DOTS_REPOS_FILE"), defaultReposFile()), "this machine's repos.yaml: its agent choice fills a job that leaves the agent open (empty: not read)")
 	agentsFlag := flag.String("agents", os.Getenv("DOTS_AGENTS"), "agent CLIs this machine runs, comma separated: claude, opencode (empty: those found on PATH, the first listed is used for a job that leaves the choice open)")
 	once := flag.Bool("once", false, "claim and run what is pending, then stop")
 	flag.Parse()
@@ -98,7 +101,7 @@ func main() {
 	w.poll = *poll
 	w.hintsFile = *hints
 	w.servedFile = *served
-	w.skipFile, w.receivedFile = *skip, *receivedF
+	w.skipFile, w.receivedFile, w.reposFile = *skip, *receivedF, *reposF
 	w.received = loadSeen(w.receivedFile)
 	if exe, err := os.Executable(); err == nil {
 		w.whereBin = filepath.Join(filepath.Dir(exe), "where")
@@ -525,14 +528,43 @@ func agentList(flagValue string, look func(string) (string, error)) []string {
 	return out
 }
 
-// withAgent fills a job that leaves the agent open ("provider: any") with the first agent this
-// machine runs. Every other input goes through as it is.
+// defaultReposFile is the repos.yaml of the checkout this binary was built in (<checkout>/bin/worker).
+func defaultReposFile() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(filepath.Dir(exe)), repos.SourceFile)
+}
+
+// withAgent fills a job that leaves the agent open ("provider: any"): see chooseAgent. Every other
+// input goes through as it is, and a job that names its agent is never changed.
 func (w *worker) withAgent(inputs map[string]any) map[string]any {
 	if p, _ := inputs["provider"].(string); p != "any" || len(w.agents) == 0 {
 		return inputs
 	}
+	repo, _ := inputs["repo"].(string)
+	agent, why := w.chooseAgent(repo)
+	w.log.Printf("agent for %s: %s (%s)", repo, agent, why)
 	out := make(map[string]any, len(inputs))
 	maps.Copy(out, inputs)
-	out["provider"] = w.agents[0]
+	out["provider"] = agent
 	return out
+}
+
+// chooseAgent is ADR 0063: the owner's own repos.yaml first (the repository's choice, then
+// defaults.provider), among the agents this machine runs, else the first agent of its list.
+func (w *worker) chooseAgent(repo string) (agent, why string) {
+	if w.reposFile != "" {
+		prefs, err := repos.PreferredAgents(w.reposFile, repo)
+		if err != nil {
+			w.log.Printf("repos.yaml not used for the agent (%v)", err)
+		}
+		for _, p := range prefs {
+			if slices.Contains(w.agents, p.Agent) {
+				return p.Agent, p.Source
+			}
+		}
+	}
+	return w.agents[0], "first agent of this machine's list"
 }
