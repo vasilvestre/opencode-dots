@@ -25,7 +25,9 @@ It shows:
   Waiting and Done (merged or closed, folded after five). An item joins the
   review and reply artifacts (`state/reviews/`, `state/replies/`: title, state,
   author) with the runs whose target is `owner/repo#N`; a click unfolds its
-  runs, the review, the reply and the diff. The full run table stays below as
+  runs, the review, the reply and the diff. The state of a pull request is
+  refreshed from GitHub every ten minutes by `bin/pr-states` (a `pr-state` file
+  beside the artifact), so a merge shows without another run. The full run table stays below as
   "All runs"
 - Ask on a reviewed or answered pull request: a conversation with the agent,
   kept in `state/asks/<owner>/<repo>/pr<N>/thread.md`, which answers one

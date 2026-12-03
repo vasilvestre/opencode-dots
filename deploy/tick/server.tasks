@@ -2,6 +2,7 @@
 health         10m  120  bin/health-check
 workspace-sync 15m  120  [ -f "$HOME/.config/dots/workspace.env" ] || exit 0; set -a; . "$HOME/.config/dots/workspace.env"; set +a; bin/workspace sync
 awf-gh         2m   180  bin/awf-gh-run
+pr-states      10m  120  bin/pr-states
 sandbox-prune  1d   300  bin/sandbox-prune
 jira-take      5m   120  [ -f "$HOME/.config/dots/jira.env" ] || exit 0; set -a; . "$HOME/.config/dots/jira.env"; set +a; bin/jira-take
 jira-follow    5m   120  [ -f "$HOME/.config/dots/jira.env" ] || exit 0; set -a; . "$HOME/.config/dots/jira.env"; set +a; bin/jira-follow
