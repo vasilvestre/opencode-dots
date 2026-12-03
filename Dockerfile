@@ -38,7 +38,6 @@ FROM debian:stable-slim
 ARG TARGETARCH=amd64
 # 0 = skip tower, 1 = include it. The version and its checksums live in deploy/versions.env.
 ARG WITH_TOWER=0
-COPY deploy/versions.env /tmp/versions.env
 
 ENV DEBIAN_FRONTEND=noninteractive \
     HOME=/home/agent \
@@ -64,6 +63,7 @@ RUN set -eux; \
 # and a daemon that spins at 100% CPU once fixed the idle watcher (v0.1.1).
 # The pin and one checksum per architecture come from deploy/versions.env; a tarball that
 # does not match its checksum fails the build instead of being installed.
+COPY deploy/versions.env /tmp/versions.env
 RUN set -eux; \
     if [ "${WITH_TOWER}" = "1" ]; then \
       . /tmp/versions.env; \
