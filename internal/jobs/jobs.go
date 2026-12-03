@@ -141,14 +141,17 @@ func (q *Queue) save() {
 	_ = atomicfile.Write(q.path, raw, 0o600) // the queue is rewritten on the next change
 }
 
-// settle moves what time has overtaken: an old pending job expires, an old finished one goes. The
-// caller holds q.mu.
+// settle moves what time has overtaken: an old pending job expires, a lease that ran out at the cap
+// gives up, an old finished one goes. The caller holds q.mu.
 func (q *Queue) settle() {
 	now := q.Now()
 	for id, j := range q.jobs {
 		switch {
 		case j.State == Pending && now.Sub(j.Created) > q.PendingTTL:
 			j.State, j.Finished, j.Note = Expired, now, "no worker took it in time"
+		case q.claimable(j) && j.Attempts >= MaxAttempts:
+			j.State, j.By, j.Lease, j.Finished = Failed, "", time.Time{}, now
+			j.Note = fmt.Sprintf("gave up after %d attempts", MaxAttempts)
 		case j.State != Pending && j.State != Taken && now.Sub(j.Finished) > q.Keep:
 			delete(q.jobs, id)
 		}
@@ -262,12 +265,6 @@ func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (J
 		q.save()
 		return *j, nil
 	case q.claimable(j):
-		if j.Attempts >= MaxAttempts {
-			j.State, j.By, j.Finished = Failed, "", q.Now()
-			j.Note = fmt.Sprintf("gave up after %d attempts", MaxAttempts)
-			q.save()
-			return Job{}, ErrTaken // every worker build skips it, and the owner's queue shows it failed
-		}
 		j.State, j.By, j.Lease, j.Note = Taken, by, q.Now().Add(q.Lease), ""
 		j.Attempts++
 		q.save()
