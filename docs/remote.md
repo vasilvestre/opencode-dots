@@ -156,7 +156,10 @@ and, for the price and the log of a run, their dashboard, both on their own loop
 3. Give the dashboard the second port, for cost and logs, in `systemd/dots-dashboard.env`:
    `DOTS_EXECUTOR_DASHBOARDS=NAME=http://127.0.0.1:8111`, then restart `dots-dashboard`.
 
-An instance that is down keeps its last answer on the page, with its runs marked unknown. A tunnel needs
+An instance that is down keeps its last answer on the page, but its running runs are not drawn: a timeout
+or a 502 is not proof of a restart. Once it answers again, a run that was running and is in neither its
+live list nor its history is listed as failed with `interrupted by a restart of <name>`; awf v0.12.0 does
+not record such a run in history itself. A tunnel needs
 SSH access to the instance, so an instance you only reach by SSH (the company one) is fine; do not put it
 on your personal tailnet for this. Check a local port is free first (`ss -ltn`): a port already in use
 makes the tunnel fail with "Address already in use".

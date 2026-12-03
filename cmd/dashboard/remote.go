@@ -66,10 +66,12 @@ func (d *dash) pollExecutors() {
 		snap.Name, snap.Checked = name, time.Now().UTC().Format(time.RFC3339)
 		execs, okE := fetchAwfList(base+"/api/executions", "executions")
 		hist, okH := fetchAwfList(base+"/api/history?limit=50", "entries")
+		was := snap
 		snap.Up = okE && okH
 		if snap.Up {
 			snap.Executions, snap.Entries = execs, hist
 			linkRemote(&snap)
+			snap.Entries = append(snap.Entries, interrupted(was, snap)...)
 			priceRemote(&snap, d.execDash[name])
 			if os.MkdirAll(filepath.Dir(d.snapshotFile(name)), 0o755) == nil {
 				if b, err := json.Marshal(snap); err == nil {
@@ -141,6 +143,55 @@ func runKey(workflow, started any) string {
 	return str(workflow) + "|" + s
 }
 
+const interruptedPrefix = "interrupted by a restart of "
+
+// interrupted lists runs that were running in the last answer but are in
+// neither list now that the executor answers again. awf keeps a running
+// execution only in memory, so such a run was killed by that executor's
+// restart. A failed poll is not a restart, so this runs only when it answers.
+// Rows added earlier stay until awf records the run in its history.
+func interrupted(was, now remoteSnapshot) []map[string]any {
+	seen := map[string]bool{}
+	for _, list := range [][]map[string]any{now.Executions, now.Entries, was.Entries} {
+		for _, e := range list {
+			if id := str(e["execution_id"]); id != "" {
+				seen[id] = true
+			}
+		}
+	}
+	var out []map[string]any
+	present := map[string]bool{}
+	for _, e := range now.Entries {
+		if id := str(e["execution_id"]); id != "" {
+			present[id] = true
+		}
+	}
+	for _, e := range was.Entries {
+		if !strings.HasPrefix(str(e["error"]), interruptedPrefix) {
+			continue
+		}
+		if id := str(e["execution_id"]); id != "" && !present[id] {
+			present[id] = true
+			out = append(out, e)
+		}
+	}
+	for _, e := range was.Executions {
+		if !strings.EqualFold(str(e["status"]), "running") {
+			continue
+		}
+		id := str(e["execution_id"])
+		if id == "" || seen[id] {
+			continue
+		}
+		c := make(map[string]any, len(e)+2)
+		maps.Copy(c, e)
+		c["status"] = "failed"
+		c["error"] = interruptedPrefix + now.Name
+		out = append(out, c)
+	}
+	return out
+}
+
 func str(v any) string {
 	s, _ := v.(string)
 	return s
@@ -170,7 +221,7 @@ func (d *dash) remoteRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 // tagged copies a record and names its executor. A run listed as running by an
-// executor that is now down is not running: the answer is stale.
+// executor that is now down is not known to be running: the answer is stale.
 func tagged(e map[string]any, executor string, up bool) map[string]any {
 	c := make(map[string]any, len(e)+2)
 	maps.Copy(c, e)

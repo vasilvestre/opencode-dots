@@ -129,7 +129,7 @@ export function mountActivity(el) {
       state.routing = new Map((logsRes || []).filter((l) => l.provider).map((l) => [l.execution_id, { provider: l.provider, route: l.route }]));
       // Runs of an executor (another machine's awf) sit beside the local ones.
       state.history = attachLogIds(histRes.body?.entries || [], logsRes || [])
-        .concat(state.remote.entries.map((e) => ({ ...e, logId: e.execution_id, rounds: [], cost: e.cost || 0, target: e.target || "", models: null, kind: e.kind || "", routing: e.provider ? { provider: e.provider, route: e.route } : null })))
+        .concat([...state.remote.entries, ...state.remote.executions.filter((e) => ["completed", "failed", "cancelled"].includes(e.status) && !state.remote.entries.some((h) => h.execution_id === e.execution_id))].map((e) => ({ ...e, logId: e.execution_id, rounds: [], cost: e.cost || 0, target: e.target || "", models: null, kind: e.kind || "", routing: e.provider ? { provider: e.provider, route: e.route } : null })))
         .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
       // Workflows named _x are called by another one; the caller's row stands for them.
       state.history = state.history.filter((e) => !isHelper(e.workflow_name));
@@ -476,7 +476,8 @@ export function mountActivity(el) {
         e.executor ? h("span", { class: "badge", title: t("activity.ran_on_another_machine_s") }, ` ${e.executor}`) : null,
         e.target ? h("span", { class: "muted", title: t("activity.target_guessed_from_the_run") }, ` ${e.target}`) : null,
         e.routing?.provider ? h("span", { class: "chips", style: { display: "inline-flex", marginLeft: "6px" } }, routingChips(e.routing)) : null),
-      h("td", {}, h("span", { class: `badge ${e.status}` }, ts(e.status))),
+      h("td", {}, h("span", { class: `badge ${e.status}` }, ts(e.status)),
+        e.error ? h("span", { class: "badge failed", title: e.error }, e.error) : null),
       h("td", { class: "num muted", title: when(e.started_at) }, ago(e.started_at)),
       h("td", { class: "num" }, dur(e.duration_ms)),
       h("td", { class: "num" }, costCell(e)),
@@ -840,6 +841,7 @@ export function mountActivity(el) {
         ? h("div", { class: "act-runs" }, it.runs.map((e) => h("div", { class: "act-run" },
           h("b", {}, e.workflow_name),
           h("span", { class: `badge ${e.status}` }, ts(e.status)),
+          e.error ? h("span", { class: "badge failed", title: e.error }, e.error) : null,
           e.executor ? h("span", { class: "badge", title: t("activity.ran_on_another_machine_s") }, e.executor) : null,
           h("span", { class: "muted num", title: when(e.started_at) }, ago(e.started_at)),
           h("span", { class: "muted num" }, e.status === "running" ? "" : dur(e.duration_ms)),
