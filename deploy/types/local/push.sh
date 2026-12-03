@@ -30,7 +30,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 log "building bin/repos and bin/dashboard here"
 CGO_ENABLED=0 go build -o "$out/repos" ./cmd/repos
-go build -o "$out/dashboard" ./cmd/dashboard
+go build -ldflags "-X main.version=$(git describe --tags --always --dirty 2>/dev/null)" -o "$out/dashboard" ./cmd/dashboard
 CGO_ENABLED=0 go build -o "$out/health" ./cmd/health
 
 ssh_opts=(-o BatchMode=yes)
