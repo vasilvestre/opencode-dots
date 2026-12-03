@@ -76,6 +76,7 @@ type item struct {
 	Title  string `json:"title"`
 	Author string `json:"author"`
 	URL    string `json:"url"`
+	Closes []string `json:"closes,omitempty"` // issue numbers the pull request closes
 	Head   string `json:"head,omitempty"` // the pull request's head commit, which a review is keyed on
 }
 
