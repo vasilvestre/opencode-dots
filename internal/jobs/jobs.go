@@ -1,7 +1,8 @@
 // Package jobs is the queue between a server that watches GitHub and the workers that run the
 // work (ADR 0031, ADR 0042). The watcher posts a run the way it posts to awf; the queue keeps it
 // until a worker claims it, so a worker that is off delays a job and never loses it. A claim is a
-// lease the worker renews with a heartbeat: a worker that disappears gives the job back.
+// lease the worker renews with a heartbeat: a worker that disappears gives the job back, and one
+// that stops releases it (ADR 0064).
 package jobs
 
 import (
@@ -9,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,6 +42,10 @@ var (
 	ErrNotYours  = errors.New("jobs: this job is held by another worker")
 )
 
+// MaxAttempts is how many times a job is handed out before the queue gives up on it (ADR 0064): a
+// release and an expired lease both count, so a job that itself kills its worker cannot loop.
+const MaxAttempts = 3
+
 // Job is one run to do.
 type Job struct {
 	ID       string         `json:"id"`
@@ -49,6 +55,7 @@ type Job struct {
 	Inputs   map[string]any `json:"inputs"`
 	Created  time.Time      `json:"created"`
 	State    State          `json:"state"`
+	Attempts int            `json:"attempts,omitempty"` // how many times it was claimed
 	By       string         `json:"by,omitempty"`
 	Lease    time.Time      `json:"lease,omitzero"` // a taken job whose lease has passed is claimable again
 	Finished time.Time      `json:"finished,omitzero"`
@@ -108,7 +115,7 @@ func (q *Queue) find(id string) (*Job, error) {
 	return j, nil
 }
 
-// held is the job when by holds it (a taken one, or one cancelled under them). The caller holds q.mu.
+// held is the job when by holds it in one of these states. The caller holds q.mu.
 func (q *Queue) held(id, by string, states ...State) (*Job, error) {
 	j, err := q.find(id)
 	if err != nil {
@@ -134,14 +141,17 @@ func (q *Queue) save() {
 	_ = atomicfile.Write(q.path, raw, 0o600) // the queue is rewritten on the next change
 }
 
-// settle moves what time has overtaken: an old pending job expires, an old finished one goes. The
-// caller holds q.mu.
+// settle moves what time has overtaken: an old pending job expires, a lease that ran out at the cap
+// gives up, an old finished one goes. The caller holds q.mu.
 func (q *Queue) settle() {
 	now := q.Now()
 	for id, j := range q.jobs {
 		switch {
 		case j.State == Pending && now.Sub(j.Created) > q.PendingTTL:
 			j.State, j.Finished, j.Note = Expired, now, "no worker took it in time"
+		case q.claimable(j) && j.Attempts >= MaxAttempts:
+			j.State, j.By, j.Lease, j.Finished = Failed, "", time.Time{}, now
+			j.Note = fmt.Sprintf("gave up after %d attempts", MaxAttempts)
 		case j.State != Pending && j.State != Taken && now.Sub(j.Finished) > q.Keep:
 			delete(q.jobs, id)
 		}
@@ -225,7 +235,8 @@ func (q *Queue) Pending(repos map[string]bool, agents ...string) []Job {
 // Claim gives the job to by, if it is still free and one of the worker's repositories. The first
 // claim wins; a claim whose lease ran out can be taken over. The holder claiming again renews its
 // lease (the heartbeat) and gets the job back, whose State is Cancelled when the watcher cancelled
-// the run: the worker must then stop it.
+// the run: the worker must then stop it. A job handed out MaxAttempts times ends failed instead and
+// the claim that finds it so gets ErrTaken (ADR 0064).
 func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -249,12 +260,49 @@ func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (J
 		return *j, nil // the worker sees Cancelled and stops its run
 	case q.paused(j.Repo):
 		return Job{}, ErrPaused
-	case j.By == by && j.State == Taken, q.claimable(j):
+	case j.By == by && j.State == Taken:
+		j.Lease, j.Note = q.Now().Add(q.Lease), ""
+		q.save()
+		return *j, nil
+	case q.claimable(j):
 		j.State, j.By, j.Lease, j.Note = Taken, by, q.Now().Add(q.Lease), ""
+		j.Attempts++
 		q.save()
 		return *j, nil
 	}
 	return Job{}, ErrTaken
+}
+
+// Release gives back a job by holds without finishing it: it returns to pending, without owner or
+// lease, and the next claim starts it again (ADR 0064). A worker that stops uses it, so a restart
+// costs a second run and not a lost job. Like Claim, it is refused for a repository the worker does
+// not serve, and the job's age restarts so the pending expiry does not count the run that was cut.
+// The price of the run that was cut is kept, so it still counts when the job ends later.
+func (q *Queue) Release(id, by string, repos map[string]bool, cost ...float64) (Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.settle()
+	j, err := q.held(id, by, Taken)
+	if err != nil {
+		return Job{}, err
+	}
+	if !repos[j.Repo] {
+		return Job{}, ErrForbidden
+	}
+	for _, c := range cost {
+		if c > 0 {
+			j.Cost += c
+		}
+	}
+	if j.Attempts >= MaxAttempts {
+		j.State, j.By, j.Lease, j.Finished = Failed, "", time.Time{}, q.Now()
+		j.Note = fmt.Sprintf("gave up after %d attempts", MaxAttempts)
+		q.save()
+		return *j, nil
+	}
+	j.State, j.By, j.Lease, j.Note, j.Created = Pending, "", time.Time{}, "", q.Now()
+	q.save()
+	return *j, nil
 }
 
 // Finish records the end of a claimed job: status is done or failed.
@@ -273,7 +321,7 @@ func (q *Queue) Finish(id, by string, status State, note string, cost float64) (
 	}
 	j.Finished, j.Note = q.Now(), note
 	if cost > 0 {
-		j.Cost = cost
+		j.Cost += cost
 	}
 	q.save()
 	return *j, nil

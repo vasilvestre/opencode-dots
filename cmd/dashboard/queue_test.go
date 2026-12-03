@@ -123,6 +123,9 @@ func TestQueueNeedsAWorkerTokenAndAnOwner(t *testing.T) {
 		if rec := workerDo(r, "POST", "/api/jobs/"+id+"/claim", tok, ""); rec.Code != 401 {
 			t.Errorf("claim with token %q = %d, want 401", tok, rec.Code)
 		}
+		if rec := workerDo(r, "POST", "/api/jobs/"+id+"/release", tok, ""); rec.Code != 401 {
+			t.Errorf("release with token %q = %d, want 401", tok, rec.Code)
+		}
 	}
 	// A visitor cannot enqueue or read the queue: it is the watcher's and the owner's.
 	if rec := ask(r.h, "POST", "/queue/api/workflows/local/review-pr/run", "visitor", r.cookie, `{"inputs":{"repo":"`+openRepo+`"}}`); rec.Code != 403 {
@@ -154,6 +157,44 @@ func TestQueueCancelStopsAPendingJobAndSignalsATaken(t *testing.T) {
 	}
 	if rec := ask(r.h, "DELETE", "/queue/api/executions/job-unknown", "owner", "", ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("cancelling an unknown id = %d, want 204 like awf", rec.Code)
+	}
+}
+
+func TestQueueReleaseGivesAJobBack(t *testing.T) {
+	r := workerRig(t)
+	ada, _ := issueToken(t, r, `{"label":"ada","repos":["`+openRepo+`"]}`)
+	bob, _ := issueToken(t, r, `{"label":"bob","repos":["`+openRepo+`"]}`)
+	id := enqueueRun(t, r, openRepo)
+	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/release", "", ""); rec.Code != 401 {
+		t.Fatalf("release without a token = %d, want 401", rec.Code)
+	}
+	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/release", ada, ""); rec.Code != 409 {
+		t.Fatalf("releasing a job nobody holds = %d, want 409", rec.Code)
+	}
+	workerDo(r, "POST", "/api/jobs/"+id+"/claim", ada, "")
+	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/release", bob, ""); rec.Code != 409 {
+		t.Fatalf("bob releasing ada's job = %d, want 409", rec.Code)
+	}
+	rec := workerDo(r, "POST", "/api/jobs/"+id+"/release", ada, `{"cost_usd":0.25}`)
+	if rec.Code != 200 {
+		t.Fatalf("release = %d %s", rec.Code, rec.Body)
+	}
+	var rel struct {
+		State    string
+		By       string
+		Attempts int
+		Cost     float64 `json:"cost_usd"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &rel)
+	if rel.State != "pending" || rel.By != "" || rel.Attempts != 1 || rel.Cost != 0.25 {
+		t.Fatalf("release = %+v, want pending with no owner and the price after one attempt", rel)
+	}
+	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/claim", ada, ""); rec.Code != 200 {
+		t.Fatalf("claim after the release = %d %s", rec.Code, rec.Body)
+	}
+	workerDo(r, "POST", "/api/jobs/"+id+"/release", ada, "")
+	if got := pendingIDs(t, r, bob); len(got) != 1 || got[0] != id {
+		t.Fatalf("another worker sees %v after the release, want [%s]", got, id)
 	}
 }
 

@@ -4,7 +4,8 @@
 //
 // It follows the hub (a nudge when a job arrives) and polls the queue too, so a missed message
 // delays a job and never loses it. It claims a job (the first claim wins), hands it to the local
-// awf, renews the claim while it runs, and reports how it ended.
+// awf, renews the claim while it runs, reports how it ended, and releases it when it is stopped
+// (ADR 0064).
 package main
 
 import (
@@ -42,6 +43,7 @@ type job struct {
 	Scope    string         `json:"scope"`
 	Workflow string         `json:"workflow"`
 	Inputs   map[string]any `json:"inputs"`
+	State    string         `json:"state"`
 }
 
 type worker struct {
@@ -205,6 +207,9 @@ func (w *worker) drain(ctx context.Context) {
 			if err != nil || code != http.StatusOK {
 				continue // another worker was first, or the job is gone
 			}
+			if claimed.State != "taken" {
+				continue // a cancelled claim is a stop signal, not a new run
+			}
 			w.noteSeen(claimed.Repo, claimed.Workflow, true, time.Now())
 			w.keepReceived()
 			w.execute(ctx, claimed)
@@ -218,16 +223,33 @@ func (w *worker) drain(ctx context.Context) {
 	}
 }
 
-// execute hands a claimed job to the local awf, keeps the claim alive, and reports the end.
+// execute hands a claimed job to the local awf, keeps the claim alive, and reports the end. A worker
+// that is stopped releases the job instead: it goes back to the queue for the next claim (ADR 0064).
 func (w *worker) execute(ctx context.Context, j job) {
 	w.log.Printf("took %s: %s/%s for %s", j.ID, j.Scope, j.Workflow, j.Repo)
 	w.adviseIfMissing(ctx, j.Repo)
 	status, note, execID := "failed", "", ""
+	released := false
 	defer func() {
-		// Report even when the worker is stopping: the server must hear that it is not coming back.
+		// Report even when the worker is stopping: the server must hear that it is not coming back,
+		// or that the job is free again.
 		fin, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
-		body := map[string]any{"status": status, "note": note, "cost_usd": w.runPrice(fin, execID)}
+		price := w.runPrice(fin, execID)
+		if released {
+			var back job
+			code, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/release", map[string]any{"cost_usd": price}, &back)
+			switch {
+			case err != nil:
+				w.log.Printf("could not release %s: %v", j.ID, err)
+			case code != http.StatusOK:
+				w.log.Printf("could not release %s: server answered %d", j.ID, code)
+			default:
+				w.log.Printf("%s released, now %s: the worker was stopped", j.ID, back.State)
+			}
+			return
+		}
+		body := map[string]any{"status": status, "note": note, "cost_usd": price}
 		if _, err := w.call(fin, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/finish", body, nil); err != nil {
 			w.log.Printf("could not report %s: %v", j.ID, err)
 		}
@@ -235,6 +257,10 @@ func (w *worker) execute(ctx context.Context, j job) {
 	}()
 	id, err := w.startRun(ctx, j)
 	if err != nil {
+		if ctx.Err() != nil {
+			released = true // the worker was stopped before the run started: give the job back
+			return
+		}
 		note = err.Error()
 		return
 	}
@@ -247,7 +273,7 @@ func (w *worker) execute(ctx context.Context, j job) {
 		select {
 		case <-ctx.Done():
 			w.cancelRun(context.WithoutCancel(ctx), id)
-			note = "the worker was stopped"
+			released = true
 			return
 		case <-hb.C:
 			var r struct{ Cancelled bool }
@@ -319,10 +345,14 @@ func (w *worker) runStatus(ctx context.Context, id string) (string, error) {
 
 // runPrice is what the run spent, read from the local dashboard, which prices the run's own log.
 // A missing dashboard or run gives 0: the server then shows the run as unpriced, never as free.
+// Its own short deadline keeps a hanging dashboard from eating the budget the caller needs
+// to report how the job ended.
 func (w *worker) runPrice(ctx context.Context, execID string) float64 {
 	if w.dashboard == "" || execID == "" {
 		return 0
 	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, w.dashboard+"/api/cost?id="+url.QueryEscape(execID), nil)
 	resp, err := w.client.Do(req)
 	if err != nil {

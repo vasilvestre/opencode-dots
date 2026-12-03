@@ -77,6 +77,18 @@ func newFakeServer(t *testing.T) *fakeServer {
 		}
 		w.Write([]byte(`{"status":"ok"}`))
 	}))
+	mux.HandleFunc("POST /api/jobs/{id}/release", auth(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Cost float64 `json:"cost_usd"`
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		j, err := f.q.Release(r.PathValue("id"), r.Header.Get("X-Worker-Instance"), f.repos, in.Cost)
+		if err != nil {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		json.NewEncoder(w).Encode(j)
+	}))
 	f.hub = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer hubtok" || len(r.URL.Query()["match"]) == 0 {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -222,6 +234,141 @@ func TestAWorkerStopsARunTheWatcherCancelled(t *testing.T) {
 	if got := find(t, srv.q, j.ID); got.State != jobs.Cancelled {
 		t.Fatalf("job = %+v", got)
 	}
+}
+
+func TestAStoppedWorkerReleasesItsJobAndCancelsTheRun(t *testing.T) {
+	srv, awf := newFakeServer(t), newFakeAWF(t, "running")
+	dash := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"cost":0.25}`))
+	}))
+	defer dash.Close()
+	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
+	w := fast(newWorker(srv.URL, tok, awf.URL))
+	w.dashboard = dash.URL
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.drain(ctx)
+	started := time.Now().Add(3 * time.Second)
+	for {
+		awf.mu.Lock()
+		ran := len(awf.runs) > 0
+		awf.mu.Unlock()
+		if ran {
+			break
+		}
+		if time.Now().After(started) {
+			t.Fatal("the worker started no run")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := find(t, srv.q, j.ID); got.State == jobs.Pending {
+			if got.By != "" {
+				t.Fatalf("a released job keeps its owner: %+v", got)
+			}
+			if got.Cost != 0.25 {
+				t.Fatalf("the cut run's price was lost: %+v", got)
+			}
+			awf.mu.Lock()
+			defer awf.mu.Unlock()
+			if awf.cancels != 1 {
+				t.Fatalf("the local run was cancelled %d times, want 1", awf.cancels)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the stopped worker left the job %+v, want it released", find(t, srv.q, j.ID))
+}
+
+func TestAStoppedWorkerReleasesItsJobWhenThePriceLookupHangs(t *testing.T) {
+	srv, awf := newFakeServer(t), newFakeAWF(t, "running")
+	dash := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done() // a slow or stopped dashboard holds the price request open
+	}))
+	defer dash.Close()
+	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
+	w := fast(newWorker(srv.URL, tok, awf.URL))
+	w.dashboard = dash.URL
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.drain(ctx)
+	started := time.Now().Add(3 * time.Second)
+	for {
+		awf.mu.Lock()
+		ran := len(awf.runs) > 0
+		awf.mu.Unlock()
+		if ran {
+			break
+		}
+		if time.Now().After(started) {
+			t.Fatal("the worker started no run")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := find(t, srv.q, j.ID); got.State == jobs.Pending && got.By == "" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the hanging price lookup left the job %+v, want it released", find(t, srv.q, j.ID))
+}
+
+func TestAJobThatUsedItsAttemptsStartsNoRun(t *testing.T) {
+	srv, awf := newFakeServer(t), newFakeAWF(t, "completed")
+	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
+	for range jobs.MaxAttempts {
+		if _, err := srv.q.Claim(j.ID, "ada", srv.repos); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := srv.q.Release(j.ID, "ada", srv.repos); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fast(newWorker(srv.URL, tok, awf.URL)).drain(context.Background())
+	awf.mu.Lock()
+	defer awf.mu.Unlock()
+	if len(awf.runs) != 0 {
+		t.Fatalf("awf ran the job %d times after the cap, want none", len(awf.runs))
+	}
+	if got := find(t, srv.q, j.ID); got.State != jobs.Failed || !strings.Contains(got.Note, "gave up") {
+		t.Fatalf("job = %+v, want failed with the give-up note", got)
+	}
+}
+
+func TestAWorkerStoppedBeforeTheRunStartsReleasesItsJob(t *testing.T) {
+	srv := newFakeServer(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var enter sync.Once
+	awf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		enter.Do(func() { close(entered) })
+		<-release
+	}))
+	defer func() { close(release); awf.Close() }()
+	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
+	w := fast(newWorker(srv.URL, tok, awf.URL))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.drain(ctx)
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the worker never asked awf to start the run")
+	}
+	cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := find(t, srv.q, j.ID); got.State == jobs.Pending && got.By == "" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the job was not released after a stop before the run: %+v", find(t, srv.q, j.ID))
 }
 
 func TestAWorkerWithABadTokenDoesNothing(t *testing.T) {
