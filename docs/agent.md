@@ -38,7 +38,9 @@ the sessions of the current directory only.
 ssh dots@server
 cd ~/dots/state
 ~/.opencode/bin/opencode session list -n 20
-~/.opencode/bin/opencode session export <session-id> > /tmp/session.json
+# --sanitize strips secrets; umask 077 keeps the export private in /tmp.
+umask 077
+~/.opencode/bin/opencode session export --sanitize <session-id> > /tmp/session.json
 ~/.opencode/bin/opencode --session <session-id>   # -c resumes the last one
 
 # When you log in as another user, switch with -H: without it HOME stays yours

@@ -137,6 +137,39 @@ check "user.sh without tower writes today's bytes" cmp "$work/h-no/.config/openc
 run_config "$work/h-yes" yes
 check "user.sh with tower adds the entry" jq -e '.mcp.tower.command == ["tower","mcp"] and .experimental.location_idle_timeout == "5 minutes" and .["$schema"] != null' "$work/h-yes/.config/opencode/opencode.jsonc"
 
+# ---- user.sh: the tower check reads the config path mcp.sh accepts (jsonc, else json)
+extract_tower_check() { sed -n '/^check_tower_mcp() {/,/^}/p' deploy/types/local/user.sh; }
+fake_opencode() { # fake_opencode <home>: ~/.opencode/bin/opencode answers mcp list from mcp.list
+  mkdir -p "$1/.opencode/bin"
+  cat >"$1/.opencode/bin/opencode" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "mcp list" ] && cat "$HOME/mcp.list"
+exit 0
+EOF
+  chmod +x "$1/.opencode/bin/opencode"
+}
+run_tower_check() { # run_tower_check <home>
+  HOME=$1 bash -c ". deploy/lib.sh; $(extract_tower_check); check_tower_mcp"
+}
+tc=$work/tc; mkdir -p "$tc/.config/opencode"
+fake_opencode "$tc"
+printf '{"mcp":{"tower":{"enabled":true}}}\n' >"$tc/.config/opencode/opencode.json"
+printf '✗ tower      failed: NotFound: ChildProcess.spawn (tower mcp)\n' >"$tc/mcp.list"
+if out=$(run_tower_check "$tc" 2>&1); then
+  echo "FAIL  user.sh accepts a tower MCP the server did not start (json config)"
+  fail=1
+else
+  echo "ok    user.sh refuses a tower MCP the server did not start (json config)"
+fi
+check "the refusal quotes the server's line" grep -q 'NotFound' <<<"$out"
+printf '✓ tower      connected\n' >"$tc/mcp.list"
+check "user.sh accepts a tower MCP the server started (json config)" run_tower_check "$tc"
+
+# ---- verify_tower_mcp: a config it cannot read refuses instead of passing
+jc=$work/jc; mkdir -p "$jc/.config/opencode"
+printf '// comment\n{"mcp":{"tower":{"enabled":true}}}\n' >"$jc/.config/opencode/opencode.jsonc"
+refuses "verify_tower_mcp refuses a config it cannot read" env HOME=$jc bash -c '. deploy/lib.sh; verify_tower_mcp noop "$HOME/.config/opencode/opencode.jsonc"'
+
 # ---- skills.sh
 repo=$work/ws/skills-repo
 mkdir -p "$repo/.skillshare/skills/team__a" "$repo/.skillshare/agents" "$repo/.skillshare/extras/rules"

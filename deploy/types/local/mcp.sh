@@ -50,12 +50,16 @@ REMOTE
 )
 rc=$?
 set -e
+tline=$(printf '%s\n' "$out" | sed -n 's/^TOWER //p')
 case $rc in
   0) ;;
   10) die "tower is missing on the server: push it first with push.sh --tower" ;;
   11) die "the opencode config on the server is not plain JSON (a // comment?) or cannot be merged, left untouched: add \"mcp\": {\"tower\": {\"type\": \"local\", \"command\": [\"tower\", \"mcp\"], \"enabled\": true}} to it by hand" ;;
   12) die "the config was written but opencode.service (opencode.service or dots-opencode.service) did not restart" ;;
-  13) die "opencode runs but did not start the tower MCP: $(printf '%s\n' "$out" | sed -n 's/^TOWER //p'). The unit starts opencode with a PATH, and `tower` must be on it: reinstall the units (bin/dots-units install --role <role> --prune), restart the opencode unit, then run this again" ;;
+  13) case $tline in
+        "no opencode at"*) die "the server has no opencode ($tline): run deploy/types/local/user.sh there to install it, then run this again" ;;
+        *) die "opencode runs but did not start the tower MCP: $tline. The unit starts opencode with a PATH, and 'tower' must be on it: reinstall the units (bin/dots-units install --role <role> --prune), restart the opencode unit, then run this again" ;;
+      esac ;;
   *) die "the server step failed (exit $rc)" ;;
 esac
 res=$(printf '%s\n' "$out" | sed -n 's/^RESULT //p')
