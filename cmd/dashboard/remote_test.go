@@ -47,8 +47,8 @@ func TestRemoteRunsKeepLastSeenWhenExecutorIsDown(t *testing.T) {
 	if got := d2.loadSnapshot("workstation"); len(got.Entries) != 1 {
 		t.Fatalf("snapshot not persisted: %+v", got)
 	}
-	if got := tagged(snap.Executions[0], "workstation", false); got["status"] != "unknown" {
-		t.Fatalf("stale running run = %v", got["status"])
+	if got := tagged(snap.Executions[0], "workstation", false); got["status"] != "failed" || got["error"] == nil {
+		t.Fatalf("stale running run = %v", got)
 	}
 }
 
