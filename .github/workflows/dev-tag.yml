@@ -1,0 +1,20 @@
+name: dev-tag
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # vX.Y.(Z+1)-dev.N on every push to main, N = the run number. A tag pushed with the workflow
+      # token starts no other workflow, so the release workflow does not fire on it.
+      - run: |
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-dev*' 2>/dev/null || echo v0.0.0)
+          IFS=. read -r maj min pat <<<"${last#v}"
+          tag="v$maj.$min.$((pat + 1))-dev.$GITHUB_RUN_NUMBER"
+          git tag "$tag" "$GITHUB_SHA" && git push origin "$tag"
