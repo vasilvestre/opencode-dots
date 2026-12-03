@@ -32,7 +32,7 @@ what is not.
 | [repos.md](repos.md) | `repos.yaml`: which repositories, and what the dot does on each |
 | [paths.md](paths.md) | Where your projects live on the machine, the team's folder suggestion, the Projects card |
 | [clones.md](clones.md) | Where the dot keeps its own clones |
-| [agent.md](agent.md), [skills.md](skills.md), [tower.md](tower.md) | The agent configuration, skills, and the memory MCP |
+| [agent.md](agent.md), [skills.md](skills.md), [tower.md](tower.md) | The agent configuration, where its sessions live, skills, and the memory MCP |
 | [notifications.md](notifications.md) | Discord messages |
 | [docker.md](docker.md) | The older Docker setup (not the supported install) |
 
