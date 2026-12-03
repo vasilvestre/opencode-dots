@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -235,6 +236,11 @@ func checkLastRun(c Config, d Deps) Result {
 	return r
 }
 
+// towerCheckError is the failure bin/tower check recorded in tower.json.
+type towerCheckError struct{ Message string }
+
+func (e towerCheckError) Error() string { return e.Message }
+
 func checkTower(c Config, d Deps) Result {
 	r := Result{Name: "tower"}
 	if d.TowerState == nil {
@@ -242,21 +248,45 @@ func checkTower(c Config, d Deps) Result {
 		return r
 	}
 	installed, latest, _, err := d.TowerState(c.StateDir)
+	var recorded towerCheckError
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		r.Status, r.Detail = Skip, "not installed"
+	case errors.As(err, &recorded):
+		r.Status, r.Detail = Warn, "the last check failed: "+recorded.Message
 	case err != nil:
 		r.Status, r.Detail = Warn, "cannot read the tower state: "+err.Error()
 	case latest == "":
 		r.Status, r.Detail = OK, "installed "+installed+", no release checked yet"
 	case installed == "":
 		r.Status, r.Detail = Warn, "latest "+latest+" is not installed"
-	case installed == latest:
+	case !versionBehind(installed, latest):
 		r.Status, r.Detail = OK, installed+" is current"
 	default:
 		r.Status, r.Detail = Warn, fmt.Sprintf("installed %s, latest %s", installed, latest)
 	}
 	return r
+}
+
+// versionBehind reports whether installed is older than latest. Both are
+// dotted numbers, optionally prefixed with v; a suffix after '-' is ignored.
+func versionBehind(installed, latest string) bool {
+	a := strings.SplitN(strings.TrimPrefix(installed, "v"), "-", 2)[0]
+	b := strings.SplitN(strings.TrimPrefix(latest, "v"), "-", 2)[0]
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) || i < len(bs); i++ {
+		x, y := 0, 0
+		if i < len(as) {
+			x, _ = strconv.Atoi(as[i])
+		}
+		if i < len(bs) {
+			y, _ = strconv.Atoi(bs[i])
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
 }
 
 func human(b uint64) string {

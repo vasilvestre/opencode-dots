@@ -29,11 +29,22 @@ cat > "$w/bin/uname" <<'F'
 #!/usr/bin/env bash
 printf '%s\n' "${FAKE_ARCH:-x86_64}"
 F
-# systemctl: is-active answers FAKE_UNIT_ACTIVE, every call is recorded.
+# systemctl: is-active answers FAKE_UNIT_ACTIVE (or only FAKE_ACTIVE_UNIT),
+# every call is recorded, and FAKE_RESTART_FAIL makes one restart fail.
 cat > "$w/bin/systemctl" <<'F'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${FAKE_SYSTEMCTL_LOG:-/dev/null}"
-if [ "${1:-}" = --user ] && [ "${2:-}" = is-active ]; then exit "${FAKE_UNIT_ACTIVE:-1}"; fi
+if [ "${1:-}" = --user ] && [ "${2:-}" = is-active ]; then
+  if [ -n "${FAKE_ACTIVE_UNIT:-}" ]; then
+    [ "${4:-}" = "$FAKE_ACTIVE_UNIT" ] && exit 0
+    exit 1
+  fi
+  exit "${FAKE_UNIT_ACTIVE:-1}"
+fi
+if [ "${1:-}" = --user ] && [ "${2:-}" = restart ] &&
+   [ -n "${FAKE_RESTART_FAIL:-}" ] && [ "${3:-}" = "$FAKE_RESTART_FAIL" ]; then
+  exit 1
+fi
 exit 0
 F
 # curl: the API from $FAKE/api.json, every download from $FAKE/dist.
@@ -44,6 +55,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     -o) out=$2; shift 2 ;;
     -H) shift 2 ;;
+    --config) [ "${2:-}" = - ] && cat >/dev/null; shift 2 ;;
     -*) shift ;;
     *) url=$1; shift ;;
   esac
@@ -67,7 +79,7 @@ api() {
 # its good checksum.
 mkpkg() {
   local ver=$1 arch=$2 pkg=$w/pkg t="tower-v$1-$2-unknown-linux-gnu.tar.gz"
-  rm -rf "$pkg"; mkdir -p "$pkg/extensions/agent_memory"
+  rm -rf "$pkg"; mkdir -p "$pkg"
   {
     echo '#!/usr/bin/env bash'
     printf 'if [ "${1:-}" = -V ]; then echo "tower %s"; exit 0; fi\n' "$ver"
@@ -75,9 +87,12 @@ mkpkg() {
     echo 'exit 0'
   } > "$pkg/tower"
   chmod +x "$pkg/tower"
-  printf 'name = "agent_memory"\n' > "$pkg/extensions/agent_memory/extension.toml"
-  printf '#!/bin/sh\nexit 0\n' > "$pkg/extensions/agent_memory/agent_memory_extension"
-  chmod +x "$pkg/extensions/agent_memory/agent_memory_extension"
+  if [ "${3:-}" != noext ]; then
+    mkdir -p "$pkg/extensions/agent_memory"
+    printf 'name = "agent_memory"\n' > "$pkg/extensions/agent_memory/extension.toml"
+    printf '#!/bin/sh\nexit 0\n' > "$pkg/extensions/agent_memory/agent_memory_extension"
+    chmod +x "$pkg/extensions/agent_memory/agent_memory_extension"
+  fi
   (cd "$pkg" && tar -czf "$FAKE/dist/$t" .)
   (cd "$FAKE/dist" && sha256sum "$t" > "$t.sha256")
 }
@@ -155,6 +170,38 @@ is "$(run update --force)" 0 "a forced update exits 0"
 [ -d "$TOWER_EXT_DIR.bak-9.9.9" ] && ok "the previous extensions are kept" \
   || ko "the previous extensions are kept"
 export PATH="$w/bin:/usr/local/bin:/usr/bin:/bin"
+
+# A release with the binary but no extensions keeps the live tree and symlink.
+api v9.9.7 x86_64
+mkpkg 9.9.7 x86_64 noext
+is "$(run update)" 0 "a binary-only release exits 0"
+[ -f "$TOWER_EXT_DIR/agent_memory/extension.toml" ] \
+  && ok "a binary-only release keeps the live extensions" \
+  || ko "a binary-only release keeps the live extensions"
+[ -L "$TOWER_BIN_DIR/agent_memory_extension" ] && [ -e "$TOWER_BIN_DIR/agent_memory_extension" ] \
+  && ok "a binary-only release keeps the symlink valid" \
+  || ko "a binary-only release keeps the symlink valid"
+
+# A host with opencode.service only restarts that unit.
+api v9.9.6 x86_64
+mkpkg 9.9.6 x86_64
+export FAKE_ACTIVE_UNIT=opencode.service
+: > "$FAKE_SYSTEMCTL_LOG"
+is "$(run update)" 0 "an update with opencode.service exits 0"
+grep -q 'restart opencode.service' "$FAKE_SYSTEMCTL_LOG" \
+  && ok "the active opencode.service is restarted" || ko "the active opencode.service is restarted"
+unset FAKE_ACTIVE_UNIT
+
+# A failed restart is reported but does not undo the install.
+api v9.9.5 x86_64
+mkpkg 9.9.5 x86_64
+export FAKE_UNIT_ACTIVE=0 FAKE_RESTART_FAIL=dots-opencode.service
+is "$(run update)" 0 "a failed restart still exits 0"
+grep -q 'could not restart dots-opencode.service' "$w/out" \
+  && ok "the failed restart is reported" || ko "the failed restart is reported"
+grep -q ' -> ' "$w/out" \
+  && ok "the version line is still printed" || ko "the version line is still printed"
+unset FAKE_RESTART_FAIL
 
 # A bad checksum stops the install and leaves the installed files alone.
 export TOWER_BIN_DIR="$w/bad/bin" TOWER_EXT_DIR="$w/bad/extensions"

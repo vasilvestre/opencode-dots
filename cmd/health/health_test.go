@@ -88,6 +88,12 @@ func TestDegradedAndDown(t *testing.T) {
 		{"tower never checked", func(c *Config, d *Deps) {
 			d.TowerState = tower("0.1.4", "", "", nil)
 		}, 0},
+		{"tower check failed", func(c *Config, d *Deps) {
+			d.TowerState = tower("0.1.4", "0.1.3", "2026-11-26T10:00:00Z", towerCheckError{Message: "cannot reach the GitHub API"})
+		}, 1},
+		{"tower newer than latest", func(c *Config, d *Deps) {
+			d.TowerState = tower("0.2.0", "0.1.5", "2026-11-26T10:00:00Z", nil)
+		}, 0},
 	}
 	for _, tc := range cases {
 		c, d := good()

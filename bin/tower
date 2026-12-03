@@ -11,7 +11,7 @@
 # check writes $STATE_DIR/tower.json (TOWER_STATE_DIR overrides it for tests).
 # It reads GH_TOKEN from the environment, then $DOTS_HOME/.env, then $PWD/.env.
 # update checks the release SHA-256 before it replaces the installed files, and
-# restarts dots-opencode.service only when that unit is active.
+# restarts the active opencode unit when one is active.
 set -euo pipefail
 
 root=${DOTS_HOME:-$(cd "$(dirname "$0")/.." && pwd)}
@@ -65,11 +65,14 @@ gh_token() {
 
 # api_json fetches the latest release. It sends the token when there is one.
 api_json() {
-  local -a args=(-fsSL -H 'Accept: application/vnd.github+json')
   local t
   t=$(gh_token)
-  if [ -n "$t" ]; then args+=(-H "Authorization: Bearer $t"); fi
-  curl "${args[@]}" "$api"
+  if [ -n "$t" ]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$t" |
+      curl -fsSL -H 'Accept: application/vnd.github+json' --config - "$api"
+  else
+    curl -fsSL -H 'Accept: application/vnd.github+json' "$api"
+  fi
 }
 
 # write_state records one successful check, in one atomic replace.
@@ -194,7 +197,7 @@ cmd_update() {
     printf '  binary     %s/tower\n' "$bin_dir"
     printf '  extensions %s\n' "$ext_dir"
     if [ "$restart" = 1 ]; then
-      printf '  restart    dots-opencode.service when active\n'
+      printf '  restart    the active opencode unit when one is active\n'
     else
       printf '  restart    no\n'
     fi
@@ -220,7 +223,7 @@ cmd_update() {
   install -m 755 "$work/pkg/tower" "$bin_dir/tower.new"
   mv -f "$bin_dir/tower.new" "$bin_dir/tower"
 
-  if [ -d "$ext_dir" ] && [ -n "$installed" ]; then
+  if [ -d "$ext_dir" ] && [ -n "$installed" ] && [ -d "$work/pkg/extensions" ]; then
     rm -rf "$ext_dir.bak-$installed"
     mv "$ext_dir" "$ext_dir.bak-$installed"
   fi
@@ -234,9 +237,17 @@ cmd_update() {
 
   "$bin_dir/tower" --workspace-dir "$state" shutdown >/dev/null 2>&1 || true
 
-  if [ "$restart" = 1 ] && systemctl --user is-active --quiet dots-opencode.service >/dev/null 2>&1; then
-    systemctl --user restart dots-opencode.service
-    echo "restarted dots-opencode.service"
+  if [ "$restart" = 1 ]; then
+    for unit in dots-opencode.service opencode.service; do
+      if systemctl --user is-active --quiet "$unit" >/dev/null 2>&1; then
+        if systemctl --user restart "$unit"; then
+          echo "restarted $unit"
+        else
+          echo "tower: could not restart $unit" >&2
+        fi
+        break
+      fi
+    done
   fi
 
   new=$("$bin_dir/tower" -V 2>/dev/null | head -n 1 || true)

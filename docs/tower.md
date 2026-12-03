@@ -3,8 +3,9 @@
 
 
 Tower indexes a workspace in a daemon and exposes it to agents over MCP, plus a
-durable agent-memory store. The Linux release tarballs are still empty (PR
-awf-project/tower#99), so build it from source:
+durable agent-memory store. Since v0.1.2 the Linux release tarballs carry the
+binary and its extensions, so install from a release with `bin/tower update`
+below. To build from source instead:
 
 ```bash
 git clone https://github.com/awf-project/tower /tmp/tower-src
@@ -67,13 +68,14 @@ install. On success it keeps the previous binary as `tower.<version>.bak` and
 the previous extensions as `extensions.bak-<version>`, installs the new
 extensions under `~/.local/share/tower/extensions`, and refreshes the
 `agent_memory_extension` symlink next to the binary. It then asks the daemon to
-shut down and restarts `dots-opencode.service` when that unit is active.
+shut down and restarts the active opencode unit (`dots-opencode.service` or
+`opencode.service`).
 
 Flags:
 
 - `--force` installs even when the installed version is current.
 - `--dry-run` prints the plan and changes nothing.
-- `--no-restart` skips the restart of `dots-opencode.service`.
+- `--no-restart` skips the restart of the active opencode unit.
 
 `bin/tick` runs `bin/tower check` once a day (`tower` in
 `deploy/tick/*.tasks`). `cmd/health` reads `tower.json` and warns when the

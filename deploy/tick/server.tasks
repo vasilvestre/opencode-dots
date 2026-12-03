@@ -8,4 +8,4 @@ jira-follow    5m   120  [ -f "$HOME/.config/dots/jira.env" ] || exit 0; set -a;
 prune-state    1d   120  bin/prune-state --apply
 weekly-reports 1d  300  bin/weekly-reports
 pack-sync      15m  120  bin/pack sync
-tower          1d   300  bin/tower check
+tower          1d   300  command -v tower >/dev/null 2>&1 || exit 0; bin/tower check

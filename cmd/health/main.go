@@ -90,9 +90,13 @@ func towerState(dir string) (installed, latest, checked string, err error) {
 			Installed string `json:"installed"`
 			Latest    string `json:"latest"`
 			CheckedAt string `json:"checked_at"`
+			Error     string `json:"error"`
 		}
 		if uerr := json.Unmarshal(b, &f); uerr != nil {
 			return "", "", "", uerr
+		}
+		if f.Error != "" {
+			return f.Installed, f.Latest, f.CheckedAt, towerCheckError{Message: f.Error}
 		}
 		return f.Installed, f.Latest, f.CheckedAt, nil
 	}
