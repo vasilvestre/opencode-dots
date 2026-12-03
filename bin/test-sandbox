@@ -96,7 +96,7 @@ if command -v "$eng" >/dev/null && "$eng" info >/dev/null 2>&1; then
     spawn='for i in $(seq 40); do sleep 2 & done; echo forked; wait'
     out=$(DOTS_SANDBOX_PIDS=8 run sh -c "$spawn" 2>&1 || true)
     ctl=$(DOTS_SANDBOX_PIDS=256 run sh -c "$spawn" 2>&1 || true)
-    if printf '%s' "$out" | grep -q "can't fork" && [ "$ctl" = forked ]; then ok "pids limit bites (control passes)"; else bad "pids limit ($out | $ctl)"; fi
+    if printf '%s' "$out" | grep -q -E "can't fork|Cannot fork" && [ "$ctl" = forked ]; then ok "pids limit bites (control passes)"; else bad "pids limit ($out | $ctl)"; fi
     # memory: 32m limit, allocate ~200m in the shell's memory: the kernel kills it (137)
     got=0; DOTS_SANDBOX_MEMORY=32m run sh -c 'x=$(head -c 200000000 /dev/zero | tr "\0" a); echo survived' >"$work.out" 2>&1 || got=$?
     if [ "$got" != 0 ] && ! grep -q survived "$work.out"; then ok "memory limit bites (exit $got)"; else bad "memory limit ($got)"; fi
