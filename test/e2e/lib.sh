@@ -55,6 +55,7 @@ case_new() {
   cp -r "$REPO_ROOT/prompts" "$T/proj/.awf/prompts"
   : > "$T/repos.map"
   ln -s "$REPO_ROOT/bin/publish-gate" "$T/dots/bin/publish-gate"
+  ln -s "$REPO_ROOT/bin/gh-mode" "$T/dots/bin/gh-mode"
   ln -s "$REPO_ROOT/bin/where" "$T/dots/bin/where"
   ln -s "$REPO_ROOT/bin/patch-guard" "$T/dots/bin/patch-guard"
   ln -s "$REPO_ROOT/bin/sandbox-test" "$T/dots/bin/sandbox-test"
@@ -66,6 +67,7 @@ case_new() {
   ln -s "$REPO_ROOT/model-presets.yaml" "$T/dots/model-presets.yaml"
   ln -s "$E2E_DIR/fakes/held" "$T/dots/bin/held"
   ln -s "$E2E_DIR/fakes/budget" "$T/dots/bin/budget"
+  ln -s "$E2E_DIR/fakes/pickup" "$T/dots/bin/pickup"
   mkdir -p "$T/dots/workflows"
   ln -s "$REPO_ROOT/workflows/data" "$T/dots/workflows/data"
   cat > "$T/gitconfig" <<EOF

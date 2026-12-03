@@ -184,11 +184,16 @@ Steps:
    `review_model` and `address` uses `address_model`. The model form rejects
    equal effective models, and each round starts a fresh session, so the reviewer
    cannot approve its own work.
-   The reviewer lists each finding the fix round cleared as a `- cleared:` bullet
-   quoting one exact line of the worktree. `verify` checks every quote with
-   `grep -F`; a quote not found becomes `- unverified:`, an open finding.
-   `gate` ends the loop on a review with no open finding, or on the same open
-   findings as the previous round, which writes `stuck.md`. `address` clears the
+   Each section opens with its findings, or with one `- no new finding:` line
+   naming what the reviewer looked at when the diff adds none, so a clean
+   review reads as an all-clear. The reviewer lists each finding the fix round
+   cleared under a line that says `Cleared by the previous round:`, as a
+   `- cleared:` bullet quoting one exact line of the worktree. `verify` checks
+   every quote with `grep -F`; a quote not found becomes `- unverified:`, an
+   open finding.
+   `gate` counts a bullet as open unless it starts with `- no new finding:` or
+   `- cleared:`. It ends the loop on a review with no open finding, or on the
+   same open findings as the previous round, which writes `stuck.md`. `address` clears the
    findings in the worktree, rewrites `worklog.md` with `file:line` and the new
    line for each one, and `rediff` refreshes
    `diff.patch` so the next round reads the code as the fix left it. It also
