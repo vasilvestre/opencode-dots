@@ -38,6 +38,12 @@ has none, and a worker that declares nothing is not filtered (an older worker ke
 A repository can leave the choice to the worker that takes the job: `provider: any`. It needs an
 `executor`, since the choice is made at the queue (so it is set on a repository, never as the default for all of them), and the worker fills in the first agent it runs. A
 colleague who uses only claude and one who uses only opencode can then serve the same repository.
+
+Which agent the worker fills in is decided on its own machine ([ADR 0063](../ADR/0063-worker-fills-an-open-agent-from-its-own-choices.md)):
+the repository's choice in the machine's own `repos.yaml`, then its `defaults.provider` (the "Default agent" of the
+Repositories page), among the agents this machine runs, else the first of its list. The file is the one beside
+the binary, or `-repos-file` / `DOTS_REPOS_FILE` (empty: not read). A job that names its agent is never changed,
+and the log says which agent was chosen and why.
 Health lists the workers reading the queue with their agents (`GET /api/queue/workers`, owner only,
 kept in memory).
 

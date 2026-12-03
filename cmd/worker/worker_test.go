@@ -365,7 +365,8 @@ func TestAgentListAndAnyProvider(t *testing.T) {
 	if got := agentList("claude, gpt", found("opencode")); len(got) != 1 || got[0] != "claude" {
 		t.Fatalf("the flag wins and drops unknown names: %v", got)
 	}
-	w := &worker{agents: []string{"claude"}}
+	w := newWorker("http://x", tok, "http://y")
+	w.agents = []string{"claude"}
 	if got := w.withAgent(map[string]any{"provider": "any", "pr": "7"}); got["provider"] != "claude" || got["pr"] != "7" {
 		t.Fatalf("any not filled: %v", got)
 	}
@@ -396,5 +397,27 @@ func TestAWorkerLeavesASkippedJobToTheOthersAndCountsWhatItSaw(t *testing.T) {
 	}
 	if s := saved["org/app fix-ci"]; s == nil || s.Taken != 1 {
 		t.Errorf("fix-ci seen = %+v", s)
+	}
+}
+
+func TestAnOpenJobTakesTheAgentOfThisMachinesOwnRepos(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "repos.yaml")
+	os.WriteFile(file, []byte("version: 1\ndefaults: {provider: claude}\nrepos:\n  org/app: {review: true}\n"), 0o600)
+	w := newWorker("http://x", tok, "http://y")
+	w.agents, w.reposFile = []string{"opencode", "claude"}, file
+	open := map[string]any{"repo": "org/app", "provider": "any"}
+	if got := w.withAgent(open)["provider"]; got != "claude" {
+		t.Errorf("open job -> %v, want the owner's claude, not the first of the list", got)
+	}
+	if got := w.withAgent(map[string]any{"repo": "org/app", "provider": "opencode"})["provider"]; got != "opencode" {
+		t.Errorf("a job that names its agent -> %v, want it untouched", got)
+	}
+	w.agents = []string{"opencode"} // claude is not installed here: the preference is skipped, not obeyed
+	if got := w.withAgent(open)["provider"]; got != "opencode" {
+		t.Errorf("claude missing -> %v, want opencode", got)
+	}
+	w.agents, w.reposFile = []string{"opencode", "claude"}, filepath.Join(t.TempDir(), "none.yaml")
+	if got := w.withAgent(open)["provider"]; got != "opencode" {
+		t.Errorf("no repos.yaml -> %v, want the first of the list as before", got)
 	}
 }
