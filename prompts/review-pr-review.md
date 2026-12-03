@@ -26,13 +26,16 @@ When {{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/worklog.md
 exists, read it before the diff: it is the previous fix round's account
 of what it changed. Treat it as a claim to check, not as proof. For each
 finding it says is cleared, open the file at the place it names and check
-the change is there. Then list every finding you confirm in the
-Correctness section as a bullet that starts with `- cleared:`, names the
-finding and the file and line, and ends with one exact line of the file
-from the work checkout quoted in backticks. A cleared bullet is the one
-allowed line that is not a finding. Do not list a finding you did not
-check, and do not reopen a cleared one over a matter of style. The diff on
-disk already contains the earlier rounds.
+the change is there. Then list every cleared finding you confirm at the
+end of the Correctness section, under one line that says `Cleared by the
+previous round:`. Each is a bullet that starts with `- cleared:`, names
+the finding and the file and line, and ends with one exact line of the
+file from the work checkout quoted in backticks. Fence the quote with more
+backticks than the longest run inside it, so a line that contains backticks
+stays one quote. A cleared bullet records a fix, not a problem left, so it
+never counts as a finding. Do not list a finding you did not check, and do
+not reopen a cleared one over a matter of style. The diff on disk already
+contains the earlier rounds.
 
 When {{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/ci-failed.log
 exists, read it before the diff: it holds the log of the checks that
@@ -58,13 +61,17 @@ Report what is wrong, and nothing else about the diff: do not summarise
 it. Keep the review under 30 lines unless a finding needs a code block.
 
 Write two sections, in this order. Never leave a section bare: a title
-with nothing under it reads as a review that did not run. A section with
-no finding is one line that starts with `- checked:`, says what you
-looked at (the files and the kind of change) and that nothing in it
-breaks, so the reader can tell what the review covered.
+with nothing under it reads as a review that did not run. A section opens
+with its findings as bullets: the file, the line, and what breaks for the
+user. When the diff adds no finding to a section, it opens instead with
+one line that starts with `- no new finding:`, says what you looked at
+(the files and the kind of change) and that nothing in it breaks. That
+line is coverage, not a finding: it tells the reader the section is an
+all-clear, so never leave it out and never invent a finding to fill it.
 
 1. Correctness. Findings as bullets: the file, the line, and what breaks
-for the user.
+for the user. Cleared bullets, when there are any, come last under their
+own line.
 
 2. Security. Check these in order, and report only the ones the diff
 actually breaks:
@@ -82,10 +89,10 @@ actually breaks:
 - Failure: what happens when the network, the API or the disk fails, and
 whether the error path leaks data or leaves a half-written state.
 
-When none of them breaks, the whole section is one `- checked:` line that
-names the points the diff touches (or says it touches no input, secret,
-permission, deletion, dependency or error path). Never invent a finding
-to fill it.
+When none of them breaks, the whole section is one `- no new finding:`
+line that names the points the diff touches (or says it touches no input,
+secret, permission, deletion, dependency or error path). Never invent a
+finding to fill it.
 
 Also write one word to
 {{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/verdict.txt:

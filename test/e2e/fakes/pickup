@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The e2e run stays offline: the real bin/pickup labels the pull request with gh.
+# bin/test-pickup covers that script; here the workflow only needs a silent no-op.
+exit 0

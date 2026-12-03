@@ -226,6 +226,8 @@ section_review() {
     label="review-pr merge, $ceil"
     review_case merge "$ceil"
     check "$label: run succeeds" test "$RC" = 0
+    check "$label: a clean review runs no fix round" agent_idle address
+    check "$label: a clean review is not stuck" test ! -e "$T/state/reviews/pr7/stuck.md"
     case "$ceil" in
       legacy|auto)
         check "$label: review commented once" gh_once '^gh pr comment 7'

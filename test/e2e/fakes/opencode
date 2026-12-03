@@ -78,8 +78,8 @@ case "$prompt" in
     echo "agent review $ref" >> "$FAKE_DIR/agent.steps"
     n=$(( $(cat "$STATE_DIR/.fake-review-$pr" 2>/dev/null || echo 0) + 1 ))
     echo "$n" > "$STATE_DIR/.fake-review-$pr"
-    clean() { printf '## Correctness\nNothing to report.\n\n## Security\nNothing to report.\n' > "$d/review.md"; echo merge > "$d/verdict.txt"; }
-    finding() { printf '## Correctness\n- src.txt:1 breaks on empty input\n\n## Security\nNothing to report.\n' > "$d/review.md"; echo hold > "$d/verdict.txt"; }
+    clean() { printf '## Correctness\n- no new finding: read the change; nothing breaks.\n\n## Security\n- no new finding: no input, secret, permission, deletion, dependency or error path is touched.\n' > "$d/review.md"; echo merge > "$d/verdict.txt"; }
+    finding() { printf '## Correctness\n- src.txt:1 breaks on empty input\n\n## Security\n- no new finding: no input or secret is touched.\n' > "$d/review.md"; echo hold > "$d/verdict.txt"; }
     case "${FAKE_REVIEW:-clean-merge}" in
       clean-merge) clean ;;
       finding-then-merge) if [ "$n" = 1 ]; then finding; else clean; fi ;;
