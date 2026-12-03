@@ -42,6 +42,45 @@ merge_tower_mcp() { # merge_tower_mcp <config file>
   echo changed
 }
 
+# Asks the running opencode server whether it started the tower MCP, and prints the
+# line it answers with. The config entry alone proves nothing: opencode spawns
+# `tower mcp` with the PATH it inherited, so a unit without ~/.local/bin keeps a
+# configured MCP that never starts ("failed: NotFound"). Returns 0 when tower is not
+# configured (nothing to check) or when the server reports it connected, 1 when the
+# server did not start tower, 2 when the config cannot be read (a JSONC file with a //
+# comment): a check that cannot run refuses rather than passing. Shared by mcp.sh and
+# `declare -f`, like merge_tower_mcp.
+verify_tower_mcp() { # verify_tower_mcp <opencode binary> <config file>
+  local bin=$1 conf=$2 line
+  [ -e "$conf" ] || return 0
+  if jq -e '.mcp.tower.enabled == true' "$conf" >/dev/null 2>&1; then
+    : # tower is configured: ask the server below
+  elif jq -e . "$conf" >/dev/null 2>&1; then
+    return 0 # plain JSON without tower: nothing to check
+  else
+    echo "cannot read the config at $conf (a // comment?): tower was not checked"
+    return 2
+  fi
+  [ -x "$bin" ] || {
+    echo "no opencode at $bin"
+    return 1
+  }
+  # The server spawns its MCP servers after it is up: `mcp list` may not name tower on
+  # the first ask. Wait for it, as start_services waits for service.json.
+  local i
+  for i in $(seq 1 30); do
+    line=$("$bin" mcp list 2>&1 | grep -E '(^|[[:space:]])tower[[:space:]]+(connected|failed)' | head -n 1) || true
+    [ -n "$line" ] && break
+    sleep 1
+  done
+  if [ -z "$line" ]; then
+    echo "opencode mcp list did not name tower"
+    return 1
+  fi
+  printf '%s\n' "$line"
+  case $line in *connected*) return 0 ;; *) return 1 ;; esac
+}
+
 # The machine's architecture as the release archives of awf name it.
 awf_arch() {
   case "$(uname -m)" in

@@ -68,6 +68,8 @@ type repoRow struct {
 	Checkout       string `json:"checkout,omitempty"`
 	// Executor names the worker queue that runs this repository's tasks; "any" needs one.
 	Executor string `json:"executor,omitempty"`
+	// RunsOn is "workers" when the repository's tasks go to the job queue, else "server".
+	RunsOn string `json:"runs_on"`
 	// Trust is the level of ADR 0032, empty for the default `open`.
 	Trust string `json:"trust,omitempty"`
 	// What the dot may do here and how it is held back; each is the effective value, after
@@ -229,6 +231,7 @@ func buildReposConfig(data []byte) (*reposConfig, error) {
 		row.Autonomy = stringValue(res, "autonomy")
 		row.Identity = stringValue(res, "identity")
 		row.Executor = stringValue(res, "executor")
+		row.RunsOn = cmp.Or(stringValue(res, "runs_on"), "server")
 		row.Jira = projectsValue(res, "jira")
 		row.Sentry = projectsValue(res, "sentry")
 		if v, _ := res.Value("advisories"); v != nil && v != false {
@@ -633,6 +636,14 @@ func setKey(doc *repos.Document, cfg map[string]any, p reposPatch) error {
 		}
 	case p.Key == "sandbox_command":
 		return setSandboxCommand(cfg, p.Value)
+	case p.Key == "runs_on":
+		if p.Value == "server" && cfg["provider"] == "any" {
+			delete(cfg, "provider") // back on this machine, no worker chooses
+		}
+		if p.Value == "server" {
+			p.Value = nil
+		}
+		return setChoice(cfg, "runs_on", p.Value, []string{"workers"})
 	case p.Key == "provider":
 		if p.Value == nil || p.Value == "" {
 			delete(cfg, "provider")

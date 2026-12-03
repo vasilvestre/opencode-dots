@@ -24,6 +24,7 @@ func TestGitHubTokensAreWriteOnly(t *testing.T) {
 	t.Setenv("DOTS_CREDS", creds)
 	t.Setenv("DOTS_GH_TOKENS_DIR", filepath.Join(dir, "enc"))
 	t.Setenv("DOTS_GH_TOKENS", filepath.Join(dir, "none"))
+	t.Setenv("DOTS_GH_MODE", "service")
 	orig := verifyGitHubToken
 	defer func() { verifyGitHubToken = orig }()
 	verifyGitHubToken = func(string) (string, error) { return "octo", nil }
