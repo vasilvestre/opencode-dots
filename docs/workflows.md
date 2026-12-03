@@ -58,7 +58,8 @@ behaves as it did before the gate. `tend-repo` passes its value to the nested
 
 All of them go through `bin/publish-gate`, which also refuses everything while an emergency stop applies
 ([pause.md](pause.md)). `review-pr` also puts a `dots:working` label on the pull request while it runs and takes it off when it ends,
-whichever way ([pickup.md](pickup.md)); the other workflows do not yet. The gate's `sandbox` check covers all four
+whichever way; `fix-issue` does the same on the issue it works on ([pickup.md](pickup.md)); the other workflows do
+not yet. The gate's `sandbox` check covers all four
 pushing workflows (`review-pr`, `reply-pr`, `fix-ci`, `fix-issue`).
 
 ## `_classify-item`
