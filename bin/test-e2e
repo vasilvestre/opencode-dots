@@ -298,6 +298,18 @@ section_review() {
     case_done
   done
 
+  say "== review-pr: a fix round that cannot prove its work =="
+  case_new "review-pr bad proof"
+  seed_pr 7 fix/7-20260101-0000 "$LOGIN"
+  FAKE_REVIEW=finding-then-merge FAKE_PROOF=wrong run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=auto
+  check "bad proof: the run ends" test "$RC" = 0
+  check "bad proof: the claim stays unverified" grep -q '^- unverified:' "$T/state/reviews/pr7-$PR_SHA/review.md"
+  check "bad proof: the fix is not pushed" bash -c "! git -C $T/remotes/tester/demo.git show fix/7-20260101-0000:src.txt | grep -q cleared"
+  check "bad proof: the fix is not merged" gh_none '^gh pr merge'
+  check "bad proof: a human is asked" test -s "$T/state/reviews/pr7/stuck.md"
+  check "bad proof: no network" no_net
+  case_done
+
   say "== review-pr: whose pull request may the dot merge at auto =="
   review_case stranger legacy
   check "stranger, legacy: merged, as before the gate" gh_once '^gh pr merge 7'

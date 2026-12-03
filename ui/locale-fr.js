@@ -646,6 +646,7 @@ export default {
   "steps.push_fix": "Pousser la correction",
   "steps.push_fixes": "Pousser les corrections",
   "steps.survey_repo": "Inspecter le dépôt",
+  "steps.prove_fix": "Vérifier les preuves du correctif",
   "steps.verify_findings": "Vérifier les constats",
   "steps.wait_for_ci": "Attendre la CI",
   "steps.write_replies": "Rédiger les réponses",

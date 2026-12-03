@@ -507,7 +507,7 @@ states:
     max_iterations: 3
     body:
       - review
-      - verify
+      - prove
       - gate
       - address
       - rediff
@@ -532,51 +532,87 @@ states:
     on_success: rework
     on_failure: release_error
 
-  # Checks each `- cleared:` claim against the checkout. A claim whose quoted
-  # line is not in the worktree becomes `- unverified:`, which counts as an open
-  # finding, so the next fix round must address it.
-  verify:
+  # The fix round's proof of work. `address` writes proof.jsonl, one record per
+  # finding it clears: the file, the line, the exact quote of the new code and
+  # the checks it ran. This step owns the record: it re-reads every quote at the
+  # place it names, so the reviewer never checks a fix by hand. It runs no
+  # command, because tests of a pull request belong to the sandbox of
+  # bin/publish-gate before a push (ADR 0032). A claim it cannot confirm becomes
+  # `- unverified:`, which counts as an open finding for the next round.
+  prove:
     type: step
     command: |
       set -eu
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
       [ -s "$d/review.md" ] || exit 0
+      # The record is the shell's: drop whatever the model wrote about it.
       tmp="$d/review.md.new"
-      : > "$tmp"
-      while IFS= read -r line; do
-        case "$line" in
-          "- cleared:"*)
-            # The quote is the last backtick-fenced run on the line. A quote
-            # that contains backticks is fenced with more of them, so find the
-            # fence length at the end and the matching opening run, instead of
-            # assuming a single backtick. A quote the reviewer did not fence
-            # becomes empty, which the check below treats as unverified.
-            quote=$(printf '%s\n' "$line" | awk '
-              {
-                n = length($0); k = 0
-                while (n - k > 0 && substr($0, n - k, 1) == "`") k++
-                if (k == 0) exit
-                fence = ""
-                for (j = 0; j < k; j++) fence = fence "`"
-                for (i = n - k; i >= k; i--) {
-                  if (substr($0, i - k + 1, k) == fence) {
-                    print substr($0, i + 1, n - k - i)
-                    exit
-                  }
-                }
-              }')
-            if [ -n "$quote" ] && grep -rqF -- "$quote" "$d/work" 2>/dev/null; then
-              printf '%s\n' "$line" >> "$tmp"
-            else
-              printf '%s\n' "- unverified:${line#- cleared:}" >> "$tmp"
-              echo "unverified cleared claim:${line#- cleared:}"
-            fi
-            ;;
-          *) printf '%s\n' "$line" >> "$tmp" ;;
-        esac
-      done < "$d/review.md"
+      awk '$0 !~ /^- (cleared|unverified):/ && $0 != "Cleared by the previous round:"' "$d/review.md" > "$tmp"
       mv "$tmp" "$d/review.md"
-    timeout: 60
+      record="$d/cleared.md"
+      : > "$record"
+      proof="$d/proof.jsonl"
+      n=0
+      # A record may be pretty-printed, or the whole file a JSON array: read it
+      # as a stream of JSON values and take one compact line each, instead of
+      # trusting one object per line.
+      if [ -s "$proof" ] && jq -c 'if type == "array" then .[] else . end' "$proof" > "$d/proof.lines" 2>/dev/null; then
+        while IFS= read -r rec || [ -n "$rec" ]; do
+          [ -n "$rec" ] || continue
+          n=$((n + 1))
+          if ! printf '%s' "$rec" | jq -e '
+              type == "object"
+              and (.finding | type == "string" and length > 0)
+              and (.file | type == "string" and length > 0)
+              and (.line | type == "number")
+              and (.quote | type == "string" and length > 0)
+              and (.checks | type == "array" and length > 0
+                   and all(.[]; type == "object"
+                           and (.cmd | type == "string" and length > 0)
+                           and .exit == 0))' >/dev/null 2>&1; then
+            printf -- '- unverified: proof.jsonl record %s is not a valid record\n' "$n" >> "$record"
+            continue
+          fi
+          finding=$(printf '%s' "$rec" | jq -r '.finding | gsub("\\n"; " ")')
+          file=$(printf '%s' "$rec" | jq -r '.file')
+          line=$(printf '%s' "$rec" | jq -r '.line')
+          quote=$(printf '%s' "$rec" | jq -r '.quote')
+          case "$file" in
+            /*|*..*)
+              printf -- '- unverified: %s — the proof names a path outside the checkout: %s\n' "$finding" "$file" >> "$record"
+              continue ;;
+          esac
+          if [ ! -f "$d/work/$file" ]; then
+            printf -- '- unverified: %s — %s is not in the checkout\n' "$finding" "$file" >> "$record"
+            continue
+          fi
+          if [ "$(printf '%s' "$quote" | wc -l)" -gt 0 ]; then
+            printf -- '- unverified: %s — the quote spans more than one line\n' "$finding" >> "$record"
+            continue
+          fi
+          # The quote must sit in the file it names, within ten lines of the
+          # line it names: a quote copied from another file proves nothing.
+          if ! grep -nF -- "$quote" "$d/work/$file" 2>/dev/null \
+              | awk -F: -v want="$line" '{ d = $1 - want; if (d < 0) d = -d; if (d <= 10) ok = 1 } END { exit ok ? 0 : 1 }'; then
+            printf -- '- unverified: %s — no line like the quote in %s near line %s\n' "$finding" "$file" "$line" >> "$record"
+            continue
+          fi
+          fence='`'
+          while printf '%s' "$quote" | grep -qF -- "$fence"; do fence="${fence}\`"; done
+          printf -- '- cleared: %s — `%s:%s`: %s%s%s\n' "$finding" "$file" "$line" "$fence" "$quote" "$fence" >> "$record"
+        done < "$d/proof.lines"
+      elif [ -s "$proof" ]; then
+        printf '%s\n' '- unverified: proof.jsonl is not valid JSON, so nothing it claims is confirmed' >> "$record"
+      elif [ -s "$d/worklog.md" ] && [ -n "$(git -C "$d/work" status --porcelain 2>/dev/null || true)" ]; then
+        # A fix round changed the checkout and left no proof: nothing it did is
+        # confirmed. A fresh run starts with a clean checkout and the previous
+        # run's worklog, which is history, not a claim of this round.
+        printf '%s\n' '- unverified: the fix round wrote no proof of work, so nothing it changed is confirmed' >> "$record"
+      fi
+      if [ -s "$record" ]; then
+        { printf '\nCleared by the previous round:\n'; cat "$record"; } >> "$d/review.md"
+      fi
+    timeout: 300
     on_success: rework
     on_failure: release_error
 
@@ -970,6 +1006,12 @@ states:
       verdict=$(tr -d '[:space:]' < "$d/verdict.txt" 2>/dev/null || true)
       if [ "$verdict" != "merge" ]; then
         echo "automerge: verdict '$verdict', not merging"
+        exit 0
+      fi
+      # A clean verdict over an unverified fix is not done: the shell could not
+      # confirm what the fix round claimed (ADR 0065), so a person decides.
+      if grep -q '^- unverified:' "$d/review.md" 2>/dev/null; then
+        echo "automerge: the fix round left an unverified claim, not merging"
         exit 0
       fi
       branch=$(jq -r '.headRefName' "$d/meta.json")

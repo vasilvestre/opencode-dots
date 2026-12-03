@@ -43,14 +43,25 @@ Do this:
    {{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/worklog.md,
    at most 25 lines: the findings, what you changed, what remains open.
    For each finding you cleared, one line: the finding, `file:line`, and
-   the exact new line of code in backticks, so the reviewer can check it.
+   the exact new line of code in backticks.
    Rewrite it, do not append.
+6. Rewrite
+   {{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/proof.jsonl,
+   one JSON object per line, one line per finding you cleared, nothing else
+   in the file:
+   {"finding":"the finding, one line","file":"cmd/x.go","line":42,
+    "quote":"the exact new line of that file","checks":[{"cmd":"go test ./cmd/x","exit":0}]}
+   `quote` is one line copied from the file after your change, at the line
+   you name or within ten lines of it. `checks` lists each command you ran to
+   prove the fix and its exit status, 0 for a pass; a check that did not run is
+   not a check. The `prove` step re-reads every quote and writes the record of
+   what is cleared. With nothing cleared, write an empty file.
 
 Hard rules:
 
 - Read before you edit. Never invent a file, a path or a symbol.
 - Leave no trace of your own: no placeholder, no `MARKER`, no TODO, no
   comment that says what you changed.
-- Never touch files outside the checkout directory and the three files
+- Never touch files outside the checkout directory and the four files
   named above. Never run `gh`, `git`, or any network command. Never
   commit, never push.

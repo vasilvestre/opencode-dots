@@ -100,6 +100,11 @@ rules for editing them.
   or on a review unchanged after a fix round, and writes `stuck.md` for the
   second. A `- no new finding:` bullet is coverage and a `- cleared:` bullet is
   a record of a fix; neither counts as a finding.
+- `review-pr`: `prove` owns the `- cleared:` record. `address` writes
+  `proof.jsonl` (file, line, quote, checks) and `prove` re-reads each quote in
+  the file it names within ten lines of the line it names, writing `- cleared:`
+  or `- unverified:`. It runs no command: a pull request's tests run in the
+  sandbox at push (ADR 0032, 0065).
 - `review-pr` runs drop themselves when the pull request head no longer matches
   the input sha (`guard` at the start, and again before `push` and merge), so a
   force-push never leaves two runs acting on two commits. On `hold` for my own `fix/*`
