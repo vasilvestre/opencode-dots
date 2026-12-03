@@ -667,8 +667,11 @@ export function mountActivity(el) {
     return [...items.values()];
   }
 
+  // An item no artifact describes (a review folder was pruned, or only an issue run touched it) has no
+  // state: its last run says whether anything is left to do. A failed run still needs a look.
+  const finished = (it) => isDone(it.state) || (!it.state && !it.live && it.runs[0]?.status === "succeeded");
   const latest = (it) => it.runs[0]?.started_at || "";
-  const failedNow = (it) => !isDone(it.state) && !it.live && it.runs[0]?.status === "failed";
+  const failedNow = (it) => !finished(it) && !it.live && it.runs[0]?.status === "failed";
 
   function repoSummaries(items) {
     const byRepo = new Map();
@@ -676,7 +679,7 @@ export function mountActivity(el) {
       const r = byRepo.get(it.repo) || { name: it.repo, live: 0, bad: 0, open: 0, last: "" };
       if (it.live) r.live++;
       if (failedNow(it)) r.bad++;
-      if (!isDone(it.state)) r.open++;
+      if (!finished(it)) r.open++;
       if (latest(it) > r.last) r.last = latest(it);
       byRepo.set(it.repo, r);
     }
@@ -731,8 +734,8 @@ export function mountActivity(el) {
     }
 
     const live = shown.filter((i) => i.live);
-    const waiting = shown.filter((i) => !i.live && !isDone(i.state));
-    const done = shown.filter((i) => !i.live && isDone(i.state));
+    const waiting = shown.filter((i) => !i.live && !finished(i));
+    const done = shown.filter((i) => !i.live && finished(i));
     const byRecent = (a, b) => latest(b).localeCompare(latest(a));
     const doneRows = state.doneAll || state.itemFilter === "closed" ? done : done.slice(0, DONE_LIMIT);
     const group = (tone, label, rows, extra) => rows.length
@@ -755,10 +758,10 @@ export function mountActivity(el) {
 
   function itemRow(it) {
     const open = state.open.has(it.key);
-    const stateWord = it.state === "MERGED" ? ts("merged") : it.state === "CLOSED" ? ts("closed") : t("activity.state_open");
+    const stateWord = it.state === "MERGED" ? ts("merged") : it.state === "CLOSED" ? ts("closed") : it.state ? t("activity.state_open") : "";
     const latestPerWorkflow = [...new Map(it.runs.map((r) => [r.workflow_name, r]).reverse()).values()].sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))).slice(0, 3);
     const total = it.runs.reduce((n, r) => n + (r.cost || 0), 0);
-    return h("div", { class: `act-item${open ? " open" : ""}${isDone(it.state) ? " done" : ""}` },
+    return h("div", { class: `act-item${open ? " open" : ""}${finished(it) ? " done" : ""}` },
       h("button", {
         class: "act-row", "aria-expanded": String(open),
         onclick: () => { open ? state.open.delete(it.key) : state.open.add(it.key); state.sig = ""; renderItems(); },
@@ -767,7 +770,7 @@ export function mountActivity(el) {
       h("span", { class: "act-rt" },
         h("b", {}, `#${it.num}`, it.title ? ` ${it.title}` : ""),
         h("span", { class: "act-sub" },
-          h("span", { class: `act-st ${it.state.toLowerCase()}` }, `${it.kind === "issue" ? t("activity.kind_issue") : t("activity.kind_pr")} · ${stateWord}`),
+          h("span", { class: `act-st ${it.state.toLowerCase()}` }, [it.kind === "issue" ? t("activity.kind_issue") : t("activity.kind_pr"), stateWord].filter(Boolean).join(" · ")),
           it.author ? h("span", {}, `@${it.author}`) : null,
           it.reply?.has_reply ? h("span", {}, t("activity.reply_drafted")) : it.review?.has_review ? h("span", {}, t("activity.review_written")) : null)),
       h("span", { class: "act-wf" }, latestPerWorkflow.map((r) => h("span", { class: `badge ${r.status}` }, r.workflow_name))),
