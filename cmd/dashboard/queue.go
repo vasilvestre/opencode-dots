@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -228,7 +229,14 @@ func (d *dash) jobRelease(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j, err := d.queue.Release(r.PathValue("id"), workerName(t, r), repos)
+	var in struct {
+		Cost float64 `json:"cost_usd"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+		return
+	}
+	j, err := d.queue.Release(r.PathValue("id"), workerName(t, r), repos, in.Cost)
 	if err != nil {
 		jobError(w, err)
 		return
