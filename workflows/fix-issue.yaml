@@ -156,7 +156,9 @@ states:
         fi
         if [ "$waited" -ge 600 ]; then
           echo "lock still held after ${waited}s, giving up on this run"
-          exit 1
+          rm -f "$pkeep"
+          printf LOCK_GIVEUP
+          exit 0
         fi
         sleep 5
         waited=$((waited + 5))
@@ -223,8 +225,12 @@ states:
         cp "${DOTS_HOME:-/work}/prompts/fix-issue-verify.md" "$d/verify-note.md"
       fi
     timeout: 300
+    # The run holding the lock takes the label off, not this one: skip release_error.
+    transitions:
+      - when: 'states.fetch.Output contains "LOCK_GIVEUP"'
+        goto: error
     on_success: classify_check
-    on_failure: error
+    on_failure: release_error
 
   # Classification (ADR 0040) runs only under an autonomy ceiling. With no
   # ceiling this step prints LEGACY and the run goes to route as before: no
