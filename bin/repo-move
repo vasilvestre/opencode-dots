@@ -8,7 +8,7 @@
 #
 # The archive holds tend/<repo> and fix/<repo> without the checkouts (work/), and the review and reply
 # folders that belong to the repository: a `repo` file names it, and a folder without one counts when
-# its pull request number sits in held work of the repository. Any other folder stays
+# its pull request number sits in a held or released record or a fix folder of the repository. Any other folder stays
 # here and ages out through bin/prune-state. Order: export, set `dot:` on both servers and run `make repos`, import on the
 # new dot, then forget on the old one. forget refuses while the old dot still acts on the repository
 # or holds unreleased work for it.
@@ -16,14 +16,19 @@ set -euo pipefail
 state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
 root=$(cd "$(dirname "$0")/.." && pwd)
 # run folders (reviews/pr<N>-<sha>, replies/pr<N>) that belong to repository $1: a `repo` file
-# names it. A folder without one is older than that file, so its pull request number must sit in
-# held work that names the repository. No GitHub call.
-runs() { local f n; for f in "$state"/reviews/pr*-* "$state"/replies/pr*; do
+# names it. A folder without one is older than that file, so its pull request number must sit in a held
+# or released record or a fix folder, and its pull request URL must name the repository. No GitHub call.
+runs() { local f n pat url; for f in "$state"/reviews/pr*-* "$state"/replies/pr*; do
   [ -d "$f" ] || continue
   if [ -f "$f/repo" ]; then [ "$(head -1 "$f/repo")" = "$1" ] && echo "${f#"$state"/}"
   else
     n=${f##*/pr}; n=${n%%-*}; case $n in ''|*[!0-9]*) continue ;; esac
-    if grep -qsE "(^|[^A-Za-z0-9_.-])${1//./[.]}#$n([^0-9]|$)" "$state"/held/*.txt 2>/dev/null
+    url="\"url\":\"https://github.com/$1/\""
+    if { [ -f "$f/meta.json" ] && ! grep -Fq -- "$url" "$f/meta.json"; } ||
+       { [ -f "$f/pr.json" ] && ! grep -Fq -- "$url" "$f/pr.json"; }; then continue; fi
+    pat="(^|[^A-Za-z0-9_.-])${1//./[.]}#$n([^0-9]|$)"
+    if [ -d "$state/fix/$1/issue-$n" ] || grep -qsE "$pat" "$state"/held/*.txt 2>/dev/null ||
+       grep -qsE "$pat" "$state"/held/released/*.txt 2>/dev/null
     then echo "${f#"$state"/}"; fi
   fi
 done; return 0; }

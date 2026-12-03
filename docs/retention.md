@@ -9,5 +9,6 @@ the logs.
 
 This is retention by age, not a purge of one repository or person. `review-pr` and `reply-pr` now write a
 `repo` file into every run folder they create, and `bin/repo-move forget` uses it to delete a repository's
-folders. Folders made before that carry no repository, so only age removes them. A purge by person and an
-evidence export are not built.
+folders. A folder made before that carries no `repo` file: `bin/repo-move forget` deletes it too when its
+pull request number sits in a held or released record, or a fix folder, of the repository; otherwise only
+age removes it (`docs/dots.md`). A purge by person and an evidence export are not built.
