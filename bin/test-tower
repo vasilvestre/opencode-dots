@@ -179,6 +179,9 @@ grep -q '0.1.4 -> 9.9.9' "$w/out" && ok "the update prints the old and new versi
 grep -q 'shutdown' "$FAKE_TOWER_LOG" && ok "the daemon is shut down" || ko "the daemon is shut down"
 grep -q 'restart dots-opencode.service' "$FAKE_SYSTEMCTL_LOG" \
   && ok "an active unit is restarted" || ko "an active unit is restarted"
+jq -e --arg v '9.9.9' '.installed == $v and .latest == $v and (.error == null)' \
+  "$STATE_DIR/tower.json" >/dev/null \
+  && ok "an update refreshes the recorded versions" || ko "an update refreshes the recorded versions"
 
 # A second update keeps the previous binary and extensions.
 export PATH="$TOWER_BIN_DIR:$w/bin:/usr/local/bin:/usr/bin:/bin"

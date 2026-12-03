@@ -263,6 +263,7 @@ cmd_update() {
 
   new=$("$bin_dir/tower" -V 2>/dev/null | head -n 1 || true)
   new=${new#tower }
+  write_state "${new:-$latest}" "$latest" "$asset"
   echo "tower ${installed:-none} -> ${new:-$latest}"
 }
 

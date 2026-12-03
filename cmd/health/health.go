@@ -253,7 +253,11 @@ func checkTower(c Config, d Deps) Result {
 	case errors.Is(err, fs.ErrNotExist):
 		r.Status, r.Detail = Skip, "not installed"
 	case errors.As(err, &recorded):
-		r.Status, r.Detail = Warn, "the last check failed: "+recorded.Message
+		if versionKnown(installed, latest) && versionBehind(installed, latest) {
+			r.Status, r.Detail = Warn, fmt.Sprintf("installed %s, latest %s", installed, latest)
+		} else {
+			r.Status, r.Detail = Skip, "the last check failed: "+recorded.Message
+		}
 	case err != nil:
 		r.Status, r.Detail = Warn, "cannot read the tower state: "+err.Error()
 	case installed == "" && latest == "":

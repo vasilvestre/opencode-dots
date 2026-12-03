@@ -90,7 +90,13 @@ func TestDegradedAndDown(t *testing.T) {
 		}, 0},
 		{"tower check failed", func(c *Config, d *Deps) {
 			d.TowerState = tower("0.1.4", "0.1.3", "2026-11-26T10:00:00Z", towerCheckError{Message: "cannot reach the GitHub API"})
+		}, 0},
+		{"tower outdated and check failed", func(c *Config, d *Deps) {
+			d.TowerState = tower("0.1.3", "0.1.5", "2026-11-26T10:00:00Z", towerCheckError{Message: "cannot reach the GitHub API"})
 		}, 1},
+		{"tower not installed check error", func(c *Config, d *Deps) {
+			d.TowerState = tower("", "", "2026-11-26T10:00:00Z", towerCheckError{Message: "tower is not installed"})
+		}, 0},
 		{"tower newer than latest", func(c *Config, d *Deps) {
 			d.TowerState = tower("0.2.0", "0.1.5", "2026-11-26T10:00:00Z", nil)
 		}, 0},

@@ -82,7 +82,8 @@ repository.
 `check` writes one JSON object to `$STATE_DIR/tower.json` with `installed`,
 `latest`, `checked_at` (RFC 3339, UTC) and, when the release lists it, `asset`.
 The write is atomic. A failed check keeps the previous values and adds `error`,
-so a reader still sees the last known versions.
+so a reader still sees the last known versions; `cmd/health` still warns when
+those versions show an outdated install.
 
 `update` accepts `x86_64` and `aarch64` and refuses any other architecture. It
 downloads `tower-<tag>-<arch>-unknown-linux-gnu.tar.gz` and the matching
