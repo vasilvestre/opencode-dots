@@ -86,6 +86,9 @@ func main() {
 	}
 	w := newWorker(*base, token, *awf)
 	w.agents = agentList(*agentsFlag, exec.LookPath)
+	if len(w.agents) == 0 {
+		log.Fatal("worker: no agent CLI (opencode or claude) on PATH: a job that leaves the agent open would fail, so no job is taken")
+	}
 	log.Printf("worker: runs %s", strings.Join(w.agents, ", "))
 	w.poll = *poll
 	w.hintsFile = *hints
