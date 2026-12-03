@@ -105,8 +105,17 @@ states:
       model: "{{.inputs.model}}"
     prompt_file: "{{.awf.prompts_dir}}/propose-links-analyse.md"
     timeout: 600
-    on_success: record
+    on_success: evidence_analyse
     on_failure: skip
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_analyse:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" _propose-links analyse "{{.inputs.model}}" opencode "{{.awf.prompts_dir}}/propose-links-analyse.md"
+    timeout: 30
+    on_success: record
+    on_failure: record
 
   record:
     type: step

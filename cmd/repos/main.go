@@ -32,6 +32,10 @@ func main() {
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	if cmd == "evidence" {
+		fail(evidenceCommand(context.Background(), os.Stdout, args))
+		return
+	}
 	sub := ""
 	if cmd == "db" || cmd == "events" {
 		// `repos db import -workspace x`: the flags follow the subcommand.
@@ -147,6 +151,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       repos db worker register -name N -machine M [-capabilities JSON] [-ttl 90s]   heartbeat|expire -name N   list")
 	fmt.Fprintln(os.Stderr, "       repos db link propose -a ID -b ID -confidence 0.8 -reason T [-evidence JSON] [-by NAME] | -file F.json   list   accept|decline|split ID [-by NAME]   candidates -out DIR [-max N]")
 	fmt.Fprintln(os.Stderr, "       repos db claimed -repo R -branch B      exit 0 when free, 10 when a human holds the branch")
+	fmt.Fprintln(os.Stderr, "       repos evidence record -repo R -run ID -workflow W -step S -model M -provider P -file PROMPT   export -repo R [-since DATE]   prune -days N [-apply]")
 	fmt.Fprintln(os.Stderr, "       repos events publish TOPIC DATA | subscribe TOPIC...   (DOTS_MERCURE_URL, DOTS_MERCURE_SECRET)")
 	fmt.Fprintln(os.Stderr, "       repos generate|check -from-db   build the files from the database (ADR 0024, step 2)")
 }

@@ -529,8 +529,17 @@ states:
       model: "{{.states.pick_review_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/review-pr-review.md"
     timeout: 600
-    on_success: rework
+    on_success: evidence_review
     on_failure: release_error
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_review:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" review-pr review "{{.states.pick_review_model.Output}}" "{{.inputs.provider}}" "{{.awf.prompts_dir}}/review-pr-review.md"
+    timeout: 30
+    on_success: rework
+    on_failure: rework
 
   # Checks each `- cleared:` claim against the checkout. A claim whose quoted
   # line is not in the worktree becomes `- unverified:`, which counts as an open
@@ -807,8 +816,17 @@ states:
       model: "{{.states.pick_address_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/review-pr-address.md"
     timeout: 1500
-    on_success: rework
+    on_success: evidence_address
     on_failure: release_error
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_address:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" review-pr address "{{.states.pick_address_model.Output}}" "{{.inputs.provider}}" "{{.awf.prompts_dir}}/review-pr-address.md"
+    timeout: 30
+    on_success: rework
+    on_failure: rework
 
   # The next round must read the code as the fix left it, not the pull request
   # as it was pushed.

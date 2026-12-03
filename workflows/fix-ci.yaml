@@ -219,8 +219,17 @@ states:
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/fix-ci-fix.md"
     timeout: 1500
-    on_success: push
+    on_success: evidence_fix
     on_failure: error
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_fix:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" fix-ci fix "{{.states.pick_model.Output}}" opencode "{{.awf.prompts_dir}}/fix-ci-fix.md"
+    timeout: 30
+    on_success: push
+    on_failure: push
 
   push:
     type: step

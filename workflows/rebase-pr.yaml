@@ -155,8 +155,17 @@ states:
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/rebase-pr-resolve.md"
     timeout: 1200
-    on_success: check
+    on_success: evidence_resolve
     on_failure: error
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_resolve:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" rebase-pr resolve "{{.states.pick_model.Output}}" opencode "{{.awf.prompts_dir}}/rebase-pr-resolve.md"
+    timeout: 30
+    on_success: check
+    on_failure: check
 
   # The agent may have left markers or asked for a human; settle that in shell.
   check:

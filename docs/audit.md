@@ -61,4 +61,4 @@ target a minute). A visitor sees only the rows whose target names a repository t
 
 ## Not done
 
-Roles, a `viewer`, logging reads, and an export. See ADR 0037.
+Roles, a `viewer` and logging reads. See ADR 0037. An `evidence-export` of one repository's model calls is written to this log ([retention.md](retention.md)).

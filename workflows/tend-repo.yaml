@@ -183,8 +183,17 @@ states:
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/tend-repo-learn.md"
     timeout: 1200
-    on_success: upstream_gate
+    on_success: evidence_learn
     on_failure: error
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_learn:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" tend-repo learn "{{.states.pick_model.Output}}" opencode "{{.awf.prompts_dir}}/tend-repo-learn.md"
+    timeout: 30
+    on_success: upstream_gate
+    on_failure: upstream_gate
 
   # Upstream defects (ADR 0043, docs/upstream.md). With no `upstream` input this
   # step only prints LEGACY: no file is read or written, no agent runs, and the

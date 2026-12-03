@@ -28,5 +28,9 @@ done < <(
   find "$state/replies" -mindepth 1 -maxdepth 1 -type d -name 'pr*' -mtime "+$days" -print0 2>/dev/null
   find "$state/fix" -mindepth 3 -maxdepth 3 -type d -name 'issue-*' -mtime "+$days" -print0 2>/dev/null
 )
+# The model-call rows of the evidence export (ADR 0065) go with the folders, by the same age.
+if [ "$apply" = 1 ] && [ -x "${DOTS_REPOS:-$(dirname "$0")/repos}" ]; then
+  STATE_DIR=$state "${DOTS_REPOS:-$(dirname "$0")/repos}" evidence prune -dir "$(dirname "$0")/.." -days "$days" -apply
+fi
 [ "$apply" = 1 ] && verb=removed || verb="would remove (add --apply)"
 echo "prune-state: $verb $n folder(s) older than $days days"

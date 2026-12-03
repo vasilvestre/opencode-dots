@@ -82,8 +82,17 @@ states:
       allowed_tools: "Read,Grep,Glob,Write,Edit"
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/ask-pr-ask.md"
-    on_success: done
+    on_success: evidence_ask
     on_failure: error
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_ask:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" ask-pr ask "{{.states.pick_model.Output}}" opencode "{{.awf.prompts_dir}}/ask-pr-ask.md"
+    timeout: 30
+    on_success: done
+    on_failure: done
 
   done:
     type: terminal

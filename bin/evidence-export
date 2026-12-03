@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Which model and provider saw one repository's text, and how much (ADR 0065). JSON on stdout,
+# newest first, one repository only. It never prints the text: a row holds size and SHA-256.
+#
+#   bin/evidence-export OWNER/REPO [--since YYYY-MM-DD]
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+repos=${DOTS_REPOS:-$root/bin/repos}
+[ -x "$repos" ] || { echo "evidence-export: no $repos: run 'make go-build' first" >&2; exit 1; }
+repo=${1:-}; [[ $repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "usage: evidence-export OWNER/REPO [--since YYYY-MM-DD]" >&2; exit 2; }
+shift
+since=()
+[ "${1:-}" = --since ] && { since=(-since "${2:?--since needs a date}"); shift 2; }
+[ $# -eq 0 ] || { echo "usage: evidence-export OWNER/REPO [--since YYYY-MM-DD]" >&2; exit 2; }
+STATE_DIR=${STATE_DIR:-$root/state} exec "$repos" evidence export -dir "$root" -repo "$repo" "${since[@]}"

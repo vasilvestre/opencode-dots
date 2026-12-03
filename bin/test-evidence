@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# bin/evidence-record, bin/evidence-export and the prune of model-call rows (ADR 0065), on a temporary state.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
+check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
+[ -x bin/repos ] || make go-build >/dev/null
+export STATE_DIR=$w/state
+printf 'secret prompt text' > "$w/prompt.md"
+bin/evidence-record o/a wf fix model-1 opencode "$w/prompt.md" >/dev/null
+bin/evidence-record o/b wf fix model-2 opencode "$w/prompt.md" >/dev/null
+out=$(bin/evidence-export o/a)
+has() { printf '%s' "$out" | grep -q "$1"; }
+lacks() { ! printf '%s' "$out" | grep -q "$1"; }
+check model      has '"model": "model-1"'
+check size       has '"bytes": 18'
+check one-repo   lacks 'model-2'
+check no-text    lacks 'secret prompt'
+nofail() { bin/evidence-record o/a wf fix m p "$w/missing.md" >/dev/null; }; check never-fails nofail
+badrepo() { ! bin/evidence-export 'not a repo' >/dev/null 2>&1; }; check bad-repo badrepo
+audited() { sqlite3 "$STATE_DIR/dots.db" "select count(*) from audit where endpoint='evidence-export'" 2>/dev/null | grep -q '^1$' || ! command -v sqlite3 >/dev/null; }; check audited audited
+exit $fail

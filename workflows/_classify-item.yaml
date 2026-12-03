@@ -93,8 +93,17 @@ states:
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/classify-item-analyse.md"
     timeout: 900
-    on_success: record
+    on_success: evidence_analyse
     on_failure: agent_failed
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_analyse:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" _classify-item analyse "{{.states.pick_model.Output}}" opencode "{{.awf.prompts_dir}}/classify-item-analyse.md"
+    timeout: 30
+    on_success: record
+    on_failure: record
 
   # The agent itself failed (it crashed, no provider, a timeout): that is infrastructure, not a
   # rating. The caller reads this marker to stop instead of rating the item 3 and going on. A bad
