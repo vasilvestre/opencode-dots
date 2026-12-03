@@ -224,16 +224,16 @@ func (d *dash) jobFinish(w http.ResponseWriter, r *http.Request) {
 // jobRelease gives a job back when its worker stops: the job returns to pending for the next claim
 // (ADR 0064). Same token as the claim it gives back.
 func (d *dash) jobRelease(w http.ResponseWriter, r *http.Request) {
-	t, _, ok := d.workerAuth(w, r)
+	t, repos, ok := d.workerAuth(w, r)
 	if !ok {
 		return
 	}
-	j, err := d.queue.Release(r.PathValue("id"), workerName(t, r))
+	j, err := d.queue.Release(r.PathValue("id"), workerName(t, r), repos)
 	if err != nil {
 		jobError(w, err)
 		return
 	}
-	d.publish(j, "released", workerName(t, r), "pending")
+	d.publish(j, "released", workerName(t, r), string(j.State))
 	writeJSON(w, j)
 }
 
