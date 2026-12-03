@@ -103,6 +103,8 @@ A wrong token costs half a second, and nothing of a token is logged.
 local `awf serve` and nothing else to set up: one outbound HTTPS connection to the server, no
 tunnel, no open port.
 
+**One switch.** In the Repositories table, "Runs on: Workers" (`runs_on: workers` in `repos.yaml`, [ADR 0061](../ADR/0061-runs-on-one-switch.md)) sets the executor and the agent choice for you; the rest of this paragraph is what it generates.
+
 **Server.** The watcher posts its runs to the dashboard instead of an awf: set its executor to
 `http://127.0.0.1:8099/queue` (`settings.executors` in `repos.yaml`, then `bin/repos generate`).
 `POST /queue/api/workflows/{scope}/{workflow}/run` keeps the run in `STATE_DIR/jobs.json` (mode 0600)
