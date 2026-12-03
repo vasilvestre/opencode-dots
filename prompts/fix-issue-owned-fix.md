@@ -60,7 +60,15 @@ Do this, in this order:
    paragraph per outcome: the line that proves the defect, the fix you made,
    the check you ran, and the open part as a draft ADR. With no pull request
    it is posted as one comment on the issue, so the reason stays on the
-   record. worklog.md is at most 25 lines: what the issue asked, what you
+   record. With no pull request, answer.md must end with a section
+   "What I need from you": a numbered list of the exact decisions or facts
+   that would let the next run open one (the file, the format, the fields,
+   the place, the role allowed), each as a question I can answer in one
+   line, and the check that will count as done. Read your own earlier
+   comments on the issue first: for each question you already asked that
+   nobody answered, say so ("asked on <date>, still unanswered") and repeat
+   it, instead of asking it as new. Do not ask what the issue or its
+   comments already settle. worklog.md is at most 25 lines: what the issue asked, what you
    proved with `path:line`, the fix you made or the reason you declined,
    and what is still open. Rewrite it, do not append, and drop lines the
    new material contradicts.
