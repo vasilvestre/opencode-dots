@@ -189,6 +189,27 @@ start_services() {
   [ -f "$HOME/.local/state/opencode/service.json" ] || warn "opencode did not write service.json in 30 s"
 }
 
+# A unit that starts opencode without ~/.local/bin on PATH leaves a tower MCP that is
+# configured and never starts. Ask the server what it did, do not assume. The config
+# path is the one mcp.sh accepts: opencode.jsonc when present, else opencode.json. A
+# config jq cannot read (a JSONC file with a // comment) is warned about and skipped:
+# the operator edits that file by hand, and a deploy must not stop on it.
+check_tower_mcp() {
+  local conf="$HOME/.config/opencode/opencode.jsonc" tline rc
+  if [ ! -e "$conf" ] && [ -e "$HOME/.config/opencode/opencode.json" ]; then conf="$HOME/.config/opencode/opencode.json"; fi
+  if tline=$(verify_tower_mcp "$HOME/.opencode/bin/opencode" "$conf"); then
+    rc=0
+  else
+    rc=$?
+  fi
+  case $rc in
+    0) ;;
+    2) warn "$tline"; return ;;
+    *) die "opencode runs but did not start the tower MCP: $tline. Its unit must put ~/.local/bin on PATH: run bin/dots-units install --role ${DOTS_ROLE:-server} --prune, restart dots-opencode.service, then run this again" ;;
+  esac
+  [ -z "$tline" ] || log "tower MCP: $tline"
+}
+
 configure_dots() {
   if [ ! -f "$HOME/.local/state/opencode/service.json" ]; then
     warn "bin/configure skipped: opencode service is not running"
@@ -216,13 +237,8 @@ opencode_config
 if [ "${DOTS_HUB:-0}" = 1 ]; then DOTS_HOME=$DOTS_HOME "$here/hub.sh"; fi
 memory_limits
 start_services
-# A unit that starts opencode without ~/.local/bin on PATH leaves a tower MCP that is
-# configured and never starts. Ask the server what it did, do not assume.
 if [ -f "$HOME/.local/state/opencode/service.json" ]; then
-  if ! tline=$(verify_tower_mcp "$HOME/.opencode/bin/opencode" "$HOME/.config/opencode/opencode.jsonc"); then
-    die "opencode runs but did not start the tower MCP: $tline. Its unit must put ~/.local/bin on PATH: run bin/dots-units install --role ${DOTS_ROLE:-server} --prune, restart dots-opencode.service, then run this again"
-  fi
-  [ -z "$tline" ] || log "tower MCP: $tline"
+  check_tower_mcp
 fi
 configure_dots
 

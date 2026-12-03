@@ -38,7 +38,7 @@ grep -q "enable --now dots-hub.service" "$h/sc.log" && ko "server: the hub must 
 # A machine that runs opencode under its own name keeps it: no second unit for the same port.
 rm -f "$u"/*; touch "$u/opencode.service"; : >"$h/sc.log"; bin/dots-units install --role server >/dev/null 2>&1
 [ ! -e "$u/dots-opencode.service" ] && ! grep -q "dots-opencode" "$h/sc.log" && ok "an existing opencode.service is taken for dots-opencode" || ko "duplicate opencode"
-rm -f "$u"/*; bin/dots-units install --role server >/dev/null 2>&1
+rm -f "$u"/*; DOTS_OPENCODE_PORT_BUSY=0 bin/dots-units install --role server >/dev/null 2>&1
 
 # opencode spawns its MCP servers by name, and `tower` lives in ~/.local/bin: a unit without
 # it keeps a tower MCP that is configured and never starts (docs/tower.md).
