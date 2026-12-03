@@ -169,8 +169,8 @@ states:
       [ -s "$d/worklog.md" ] && cp "$d/worklog.md" "$keep" || true
       rm -rf "$d"
       mkdir -p "$d"
-      [ -s "$keep" ] && mv "$keep" "$d/worklog.md" || rm -f "$keep"
       [ -s "$pkeep" ] && mv "$pkeep" "$d/pickup" || rm -f "$pkeep"
+      [ -s "$keep" ] && mv "$keep" "$d/worklog.md" || rm -f "$keep"
       if [ -n "{{.inputs.ticket}}" ]; then
         "${DOTS_HOME:-/work}/bin/jira-ticket" "{{.inputs.ticket}}" > "$d/issue.json"
       else
