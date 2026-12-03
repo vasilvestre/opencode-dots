@@ -144,6 +144,15 @@ grep -q 'would install tower 9.9.9' "$w/out" && ok "the dry run prints the plan"
 [ ! -e "$TOWER_BIN_DIR/tower" ] && ok "the dry run installs nothing" \
   || ko "the dry run installs nothing"
 
+# A tower that sits only in the bin dir, off PATH, is still the installed one.
+mkdir -p "$w/off/bin"
+cp "$w/bin/tower" "$w/off/bin/tower"
+mv "$w/bin/tower" "$w/tower.onpath"
+is "$(TOWER_BIN_DIR="$w/off/bin" run update --dry-run)" 0 "a dry run finds tower off PATH"
+grep -q 'installed: 0.1.4' "$w/out" && ok "the version comes from the bin dir binary" \
+  || ko "the version comes from the bin dir binary"
+mv "$w/tower.onpath" "$w/bin/tower"
+
 # A good checksum installs the binary and the extensions, shuts the daemon
 # down and restarts the unit when it is active.
 export FAKE_TOWER_LOG="$w/tower.log" FAKE_SYSTEMCTL_LOG="$w/systemctl.log" FAKE_UNIT_ACTIVE=0

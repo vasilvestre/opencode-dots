@@ -256,6 +256,8 @@ func checkTower(c Config, d Deps) Result {
 		r.Status, r.Detail = Warn, "the last check failed: "+recorded.Message
 	case err != nil:
 		r.Status, r.Detail = Warn, "cannot read the tower state: "+err.Error()
+	case installed == "" && latest == "":
+		r.Status, r.Detail = Skip, "not installed"
 	case latest == "":
 		r.Status, r.Detail = OK, "installed "+installed+", no release checked yet"
 	case installed == "":

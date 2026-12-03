@@ -170,7 +170,14 @@ cmd_update() {
     *) die "unsupported architecture '$arch' (want x86_64 or aarch64)" ;;
   esac
 
+  bin_dir=${TOWER_BIN_DIR:-$HOME/.local/bin}
+  ext_dir=${TOWER_EXT_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/tower/extensions}
+
   if ! installed=$(installed_version); then installed=""; fi
+  if [ -z "$installed" ] && [ -x "$bin_dir/tower" ]; then
+    installed=$("$bin_dir/tower" -V 2>/dev/null | head -n 1 || true)
+    installed=${installed#tower }
+  fi
   if ! json=$(api_json); then die "cannot reach the GitHub API"; fi
   if ! tag=$(printf '%s' "$json" | jq -r '.tag_name // empty' 2>/dev/null); then tag=""; fi
   [ -n "$tag" ] || die "the latest release has no tag"
@@ -186,9 +193,6 @@ cmd_update() {
     '.assets[]? | select(.name == $n) | .browser_download_url // empty' 2>/dev/null | head -n 1 || true)
   [ -n "$url" ] || url="https://github.com/awf-project/tower/releases/download/$tag/$asset"
   sha_url="$url.sha256"
-
-  bin_dir=${TOWER_BIN_DIR:-$HOME/.local/bin}
-  ext_dir=${TOWER_EXT_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/tower/extensions}
 
   if [ "$dry" = 1 ]; then
     printf 'would install tower %s (installed: %s)\n' "$latest" "${installed:-none}"

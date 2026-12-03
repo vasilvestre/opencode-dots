@@ -64,7 +64,9 @@ so a reader still sees the last known versions.
 `update` accepts `x86_64` and `aarch64` and refuses any other architecture. It
 downloads `tower-<tag>-<arch>-unknown-linux-gnu.tar.gz` and the matching
 `.sha256`, then verifies the checksum with `sha256sum -c`. A mismatch stops the
-install. On success it keeps the previous binary as `tower.<version>.bak` and
+install. Both files come from the same release over the same channel, so the
+checksum catches a corrupt or truncated download, not a substituted release.
+On success it keeps the previous binary as `tower.<version>.bak` and
 the previous extensions as `extensions.bak-<version>`, installs the new
 extensions under `~/.local/share/tower/extensions`, and refreshes the
 `agent_memory_extension` symlink next to the binary. It then asks the daemon to
