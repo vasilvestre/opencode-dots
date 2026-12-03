@@ -102,8 +102,30 @@ states:
     transitions:
       - when: 'states.budget_check.Output contains "BUDGET_STOP"'
         goto: done
-    on_success: fetch
+    on_success: pickup
     on_failure: error
+
+  # Says on the issue that a dot took it (docs/pickup.md), before any checkout or
+  # agent step, so a run that waits on the lock is already visible. AUTONOMY=observe
+  # is passed so bin/pickup writes nothing. A ticket run is a Jira key, not a GitHub
+  # issue number: there is nothing here for bin/pickup to label. The marker file
+  # tells release which run put the label there. fetch recreates the run directory,
+  # so the marker is taken hold of here and put back by fetch.
+  pickup:
+    type: step
+    command: |
+      if [ -z "{{.inputs.ticket}}" ]; then
+        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+        rm -f "$d/pickup"
+        AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" start "{{.inputs.repo}}" "{{.inputs.issue}}" || true
+        if [ "{{.inputs.autonomy}}" != observe ]; then
+          mkdir -p "$d"
+          echo 1 > "$d/pickup"
+        fi
+      fi
+    timeout: 60
+    on_success: fetch
+    on_failure: fetch
 
   fetch:
     type: step
@@ -113,6 +135,11 @@ states:
       iss={{.inputs.issue}}
       d=${STATE_DIR:-/state}/fix/$repo/issue-$iss
       mkdir -p "$(dirname "$d")"
+
+      # The pickup marker set before this step: this step recreates the run
+      # directory, so it is held aside with worklog.md and put back below.
+      pkeep=$(mktemp)
+      [ -s "$d/pickup" ] && cp "$d/pickup" "$pkeep" || rm -f "$pkeep"
 
       # One run at a time per issue. The fetch below recreates the checkout, so
       # a second run starting while the first is still working wiped the tree
@@ -129,7 +156,9 @@ states:
         fi
         if [ "$waited" -ge 600 ]; then
           echo "lock still held after ${waited}s, giving up on this run"
-          exit 1
+          rm -f "$pkeep"
+          printf LOCK_GIVEUP
+          exit 0
         fi
         sleep 5
         waited=$((waited + 5))
@@ -142,6 +171,7 @@ states:
       [ -s "$d/worklog.md" ] && cp "$d/worklog.md" "$keep" || true
       rm -rf "$d"
       mkdir -p "$d"
+      [ -s "$pkeep" ] && mv "$pkeep" "$d/pickup" || rm -f "$pkeep"
       [ -s "$keep" ] && mv "$keep" "$d/worklog.md" || rm -f "$keep"
       if [ -n "{{.inputs.ticket}}" ]; then
         "${DOTS_HOME:-/work}/bin/jira-ticket" "{{.inputs.ticket}}" > "$d/issue.json"
@@ -195,8 +225,12 @@ states:
         cp "${DOTS_HOME:-/work}/prompts/fix-issue-verify.md" "$d/verify-note.md"
       fi
     timeout: 300
+    # The run holding the lock takes the label off, not this one: skip release_error.
+    transitions:
+      - when: 'states.fetch.Output contains "LOCK_GIVEUP"'
+        goto: error
     on_success: classify_check
-    on_failure: error
+    on_failure: release_error
 
   # Classification (ADR 0040) runs only under an autonomy ceiling. With no
   # ceiling this step prints LEGACY and the run goes to route as before: no
@@ -215,7 +249,7 @@ states:
       - when: 'states.classify_check.Output contains "CLASSIFY"'
         goto: classify_text
     on_success: route
-    on_failure: error
+    on_failure: release_error
 
   # Drop any earlier result first, so a failed classification reads as missing
   # (level 3) and never as a stale lower level. Then print the item text: the
@@ -258,7 +292,7 @@ states:
       echo "classification gave no valid answer: the item is treated as level 3"
     timeout: 10
     on_success: level
-    on_failure: error
+    on_failure: release_error
 
   # The level the publish gate reads. A missing, unreadable or out-of-range
   # result is level 3: with a ceiling set, an unclassified item fails closed.
@@ -275,7 +309,7 @@ states:
       echo "item class $lvl"
     timeout: 30
     on_success: route
-    on_failure: error
+    on_failure: release_error
 
   # The token decides, not a list of repositories: write access means the repo is
   # mine to push to, anything else is somebody's upstream.
@@ -293,7 +327,7 @@ states:
       - when: 'states.route.Output contains "EXTERNAL"'
         goto: fix_external
     on_success: fix_owned
-    on_failure: error
+    on_failure: release_error
 
   fix_owned:
     type: call_workflow
@@ -303,7 +337,7 @@ states:
       issue: "{{.inputs.issue}}"
     timeout: 1700
     on_success: verify
-    on_failure: error
+    on_failure: release_error
 
   fix_external:
     type: call_workflow
@@ -313,7 +347,7 @@ states:
       issue: "{{.inputs.issue}}"
     timeout: 1700
     on_success: verify
-    on_failure: error
+    on_failure: release_error
 
   # Verification: with a `verify` input, run the repository's own script on the patched tree (tests, a stack,
   # a browser) and put the result in the pull request text and the answer, so the person who releases the
@@ -573,7 +607,7 @@ states:
       git -C "$work" --no-pager diff --stat "HEAD~1"
     timeout: 900
     on_success: notify
-    on_failure: error
+    on_failure: release_error
 
   notify:
     type: step
@@ -619,7 +653,38 @@ states:
           || echo "discord notification failed"
       fi
     timeout: 60
+    on_success: release
+    on_failure: release
+
+  # Takes the label off when the run ends, whichever way it ends (docs/pickup.md).
+  # A run directory without the label marker never labelled this issue, so it leaves
+  # the label alone: a run is not always the one that put it there.
+  release:
+    type: step
+    command: |
+      if [ -z "{{.inputs.ticket}}" ]; then
+        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+        if [ -e "$d/pickup" ]; then
+          AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
+          rm -f "$d/pickup"
+        fi
+      fi
+    timeout: 60
     on_success: done
+    on_failure: done
+
+  release_error:
+    type: step
+    command: |
+      if [ -z "{{.inputs.ticket}}" ]; then
+        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+        if [ -e "$d/pickup" ]; then
+          AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
+          rm -f "$d/pickup"
+        fi
+      fi
+    timeout: 60
+    on_success: error
     on_failure: error
 
   done:

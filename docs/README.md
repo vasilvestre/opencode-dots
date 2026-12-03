@@ -45,7 +45,7 @@ what is not.
 | [team-ui.md](team-ui.md) | The dashboard for developers over an SSH forward, without a VPN |
 | [dashboard-auth.md](dashboard-auth.md) | Sign-in with GitHub, and what a visitor may see |
 | [colleagues.md](colleagues.md) | What the dot looks like to a colleague on a shared repository |
-| [pickup.md](pickup.md) | The label that says a dot took a pull request |
+| [pickup.md](pickup.md) | The label that says a dot took a pull request or an issue |
 | [claims.md](claims.md) | Claims: a person working on a branch, and the events around it |
 | [dots.md](dots.md) | Two dots on one repository, by configuration |
 | [identity.md](identity.md) | Marking what the dot writes, or not |
