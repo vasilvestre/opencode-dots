@@ -44,21 +44,24 @@ type job struct {
 }
 
 type worker struct {
-	base       string // the server's worker entry, such as https://hub.example/worker
-	token      string
-	awf        string // the local awf serve
-	dashboard  string // the local dashboard, asked what a run cost; empty skips the price
-	client     *http.Client
-	poll       time.Duration
-	heartbeat  time.Duration
-	awfPoll    time.Duration
-	instance   string   // tells this process apart from another one running the same token
-	agents     []string // the agent CLIs this machine runs, told to the server with every request
-	servedFile string   // the repositories this worker serves, for the local dashboard; empty: not kept
-	hintsFile  string   // where the team's folder suggestions are kept for bin/where; empty: not kept
-	whereBin   string   // bin/where, to say where a missing project should go; empty: no advice
-	wake       chan struct{}
-	log        *log.Logger
+	base         string // the server's worker entry, such as https://hub.example/worker
+	token        string
+	awf          string // the local awf serve
+	dashboard    string // the local dashboard, asked what a run cost; empty skips the price
+	client       *http.Client
+	poll         time.Duration
+	heartbeat    time.Duration
+	awfPoll      time.Duration
+	instance     string   // tells this process apart from another one running the same token
+	agents       []string // the agent CLIs this machine runs, told to the server with every request
+	servedFile   string   // the repositories this worker serves, for the local dashboard; empty: not kept
+	hintsFile    string   // where the team's folder suggestions are kept for bin/where; empty: not kept
+	whereBin     string   // bin/where, to say where a missing project should go; empty: no advice
+	skipFile     string   // jobs this machine never claims, see local.go; empty: none
+	receivedFile string   // what the server sent this machine, for the local dashboard; empty: not kept
+	received     map[string]*seen
+	wake         chan struct{}
+	log          *log.Logger
 }
 
 func main() {
@@ -70,6 +73,8 @@ func main() {
 	poll := flag.Duration("poll", time.Minute, "how often the queue is read when the hub says nothing")
 	hints := flag.String("hints-file", cmp.Or(os.Getenv("DOTS_HINTS"), filepath.Join(home, ".config", "dots", "hints")), "where the team's folder suggestions are written, for bin/where (empty: not kept)")
 	served := flag.String("served-file", cmp.Or(os.Getenv("DOTS_SERVED"), filepath.Join(home, ".config", "dots", "served")), "where the repositories this worker serves are listed, for the local dashboard (empty: not kept)")
+	skip := flag.String("skip-file", cmp.Or(os.Getenv("DOTS_SKIP"), filepath.Join(home, ".config", "dots", "skip")), "jobs this machine never claims: owner/name or owner/name workflow per line (empty: none)")
+	receivedF := flag.String("received-file", cmp.Or(os.Getenv("DOTS_RECEIVED"), filepath.Join(home, ".config", "dots", "received.json")), "where what the server sent this machine is counted, for the local dashboard (empty: not kept)")
 	agentsFlag := flag.String("agents", os.Getenv("DOTS_AGENTS"), "agent CLIs this machine runs, comma separated: claude, opencode (empty: those found on PATH, the first listed is used for a job that leaves the choice open)")
 	once := flag.Bool("once", false, "claim and run what is pending, then stop")
 	flag.Parse()
@@ -93,6 +98,8 @@ func main() {
 	w.poll = *poll
 	w.hintsFile = *hints
 	w.servedFile = *served
+	w.skipFile, w.receivedFile = *skip, *receivedF
+	w.received = loadSeen(w.receivedFile)
 	if exe, err := os.Executable(); err == nil {
 		w.whereBin = filepath.Join(filepath.Dir(exe), "where")
 	}
@@ -111,7 +118,7 @@ func newWorker(base, token, awf string) *worker {
 	rand.Read(raw)
 	return &worker{instance: hex.EncodeToString(raw), base: strings.TrimRight(base, "/"), token: token, awf: strings.TrimRight(awf, "/"),
 		client: &http.Client{Timeout: 30 * time.Second}, poll: time.Minute, heartbeat: 30 * time.Second, awfPoll: 5 * time.Second,
-		wake: make(chan struct{}, 1), log: log.New(os.Stderr, "worker: ", log.LstdFlags)}
+		received: map[string]*seen{}, wake: make(chan struct{}, 1), log: log.New(os.Stderr, "worker: ", log.LstdFlags)}
 }
 
 // call sends one request to the server's worker entry and decodes the JSON answer into out.
@@ -180,16 +187,28 @@ func (w *worker) drain(ctx context.Context) {
 			return
 		}
 		ran := false
+		rules := skipRules(w.skipFile)
+		for _, s := range w.received {
+			s.Skipped = 0
+		}
 		for _, j := range list.Jobs {
+			if skipped(rules, j.Repo, j.Workflow) {
+				w.noteSeen(j.Repo, j.Workflow, false, time.Now())
+				w.received[strings.ToLower(j.Repo)+" "+j.Workflow].Skipped++
+				continue
+			}
 			var claimed job
 			code, err := w.call(ctx, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/claim", nil, &claimed)
 			if err != nil || code != http.StatusOK {
 				continue // another worker was first, or the job is gone
 			}
+			w.noteSeen(claimed.Repo, claimed.Workflow, true, time.Now())
+			w.keepReceived()
 			w.execute(ctx, claimed)
 			ran = true
 			break // read the queue again: it may have changed while this ran
 		}
+		w.keepReceived()
 		if !ran {
 			return
 		}

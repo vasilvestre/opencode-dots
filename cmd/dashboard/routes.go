@@ -57,6 +57,7 @@ func routes(d *dash, ui string, proxy *httputil.ReverseProxy) *http.ServeMux {
 	mux.HandleFunc("/api/repos", scoped(d, d.repos, repoField))
 	mux.HandleFunc("/api/repos/names", scoped(d, d.repoNames, rule{shape: shapeRepoNames}))
 	d.ownerWrite(mux, "/api/repos/config", "", d.reposConfig)
+	d.ownerWrite(mux, "/api/worker-local", "", d.workerLocal)
 	mux.HandleFunc("/api/replay", scoped(d, d.replay, ruleRun))
 	mux.HandleFunc("/api/thread", scoped(d, d.thread, rule{gate: gateThread}))
 	d.ownerWrite(mux, "/api/ask", "", d.ask)
