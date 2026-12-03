@@ -232,8 +232,8 @@ func (q *Queue) Pending(repos map[string]bool, agents ...string) []Job {
 // Claim gives the job to by, if it is still free and one of the worker's repositories. The first
 // claim wins; a claim whose lease ran out can be taken over. The holder claiming again renews its
 // lease (the heartbeat) and gets the job back, whose State is Cancelled when the watcher cancelled
-// the run: the worker must then stop it. A job handed out MaxAttempts times ends failed instead
-// (ADR 0064).
+// the run: the worker must then stop it. A job handed out MaxAttempts times ends failed instead and
+// the claim that finds it so gets ErrTaken (ADR 0064).
 func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -266,7 +266,7 @@ func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (J
 			j.State, j.By, j.Finished = Failed, "", q.Now()
 			j.Note = fmt.Sprintf("gave up after %d attempts", MaxAttempts)
 			q.save()
-			return *j, nil // the worker sees Failed and runs nothing
+			return Job{}, ErrTaken // every worker build skips it, and the owner's queue shows it failed
 		}
 		j.State, j.By, j.Lease, j.Note = Taken, by, q.Now().Add(q.Lease), ""
 		j.Attempts++
@@ -278,15 +278,26 @@ func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (J
 
 // Release gives back a job by holds without finishing it: it returns to pending, without owner or
 // lease, and the next claim starts it again (ADR 0064). A worker that stops uses it, so a restart
-// costs a second run and not a lost job.
-func (q *Queue) Release(id, by string) (Job, error) {
+// costs a second run and not a lost job. Like Claim, it is refused for a repository the worker does
+// not serve, and the job's age restarts so the pending expiry does not count the run that was cut.
+func (q *Queue) Release(id, by string, repos map[string]bool) (Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.settle()
 	j, err := q.held(id, by, Taken)
 	if err != nil {
 		return Job{}, err
 	}
-	j.State, j.By, j.Lease, j.Note = Pending, "", time.Time{}, ""
+	if !repos[j.Repo] {
+		return Job{}, ErrForbidden
+	}
+	if j.Attempts >= MaxAttempts {
+		j.State, j.By, j.Lease, j.Finished = Failed, "", time.Time{}, q.Now()
+		j.Note = fmt.Sprintf("gave up after %d attempts", MaxAttempts)
+		q.save()
+		return *j, nil
+	}
+	j.State, j.By, j.Lease, j.Note, j.Created = Pending, "", time.Time{}, "", q.Now()
 	q.save()
 	return *j, nil
 }

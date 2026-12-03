@@ -78,7 +78,7 @@ func newFakeServer(t *testing.T) *fakeServer {
 		w.Write([]byte(`{"status":"ok"}`))
 	}))
 	mux.HandleFunc("POST /api/jobs/{id}/release", auth(func(w http.ResponseWriter, r *http.Request) {
-		j, err := f.q.Release(r.PathValue("id"), r.Header.Get("X-Worker-Instance"))
+		j, err := f.q.Release(r.PathValue("id"), r.Header.Get("X-Worker-Instance"), f.repos)
 		if err != nil {
 			w.WriteHeader(http.StatusConflict)
 			return
@@ -253,7 +253,8 @@ func TestAStoppedWorkerReleasesItsJobAndCancelsTheRun(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	cancel()
-	for time.Now().Before(started) {
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
 		if got := find(t, srv.q, j.ID); got.State == jobs.Pending {
 			if got.By != "" {
 				t.Fatalf("a released job keeps its owner: %+v", got)
@@ -273,11 +274,11 @@ func TestAStoppedWorkerReleasesItsJobAndCancelsTheRun(t *testing.T) {
 func TestAJobThatUsedItsAttemptsStartsNoRun(t *testing.T) {
 	srv, awf := newFakeServer(t), newFakeAWF(t, "completed")
 	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
-	for i := 0; i < jobs.MaxAttempts; i++ {
+	for range jobs.MaxAttempts {
 		if _, err := srv.q.Claim(j.ID, "ada", srv.repos); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := srv.q.Release(j.ID, "ada"); err != nil {
+		if _, err := srv.q.Release(j.ID, "ada", srv.repos); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -295,8 +296,9 @@ func TestAJobThatUsedItsAttemptsStartsNoRun(t *testing.T) {
 func TestAWorkerStoppedBeforeTheRunStartsReleasesItsJob(t *testing.T) {
 	srv := newFakeServer(t)
 	entered, release := make(chan struct{}), make(chan struct{})
+	var enter sync.Once
 	awf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(entered)
+		enter.Do(func() { close(entered) })
 		<-release
 	}))
 	defer func() { close(release); awf.Close() }()
