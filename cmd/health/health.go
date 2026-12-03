@@ -298,7 +298,7 @@ func versionBehind(installed, latest string) bool {
 func versionKnown(installed, latest string) bool {
 	for _, v := range []string{installed, latest} {
 		n, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), "-")
-		for _, s := range strings.Split(n, ".") {
+		for s := range strings.SplitSeq(n, ".") {
 			if _, err := strconv.Atoi(s); err != nil {
 				return false
 			}
