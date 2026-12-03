@@ -169,14 +169,16 @@ func (d *dash) remoteRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// tagged copies a record and names its executor. A run listed as running by an
-// executor that is now down is not running: the answer is stale.
+// tagged copies a record and names its executor. awf keeps a running execution in memory only, so a
+// run listed as running by an executor that is now down was killed by that executor's restart: it
+// is reported failed, with the reason, instead of silently leaving the list.
 func tagged(e map[string]any, executor string, up bool) map[string]any {
 	c := make(map[string]any, len(e)+2)
 	maps.Copy(c, e)
 	c["executor"] = executor
 	if !up && strings.EqualFold(str(c["status"]), "running") {
-		c["status"] = "unknown"
+		c["status"] = "failed"
+		c["error"] = "interrupted by a restart of " + executor
 	}
 	return c
 }
