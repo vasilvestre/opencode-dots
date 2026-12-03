@@ -193,8 +193,8 @@ start_services() {
 # A unit that starts opencode without ~/.local/bin on PATH leaves a tower MCP that is
 # configured and never starts. Ask the server what it did, do not assume. The config
 # path is the one mcp.sh accepts: opencode.jsonc when present, else opencode.json. A
-# config jq cannot read (a JSONC file with a // comment) is warned about and skipped:
-# the operator edits that file by hand, and a deploy must not stop on it.
+# config jq cannot read (a JSONC file with a // comment) refuses: a check that cannot
+# run is never skipped. The operator edits that file by hand and runs the deploy again.
 check_tower_mcp() {
   local conf="$HOME/.config/opencode/opencode.jsonc" tline rc
   if [ ! -e "$conf" ] && [ -e "$HOME/.config/opencode/opencode.json" ]; then conf="$HOME/.config/opencode/opencode.json"; fi
@@ -205,7 +205,7 @@ check_tower_mcp() {
   fi
   case $rc in
     0) ;;
-    2) warn "$tline"; return ;;
+    2) die "$tline: a check that cannot run refuses. Make the config plain JSON (remove the // comments), then run this again" ;;
     *) die "opencode runs but did not start the tower MCP: $tline. Its unit must put ~/.local/bin on PATH: run bin/dots-units install --role ${DOTS_ROLE:-server} --prune, restart dots-opencode.service, then run this again" ;;
   esac
   [ -z "$tline" ] || log "tower MCP: $tline"
