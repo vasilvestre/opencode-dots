@@ -830,3 +830,8 @@ details.help[open] > summary { margin-bottom: 8px; }
 .act-line { display: flex; align-items: center; gap: 8px; padding-right: 12px; }
 .act-line .act-row { flex: 1; min-width: 0; }
 .act-quick { flex: none; }
+.act-family + .act-family { border-top: 1px solid var(--border); }
+.act-family > .act-item + .act-item { border-top: 0; }
+.act-item.child { margin-left: 22px; border-left: 2px solid var(--border); }
+.act-item.child .act-row { padding-top: 5px; padding-bottom: 5px; }
+.act-item.child .act-rt > b { font-size: 13px; }

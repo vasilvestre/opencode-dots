@@ -633,7 +633,7 @@ export function mountActivity(el) {
     const items = new Map();
     const get = (repo, num, kind) => {
       const key = `${repo}#${num}`;
-      if (!items.has(key)) items.set(key, { key, repo, num: String(num), kind: kind || "", title: "", state: "", author: "", url: "", head: "", review: null, reply: null, runs: [], live: false });
+      if (!items.has(key)) items.set(key, { key, repo, num: String(num), kind: kind || "", title: "", state: "", author: "", url: "", head: "", closes: [], children: [], parent: null, review: null, reply: null, runs: [], live: false });
       return items.get(key);
     };
     for (const r of state.artifacts.reviews) {
@@ -657,6 +657,7 @@ export function mountActivity(el) {
       it.author ||= x.author || "";
       it.url ||= x.url || "";
       it.head = x.head || "";
+      it.closes = x.closes || [];
     }
     const addRun = (target, kind, run) => {
       const m = parseTarget(target);
@@ -669,6 +670,13 @@ export function mountActivity(el) {
     for (const e of state.history) addRun(e.target, e.kind, e);
     for (const e of state.runs) addRun(state.targets.get(e.execution_id), state.kinds.get(e.execution_id) || "", { ...e, status: "running", logId: "" });
     for (const e of liveRemote()) addRun(e.target, "", { ...e, status: "running", logId: "" });
+    // A pull request owns the issues it closes: they are drawn under it, not on their own.
+    for (const pr of items.values()) {
+      for (const n of pr.closes) {
+        const issue = items.get(`${pr.repo}#${n}`);
+        if (issue && !issue.parent && issue !== pr) { issue.parent = pr; pr.children.push(issue); }
+      }
+    }
     for (const it of items.values()) {
       it.kind ||= "pr";
       it.runs.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
@@ -681,15 +689,20 @@ export function mountActivity(el) {
   const finished = (it) => isDone(it.state) || (!it.state && !it.live && ["succeeded", "completed"].includes(it.runs[0]?.status));
   const latest = (it) => it.runs[0]?.started_at || "";
   const failedNow = (it) => !finished(it) && !it.live && it.runs[0]?.status === "failed";
+  // A pull request and the issues it closes make one group, judged together.
+  const family = (it) => [it, ...it.children];
+  const groupLive = (it) => family(it).some((x) => x.live);
+  const groupDone = (it) => !groupLive(it) && family(it).every(finished);
+  const groupLatest = (it) => family(it).map(latest).sort().pop() || "";
 
   function repoSummaries(items) {
     const byRepo = new Map();
-    for (const it of items) {
+    for (const it of items.filter((x) => !x.parent)) {
       const r = byRepo.get(it.repo) || { name: it.repo, live: 0, bad: 0, open: 0, last: "" };
-      if (it.live) r.live++;
-      if (failedNow(it)) r.bad++;
-      if (!finished(it)) r.open++;
-      if (latest(it) > r.last) r.last = latest(it);
+      if (groupLive(it)) r.live++;
+      if (family(it).some(failedNow)) r.bad++;
+      if (!groupDone(it)) r.open++;
+      if (groupLatest(it) > r.last) r.last = groupLatest(it);
       byRepo.set(it.repo, r);
     }
     return [...byRepo.values()].sort((a, b) => (b.live > 0) - (a.live > 0) || (b.bad > 0) - (a.bad > 0) || b.last.localeCompare(a.last) || a.name.localeCompare(b.name));
@@ -709,7 +722,8 @@ export function mountActivity(el) {
     if (!state.picked || !repos.some((r) => r.name === state.repo)) state.repo = repos[0]?.name || "";
     const mine = items.filter((i) => i.repo === state.repo);
     const q = state.q.toLowerCase();
-    const shown = mine.filter((i) => !q || `#${i.num} ${i.title}`.toLowerCase().includes(q));
+    const matches = (i) => !q || `#${i.num} ${i.title}`.toLowerCase().includes(q);
+    const shown = mine.filter((i) => !i.parent && family(i).some(matches));
     // The page polls every few seconds: skip a repaint when nothing changed, or an
     // opened review would fold itself shut under the reader.
     const sig = JSON.stringify([state.repo, state.itemFilter, state.q, state.doneAll, [...state.open], Math.floor(Date.now() / 60000),
@@ -742,10 +756,10 @@ export function mountActivity(el) {
       return;
     }
 
-    const live = shown.filter((i) => i.live);
-    const waiting = shown.filter((i) => !i.live && !finished(i));
-    const done = shown.filter((i) => !i.live && finished(i));
-    const byRecent = (a, b) => latest(b).localeCompare(latest(a));
+    const live = shown.filter(groupLive);
+    const waiting = shown.filter((i) => !groupLive(i) && !groupDone(i));
+    const done = shown.filter(groupDone);
+    const byRecent = (a, b) => groupLatest(b).localeCompare(groupLatest(a));
     const doneRows = state.doneAll || state.itemFilter === "closed" ? done : done.slice(0, DONE_LIMIT);
     const group = (tone, label, rows, extra) => rows.length
       ? h("section", {},
@@ -765,12 +779,17 @@ export function mountActivity(el) {
     mount(main, blocks.length ? blocks : h("div", { class: "empty" }, t("activity.no_item_matches")));
   }
 
+  // itemRow draws a pull request with the issues it closes beneath it, or a lone item.
   function itemRow(it) {
+    return h("div", { class: "act-family" }, itemCard(it), it.children.map((c) => itemCard(c, true)));
+  }
+
+  function itemCard(it, child = false) {
     const open = state.open.has(it.key);
     const stateWord = it.state === "MERGED" ? ts("merged") : it.state === "CLOSED" ? ts("closed") : it.state ? t("activity.state_open") : "";
     const latestPerWorkflow = [...new Map(it.runs.map((r) => [r.workflow_name, r]).reverse()).values()].sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))).slice(0, 3);
     const total = it.runs.reduce((n, r) => n + (r.cost || 0), 0);
-    return h("div", { class: `act-item${open ? " open" : ""}${finished(it) ? " done" : ""}` },
+    return h("div", { class: `act-item${child ? " child" : ""}${open ? " open" : ""}${finished(it) ? " done" : ""}` },
       h("div", { class: "act-line" },
       h("button", {
         class: "act-row", "aria-expanded": String(open),
