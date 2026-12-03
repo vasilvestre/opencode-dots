@@ -63,6 +63,7 @@ script-tests: ## run bin/test-publish-gate, bin/test-classify, bin/test-sandbox,
 	bin/test-budget
 	bin/test-pack
 	bin/test-gh-token
+	bin/test-tower
 	bin/test-awf-gh-run
 	bin/test-pickup
 	bin/test-sandbox-prune

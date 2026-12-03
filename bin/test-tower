@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+# bin/tower offline: the GitHub API, the release tarball, the checksum, the
+# daemon and systemd are fakes under a temporary HOME. No network, no real
+# tower, no real $HOME.
+#
+#   bin/test-tower
+set -uo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+fail=0
+ok() { echo "ok   $1"; }
+ko() { echo "FAIL $1"; fail=1; }
+
+export HOME="$w/home" STATE_DIR="$w/state" TOWER_STATE_DIR="$w/state"
+export FAKE="$w/fake"
+export PATH="$w/bin:/usr/local/bin:/usr/bin:/bin"
+mkdir -p "$HOME" "$STATE_DIR" "$w/bin" "$FAKE/dist"
+
+# tower: prints FAKE_TOWER_VERSION, and records the calls update makes.
+cat > "$w/bin/tower" <<'F'
+#!/usr/bin/env bash
+if [ "${1:-}" = -V ]; then echo "tower ${FAKE_TOWER_VERSION:-0.1.4}"; exit 0; fi
+printf '%s\n' "$*" >> "${FAKE_TOWER_LOG:-/dev/null}"
+exit 0
+F
+# uname: the architecture the release name is built from.
+cat > "$w/bin/uname" <<'F'
+#!/usr/bin/env bash
+printf '%s\n' "${FAKE_ARCH:-x86_64}"
+F
+# systemctl: is-active answers FAKE_UNIT_ACTIVE (or only FAKE_ACTIVE_UNIT),
+# every call is recorded, and FAKE_RESTART_FAIL makes one restart fail.
+cat > "$w/bin/systemctl" <<'F'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${FAKE_SYSTEMCTL_LOG:-/dev/null}"
+if [ "${1:-}" = --user ] && [ "${2:-}" = is-active ]; then
+  if [ -n "${FAKE_ACTIVE_UNIT:-}" ]; then
+    [ "${4:-}" = "$FAKE_ACTIVE_UNIT" ] && exit 0
+    exit 1
+  fi
+  exit "${FAKE_UNIT_ACTIVE:-1}"
+fi
+if [ "${1:-}" = --user ] && [ "${2:-}" = restart ] &&
+   [ -n "${FAKE_RESTART_FAIL:-}" ] && [ "${3:-}" = "$FAKE_RESTART_FAIL" ]; then
+  exit 1
+fi
+exit 0
+F
+# curl: the API from $FAKE/api.json, every download from $FAKE/dist.
+cat > "$w/bin/curl" <<'F'
+#!/usr/bin/env bash
+out= url=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) out=$2; shift 2 ;;
+    -H) shift 2 ;;
+    --config) [ "${2:-}" = - ] && cat > "${FAKE_CURL_CONFIG:-/dev/null}"; shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+[ -n "${FAKE_CURL_FAIL:-}" ] && exit "$FAKE_CURL_FAIL"
+case $url in
+  https://api.github.com/*) cat "$FAKE/api.json" ;;
+  *) [ -n "$out" ] || exit 1; cp "$FAKE/dist/${url##*/}" "$out" ;;
+esac
+F
+chmod +x "$w/bin/tower" "$w/bin/uname" "$w/bin/systemctl" "$w/bin/curl"
+
+# api TAG ARCH: the latest release, with the asset name for ARCH.
+api() {
+  jq -n --arg tag "$1" --arg arch "$2" \
+    '{tag_name:$tag, assets:[{name:("tower-"+$tag+"-"+$arch+"-unknown-linux-gnu.tar.gz")}]}' \
+    > "$FAKE/api.json"
+}
+
+# mkpkg VERSION ARCH: a release tarball with the binary and one extension, and
+# its good checksum.
+mkpkg() {
+  local ver=$1 arch=$2 pkg=$w/pkg t="tower-v$1-$2-unknown-linux-gnu.tar.gz"
+  rm -rf "$pkg"; mkdir -p "$pkg"
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'if [ "${1:-}" = -V ]; then echo "tower %s"; exit 0; fi\n' "$ver"
+    echo 'printf "%s\n" "$*" >> "${FAKE_TOWER_LOG:-/dev/null}"'
+    echo 'exit 0'
+  } > "$pkg/tower"
+  chmod +x "$pkg/tower"
+  if [ "${3:-}" != noext ]; then
+    mkdir -p "$pkg/extensions/agent_memory"
+    printf 'name = "agent_memory"\n' > "$pkg/extensions/agent_memory/extension.toml"
+    printf '#!/bin/sh\nexit 0\n' > "$pkg/extensions/agent_memory/agent_memory_extension"
+    chmod +x "$pkg/extensions/agent_memory/agent_memory_extension"
+  fi
+  (cd "$pkg" && tar -czf "$FAKE/dist/$t" .)
+  (cd "$FAKE/dist" && sha256sum "$t" > "$t.sha256")
+}
+
+run() { "$root/bin/tower" "$@" > "$w/out" 2>&1; echo $?; }
+is() { if [ "$1" = "$2" ]; then ok "$3"; else ko "$3: want $2, got $1"; cat "$w/out"; fi; }
+
+# A current installation exits 0 and records both versions.
+export FAKE_TOWER_VERSION=0.1.4
+api v0.1.4 x86_64
+is "$(run check)" 0 "current version exits 0"
+jq -e '.installed == "0.1.4" and .latest == "0.1.4" and (.checked_at | test("Z$")) and (.error == null)' \
+  "$STATE_DIR/tower.json" >/dev/null && ok "current check writes installed, latest and checked_at" \
+  || ko "current check writes installed, latest and checked_at"
+
+# An older installation exits 1 and records the latest tag and asset.
+api v0.1.5 x86_64
+is "$(run check)" 1 "an outdated version exits 1"
+jq -e '.installed == "0.1.4" and .latest == "0.1.5"
+       and .asset == "tower-v0.1.5-x86_64-unknown-linux-gnu.tar.gz"' \
+  "$STATE_DIR/tower.json" >/dev/null && ok "outdated check records latest and the asset name" \
+  || ko "outdated check records latest and the asset name"
+
+# The token reaches curl through --config on stdin, never on the command line.
+export FAKE_CURL_CONFIG="$w/curl.config"
+: > "$FAKE_CURL_CONFIG"
+is "$(GH_TOKEN=sentinel-token run check)" 1 "a check with a token exits 1"
+grep -q 'Authorization: Bearer sentinel-token' "$FAKE_CURL_CONFIG" \
+  && ok "the token is read by curl from the config on stdin" \
+  || ko "the token is read by curl from the config on stdin"
+unset FAKE_CURL_CONFIG
+
+# A failing API keeps the previous values and adds error.
+jq -n '{installed:"0.1.4", latest:"0.1.3", checked_at:"2026-01-01T00:00:00Z"}' > "$STATE_DIR/tower.json"
+export FAKE_CURL_FAIL=22
+is "$(run check)" 2 "an API failure exits 2"
+unset FAKE_CURL_FAIL
+jq -e '.installed == "0.1.4" and .latest == "0.1.3" and (.error | length > 0)' \
+  "$STATE_DIR/tower.json" >/dev/null && ok "an API failure keeps the previous state and adds error" \
+  || ko "an API failure keeps the previous state and adds error"
+
+# An architecture with no release asset is refused before any download.
+export FAKE_ARCH=riscv64
+is "$(run update)" 2 "an unsupported architecture exits 2"
+grep -q 'unsupported architecture' "$w/out" && ok "the refusal names the architecture" \
+  || ko "the refusal names the architecture"
+export FAKE_ARCH=x86_64
+
+export TOWER_BIN_DIR="$w/home/.local/bin"
+export TOWER_EXT_DIR="$w/home/.local/share/tower/extensions"
+
+# A dry run prints the plan and installs nothing.
+api v9.9.9 x86_64
+mkpkg 9.9.9 x86_64
+is "$(run update --dry-run)" 0 "a dry run exits 0"
+grep -q 'would install tower 9.9.9' "$w/out" && ok "the dry run prints the plan" \
+  || ko "the dry run prints the plan"
+[ ! -e "$TOWER_BIN_DIR/tower" ] && ok "the dry run installs nothing" \
+  || ko "the dry run installs nothing"
+
+# A tower that sits only in the bin dir, off PATH, is still the installed one.
+mkdir -p "$w/off/bin"
+cp "$w/bin/tower" "$w/off/bin/tower"
+mv "$w/bin/tower" "$w/tower.onpath"
+is "$(TOWER_BIN_DIR="$w/off/bin" run update --dry-run)" 0 "a dry run finds tower off PATH"
+grep -q 'installed: 0.1.4' "$w/out" && ok "the version comes from the bin dir binary" \
+  || ko "the version comes from the bin dir binary"
+mv "$w/tower.onpath" "$w/bin/tower"
+
+# A good checksum installs the binary and the extensions, shuts the daemon
+# down and restarts the unit when it is active.
+export FAKE_TOWER_LOG="$w/tower.log" FAKE_SYSTEMCTL_LOG="$w/systemctl.log" FAKE_UNIT_ACTIVE=0
+: > "$FAKE_TOWER_LOG"; : > "$FAKE_SYSTEMCTL_LOG"
+is "$(run update)" 0 "an update with a good checksum exits 0"
+grep -q '0.1.4 -> 9.9.9' "$w/out" && ok "the update prints the old and new version" \
+  || ko "the update prints the old and new version"
+[ -x "$TOWER_BIN_DIR/tower" ] && [ "$("$TOWER_BIN_DIR/tower" -V)" = "tower 9.9.9" ] \
+  && ok "the binary is installed" || ko "the binary is installed"
+[ -f "$TOWER_EXT_DIR/agent_memory/extension.toml" ] \
+  && ok "the extensions are installed" || ko "the extensions are installed"
+[ -L "$TOWER_BIN_DIR/agent_memory_extension" ] \
+  && [ "$(readlink "$TOWER_BIN_DIR/agent_memory_extension")" = "$TOWER_EXT_DIR/agent_memory/agent_memory_extension" ] \
+  && ok "the agent_memory_extension symlink is refreshed" || ko "the agent_memory_extension symlink is refreshed"
+grep -q 'shutdown' "$FAKE_TOWER_LOG" && ok "the daemon is shut down" || ko "the daemon is shut down"
+grep -q 'restart dots-opencode.service' "$FAKE_SYSTEMCTL_LOG" \
+  && ok "an active unit is restarted" || ko "an active unit is restarted"
+jq -e --arg v '9.9.9' '.installed == $v and .latest == $v and (.error == null)' \
+  "$STATE_DIR/tower.json" >/dev/null \
+  && ok "an update refreshes the recorded versions" || ko "an update refreshes the recorded versions"
+
+# A second update keeps the previous binary and extensions.
+export PATH="$TOWER_BIN_DIR:$w/bin:/usr/local/bin:/usr/bin:/bin"
+is "$(run update --force)" 0 "a forced update exits 0"
+[ -f "$TOWER_BIN_DIR/tower.9.9.9.bak" ] && ok "the previous binary is kept" \
+  || ko "the previous binary is kept"
+[ -d "$TOWER_EXT_DIR.bak-9.9.9" ] && ok "the previous extensions are kept" \
+  || ko "the previous extensions are kept"
+export PATH="$w/bin:/usr/local/bin:/usr/bin:/bin"
+
+# A release with the binary but no extensions keeps the live tree and symlink.
+api v9.9.7 x86_64
+mkpkg 9.9.7 x86_64 noext
+is "$(run update)" 0 "a binary-only release exits 0"
+[ -f "$TOWER_EXT_DIR/agent_memory/extension.toml" ] \
+  && ok "a binary-only release keeps the live extensions" \
+  || ko "a binary-only release keeps the live extensions"
+[ -L "$TOWER_BIN_DIR/agent_memory_extension" ] && [ -e "$TOWER_BIN_DIR/agent_memory_extension" ] \
+  && ok "a binary-only release keeps the symlink valid" \
+  || ko "a binary-only release keeps the symlink valid"
+
+# A host with opencode.service only restarts that unit.
+api v9.9.6 x86_64
+mkpkg 9.9.6 x86_64
+export FAKE_ACTIVE_UNIT=opencode.service
+: > "$FAKE_SYSTEMCTL_LOG"
+is "$(run update)" 0 "an update with opencode.service exits 0"
+grep -q 'restart opencode.service' "$FAKE_SYSTEMCTL_LOG" \
+  && ok "the active opencode.service is restarted" || ko "the active opencode.service is restarted"
+unset FAKE_ACTIVE_UNIT
+
+# A failed restart is reported but does not undo the install.
+api v9.9.5 x86_64
+mkpkg 9.9.5 x86_64
+export FAKE_UNIT_ACTIVE=0 FAKE_RESTART_FAIL=dots-opencode.service
+is "$(run update)" 0 "a failed restart still exits 0"
+grep -q 'could not restart dots-opencode.service' "$w/out" \
+  && ok "the failed restart is reported" || ko "the failed restart is reported"
+grep -q ' -> ' "$w/out" \
+  && ok "the version line is still printed" || ko "the version line is still printed"
+unset FAKE_RESTART_FAIL
+
+# A bad checksum stops the install and leaves the installed files alone.
+export TOWER_BIN_DIR="$w/bad/bin" TOWER_EXT_DIR="$w/bad/extensions"
+api v9.9.8 x86_64
+mkpkg 9.9.8 x86_64
+printf '0000000000000000000000000000000000000000000000000000000000000000  %s\n' \
+  "tower-v9.9.8-x86_64-unknown-linux-gnu.tar.gz" \
+  > "$FAKE/dist/tower-v9.9.8-x86_64-unknown-linux-gnu.tar.gz.sha256"
+is "$(run update)" 1 "a bad checksum exits 1"
+grep -q 'checksum verification failed' "$w/out" && ok "the checksum failure is named" \
+  || ko "the checksum failure is named"
+[ ! -e "$TOWER_BIN_DIR/tower" ] && ok "a bad checksum installs nothing" \
+  || ko "a bad checksum installs nothing"
+
+[ "$fail" = 0 ] && echo "tower: all cells pass"
+exit "$fail"

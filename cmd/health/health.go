@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -56,6 +59,10 @@ type Deps struct {
 	FreeBytes func(dir string) (uint64, error)
 	// LatestRun finds the newest run artifact under the state directory.
 	LatestRun func(dir string) (time.Time, bool, error)
+	// TowerState reads the installed and latest tower versions that
+	// bin/tower check recorded; it reports fs.ErrNotExist when tower is
+	// absent altogether.
+	TowerState func(stateDir string) (installed, latest, checked string, err error)
 }
 
 // Config says what to check.
@@ -80,6 +87,7 @@ func Run(c Config, d Deps) Report {
 	rs = append(rs, checkUnits(c, d)...)
 	rs = append(rs, checkState(c, d)...)
 	rs = append(rs, checkLastRun(c, d))
+	rs = append(rs, checkTower(c, d))
 	return Report{Overall: overall(rs), Checks: rs}
 }
 
@@ -226,6 +234,81 @@ func checkLastRun(c Config, d Deps) Result {
 		r.Detail = fmt.Sprintf("%s ago", age.Round(time.Minute))
 	}
 	return r
+}
+
+// towerCheckError is the failure bin/tower check recorded in tower.json.
+type towerCheckError struct{ Message string }
+
+func (e towerCheckError) Error() string { return e.Message }
+
+func checkTower(c Config, d Deps) Result {
+	r := Result{Name: "tower"}
+	if d.TowerState == nil {
+		r.Status, r.Detail = Skip, "not checked"
+		return r
+	}
+	installed, latest, _, err := d.TowerState(c.StateDir)
+	var recorded towerCheckError
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		r.Status, r.Detail = Skip, "not installed"
+	case errors.As(err, &recorded):
+		if versionKnown(installed, latest) && versionBehind(installed, latest) {
+			r.Status, r.Detail = Warn, fmt.Sprintf("installed %s, latest %s", installed, latest)
+		} else {
+			r.Status, r.Detail = Skip, "the last check failed: "+recorded.Message
+		}
+	case err != nil:
+		r.Status, r.Detail = Warn, "cannot read the tower state: "+err.Error()
+	case installed == "" && latest == "":
+		r.Status, r.Detail = Skip, "not installed"
+	case latest == "":
+		r.Status, r.Detail = OK, "installed "+installed+", no release checked yet"
+	case installed == "":
+		r.Status, r.Detail = Warn, "latest "+latest+" is not installed"
+	case !versionKnown(installed, latest):
+		r.Status, r.Detail = Warn, fmt.Sprintf("cannot compare installed %s with latest %s", installed, latest)
+	case !versionBehind(installed, latest):
+		r.Status, r.Detail = OK, installed+" is current"
+	default:
+		r.Status, r.Detail = Warn, fmt.Sprintf("installed %s, latest %s", installed, latest)
+	}
+	return r
+}
+
+// versionBehind reports whether installed is older than latest. Both are
+// dotted numbers, optionally prefixed with v; a suffix after '-' is ignored.
+func versionBehind(installed, latest string) bool {
+	a, _, _ := strings.Cut(strings.TrimPrefix(installed, "v"), "-")
+	b, _, _ := strings.Cut(strings.TrimPrefix(latest, "v"), "-")
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) || i < len(bs); i++ {
+		x, y := 0, 0
+		if i < len(as) {
+			x, _ = strconv.Atoi(as[i])
+		}
+		if i < len(bs) {
+			y, _ = strconv.Atoi(bs[i])
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
+}
+
+// versionKnown reports whether every segment of both versions is a number, so
+// versionBehind can be trusted.
+func versionKnown(installed, latest string) bool {
+	for _, v := range []string{installed, latest} {
+		n, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), "-")
+		for s := range strings.SplitSeq(n, ".") {
+			if _, err := strconv.Atoi(s); err != nil {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func human(b uint64) string {

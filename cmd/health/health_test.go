@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"io/fs"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,6 +28,10 @@ func runs(t time.Time, found bool) func(string) (time.Time, bool, error) {
 	return func(string) (time.Time, bool, error) { return t, found, nil }
 }
 
+func tower(installed, latest, checked string, err error) func(string) (string, string, string, error) {
+	return func(string) (string, string, string, error) { return installed, latest, checked, err }
+}
+
 var now = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 
 func good() (Config, Deps) {
@@ -34,6 +40,7 @@ func good() (Config, Deps) {
 	d := Deps{Probe: probes(nil), Token: token(true, now.Add(30*24*time.Hour), nil), LatestRun: runs(now.Add(-time.Hour), true)}
 	d.UnitsAvailable, d.UnitState = units(true, map[string]string{"a.service": "active"})
 	d.Writable, d.FreeBytes = disk(nil, 5<<30)
+	d.TowerState = tower("0.1.4", "0.1.4", "2026-11-26T10:00:00Z", nil)
 	return c, d
 }
 
@@ -69,12 +76,92 @@ func TestDegradedAndDown(t *testing.T) {
 		{"disk low", func(c *Config, d *Deps) { d.Writable, d.FreeBytes = disk(nil, 1<<20) }, 2},
 		{"stale run", func(c *Config, d *Deps) { d.LatestRun = runs(now.Add(-72*time.Hour), true) }, 1},
 		{"no run", func(c *Config, d *Deps) { d.LatestRun = runs(time.Time{}, false) }, 1},
+		{"tower outdated", func(c *Config, d *Deps) {
+			d.TowerState = tower("0.1.4", "0.1.5", "2026-11-26T10:00:00Z", nil)
+		}, 1},
+		{"tower not installed", func(c *Config, d *Deps) {
+			d.TowerState = tower("", "", "", fs.ErrNotExist)
+		}, 0},
+		{"tower state unreadable", func(c *Config, d *Deps) {
+			d.TowerState = tower("", "", "", errors.New("bad json"))
+		}, 1},
+		{"tower never checked", func(c *Config, d *Deps) {
+			d.TowerState = tower("0.1.4", "", "", nil)
+		}, 0},
+		{"tower check failed", func(c *Config, d *Deps) {
+			d.TowerState = tower("0.1.4", "0.1.3", "2026-11-26T10:00:00Z", towerCheckError{Message: "cannot reach the GitHub API"})
+		}, 0},
+		{"tower outdated and check failed", func(c *Config, d *Deps) {
+			d.TowerState = tower("0.1.3", "0.1.5", "2026-11-26T10:00:00Z", towerCheckError{Message: "cannot reach the GitHub API"})
+		}, 1},
+		{"tower not installed check error", func(c *Config, d *Deps) {
+			d.TowerState = tower("", "", "2026-11-26T10:00:00Z", towerCheckError{Message: "tower is not installed"})
+		}, 0},
+		{"tower newer than latest", func(c *Config, d *Deps) {
+			d.TowerState = tower("0.2.0", "0.1.5", "2026-11-26T10:00:00Z", nil)
+		}, 0},
 	}
 	for _, tc := range cases {
 		c, d := good()
 		tc.mod(&c, &d)
 		if got := Run(c, d).ExitCode(); got != tc.want {
 			t.Errorf("%s: exit %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestTowerCheckReportsBothVersions(t *testing.T) {
+	c, d := good()
+	d.TowerState = tower("0.1.4", "0.1.5", "2026-11-26T10:00:00Z", nil)
+	var got Result
+	for _, r := range Run(c, d).Checks {
+		if r.Name == "tower" {
+			got = r
+		}
+	}
+	if got.Status != Warn {
+		t.Fatalf("status %s, want warn", got.Status)
+	}
+	if got.Critical {
+		t.Fatal("the tower check must never be critical")
+	}
+	if !strings.Contains(got.Detail, "0.1.4") || !strings.Contains(got.Detail, "0.1.5") {
+		t.Fatalf("detail %q does not name both versions", got.Detail)
+	}
+}
+
+func TestVersionBehind(t *testing.T) {
+	for _, tc := range []struct {
+		installed, latest string
+		want              bool
+	}{
+		{"0.1.4", "0.1.5", true},
+		{"v0.1.4", "v0.1.5", true},
+		{"0.1.5", "0.1.5", false},
+		{"0.2.0", "0.1.5", false},
+		{"0.1.5-rc1", "0.1.5", false},
+		{"0.1.4-rc1", "v0.1.5", true},
+		{"0.1", "0.1.1", true},
+	} {
+		if got := versionBehind(tc.installed, tc.latest); got != tc.want {
+			t.Errorf("versionBehind(%q, %q) = %v, want %v", tc.installed, tc.latest, got, tc.want)
+		}
+	}
+}
+
+func TestVersionKnown(t *testing.T) {
+	for _, tc := range []struct {
+		installed, latest string
+		want              bool
+	}{
+		{"0.1.4", "0.1.5", true},
+		{"v0.1.4-rc1", "v0.1.5", true},
+		{"0.1.x", "0.1.5", false},
+		{"0.1.4", "latest", false},
+		{"", "0.1.5", false},
+	} {
+		if got := versionKnown(tc.installed, tc.latest); got != tc.want {
+			t.Errorf("versionKnown(%q, %q) = %v, want %v", tc.installed, tc.latest, got, tc.want)
 		}
 	}
 }
