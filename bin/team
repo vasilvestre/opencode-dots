@@ -23,7 +23,10 @@ set -euo pipefail
 
 root=${DOTS_HOME:-$(cd "$(dirname "$0")/.." && pwd)}
 state=${STATE_DIR:-$root/state}
-roster=$root/team.yaml
+# TEAM_ROSTER names another roster with the same shape: the research team reads research.yaml
+# through the same commands, so say, due and the channel store are not duplicated.
+roster=${TEAM_ROSTER:-$root/team.yaml}
+case $roster in /*) ;; *) roster=$root/$roster ;; esac
 dir=$state/team
 
 usage() {
@@ -254,6 +257,10 @@ agenda() {
     --argjson now "$(date -u +%s)" --argjson window "$window" --argjson pins "$pins_json" \
     --argjson done "$done_json" --argjson seen "$seen_json" '
     map(select(.rank > 0))
+    # An item the team already acted on, in a state it can no longer change, keeps its slot
+    # forever at rank 50 and outranks every fresh track. Its rank falls instead.
+    | map(if (($seen[.subject] // "") != "" and ($seen[.subject] == .why)) then .rank = (.rank - 30) else . end)
+    | map(select(.rank > 0))
     | map(select(
         (.subject as $s | ($done | index($s)) == null)
         and (
@@ -331,7 +338,12 @@ verdict_line() { # SUBJECT REF: one sentence about what the facts say now, or no
     esac
     [ -n "$run" ] && parts+=("run $run")
   fi
-  pr=$(timeout 5 gh pr view "$number" --repo "$repo" --json state,statusCheckRollup,reviewDecision 2>/dev/null || true)
+  # A proposal is a synthetic subject: no pull request exists, so there is no fact to read.
+  local pr=''
+  case $subject in
+    proposal/*) ;;
+    *) pr=$(timeout 5 gh pr view "$number" --repo "$repo" --json state,statusCheckRollup,reviewDecision 2>/dev/null || true) ;;
+  esac
   if [ -n "$pr" ]; then
     local red state decision
     red=$(printf '%s' "$pr" | jq '[.statusCheckRollup[]? | .conclusion // .status // "" | select(. == "FAILURE" or . == "CANCELLED" or . == "TIMED_OUT")] | length')
@@ -672,9 +684,18 @@ tick() {
     *) secs=1800 ;;
   esac
   # A person who just wrote gets an answer now; the cadence paces the roles, not the PO.
-  if [ "$from_human" = 0 ] && [ -n "$last_at" ]; then
+  # The clock is the last turn started, not the last message written: a turn started by hand
+  # moves the message clock, and a clock that only the team feeds never reaches the cadence.
+  local last_turn=0 f t
+  for f in "$dir"/*.last; do
+    [ -e "$f" ] || continue
+    t=$(stat -c %Y "$f" 2>/dev/null || echo 0)
+    if ((t > last_turn)); then last_turn=$t; fi
+  done
+  if [ "$from_human" = 0 ] && { [ -n "$last_at" ] || ((last_turn > 0)); }; then
     local then now
     then=$(date -u -d "$last_at" +%s 2>/dev/null || echo 0)
+    if ((last_turn > then)); then then=$last_turn; fi
     now=$(date -u +%s)
     ((now - then >= secs)) || { echo "team: next turn after $cadence"; return 0; }
   fi

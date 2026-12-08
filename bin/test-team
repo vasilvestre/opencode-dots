@@ -131,10 +131,20 @@ case $out in
 esac
 
 # The agenda, not the model, decides the item of the turn.
+rm -f "$STATE_DIR/team/seen.tsv"
 out=$(team tick fresh)
 case $out in
   *"item=acme/webapp#7"*"why=CI green, no review yet"*) ok "tick takes the top agenda item" ;;
   *) ko "tick takes the top agenda item ($out)" ;;
+esac
+
+# An item acted on, in a state the team cannot change, falls under a fresh track: otherwise a
+# pull request with no review decision outranks every proposal on every turn, forever.
+printf 'acme/webapp#7\tCI green, no review yet\n' >"$STATE_DIR/team/seen.tsv"
+out=$(team tick fresh)
+case $out in
+  *"item=proposal/"*) ok "an acted item drops under a fresh track" ;;
+  *) ko "an acted item drops under a fresh track ($out)" ;;
 esac
 
 # One subject, one channel: a turn writes where the item lives.
