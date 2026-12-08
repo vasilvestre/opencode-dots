@@ -166,6 +166,7 @@ func (d *dash) peerNumbers(label string) (*peerSummary, string) {
 		if disk.Checked == "" {
 			return nil, ""
 		}
+		disk.Summary.Running = 0
 		return &disk.Summary, disk.Checked
 	}
 	if !history {
