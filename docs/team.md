@@ -124,9 +124,9 @@ Each role can run a different model: `bin/model team-turn/<role>` wins over `tea
 ### The team can propose
 
 A role that sees a track worth taking writes it under `PROPOSE:` in its message. `record` files each
-line with `bin/team propose`, and every later turn reads the list. A proposal has no `owner/repo#n`, so
-it cannot be an agenda item: every team command keys on that subject. It is a list you read, not a queue
-that runs.
+line with `bin/team propose`, and the agenda ranks it like any item, with the synthetic subject
+`proposal/<channel>#<n>` and rank 35. A proposal therefore has a subject every team command accepts:
+`bin/team done proposal/core#2` closes one, and a turn on it spends the roster normally.
 
 ```bash
 bin/team proposals              # every proposal, newest last
@@ -145,14 +145,23 @@ checks  0     0     0
 An action with no verdict, or the same verdict twice, is the loop failing to close. `--since` limits
 it to a date.
 
+### The same gate for every way in
+
+`bin/team due [CHANNEL]` holds pause, hours and the day cap, and refuses a turn with the reason on
+stdout. `bin/team tick` calls it, and `workflows/team-turn.yaml` runs it as its first step, so a run
+started by hand or by a script meets the same roster. Without that, the roster was advice: turns
+started with `bin/run` ran outside hours and above the cap.
+
 ### The queue drains
 
 Only a dispatched action takes a subject out of the agenda. Talk does not: a role that writes about a
 pull request leaves it on the list, so nothing is lost because somebody mentioned it.
 
-An acted subject stays out until one of three things happens: the item moves (`updatedAt` newer than
-the action), the window `acted_window` expires (six hours by default), or you pin the subject. Without
-that window a subject nobody ever moves again would sit on the list forever.
+An acted subject stays out until one of three things happens: the verdict the agenda gave it changes
+(CI turns red, a review decision arrives, a label moves), the window `acted_window` expires (six hours
+by default), or you pin the subject. `bin/team act` records that verdict when it starts the action, so
+the comparison reads a fact the team cannot write. `updatedAt` is not such a fact: the comment
+`review-pr` publishes moves it, and a drain rule built on it re-arms the item it just handled.
 
 A subject you closed stays out for good: `bin/team done owner/repo#123`.
 
