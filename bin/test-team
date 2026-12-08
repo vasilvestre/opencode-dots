@@ -19,15 +19,26 @@ team: test
 channel: core
 cadence: 1m
 turn_cap: 3
+act: [review-pr, fix-ci]
 members:
   - role: lead
     may_act: [review-pr]
   - role: back
     repos: [acme/webapp]
     may_act: [fix-ci, fix-issue]
+  - role: front
+    repos: [acme/webapp]
+    areas: ["ui/**"]
   - role: po
     human: true
 YAML
+
+# The agenda is ranked by facts the shell reads; a fixture replaces them so this stays offline.
+cat >"$work/agenda.json" <<'JSON'
+[{"rank": 55, "kind": "pr", "repo": "acme/webapp", "number": 7, "subject": "acme/webapp#7",
+  "title": "add the queue view", "age": 3, "why": "CI green, no review yet"}]
+JSON
+export TEAM_AGENDA_FIXTURE=$work/agenda.json
 
 # A message is stored once, as valid JSON, and read back in order.
 team say --role lead --kind say --subject acme/webapp#7 "the queue has no dependency field" >/dev/null \
@@ -52,6 +63,8 @@ bad=$(jq -c . "$STATE_DIR/team/core.jsonl" >/dev/null 2>&1; echo $?)
 # A role may start only what the roster lists.
 team may-act back fix-ci >/dev/null && ok "may-act allows fix-ci" || ko "may-act allows fix-ci"
 if team may-act back review-pr >/dev/null 2>&1; then ko "may-act refuses review-pr"; else ok "may-act refuses review-pr"; fi
+team may-act front fix-ci >/dev/null && ok "a role without may_act takes the team list" || ko "a role without may_act takes the team list"
+if team may-act front fix-issue >/dev/null 2>&1; then ko "the team list is still a limit"; else ok "the team list is still a limit"; fi
 
 # One action per turn, and only an allowed one.
 echo '{"actions":[{"workflow":"fix-ci","inputs":{"repo":"acme/webapp","pr":"7"}}]}' >"$work/one.json"
@@ -81,14 +94,38 @@ case $out in
   *) ko "tick stops on an ask ($out)" ;;
 esac
 
-# A human never speaks: the wrap after the last agent role goes back to the first.
+# A human never speaks: the wrap after the last agent role goes to the next agent, never the person.
 sed -i.bak 's/^cadence: 1m/cadence: 0s/' "$work/team.yaml"
 team say --channel wrap --role back --kind say "my turn is over" >/dev/null
 out=$(team tick wrap)
 case $out in
-  *"role=lead"*) ok "a human never speaks" ;;
+  *"role=front"*) ok "a human never speaks" ;;
   *) ko "a human never speaks ($out)" ;;
 esac
+
+# The agenda, not the model, decides the item of the turn.
+out=$(team tick fresh)
+case $out in
+  *"item=acme/webapp#7"*"why=CI green, no review yet"*) ok "tick takes the top agenda item" ;;
+  *) ko "tick takes the top agenda item ($out)" ;;
+esac
+
+# A question from the human role is not a stop: the turn answers it.
+team say --channel answered --role po --kind ask "did review-pr start?" >/dev/null
+out=$(team tick answered)
+case $out in
+  *"would run: team-turn"*) ok "tick answers the PO" ;;
+  *) ko "tick answers the PO ($out)" ;;
+esac
+
+# An empty agenda costs nothing: no turn, no message.
+echo '[]' >"$work/empty.json"
+out=$(TEAM_AGENDA_FIXTURE=$work/empty.json team tick quiet)
+case $out in
+  *"nothing on the agenda"*) ok "an empty agenda starts no turn" ;;
+  *) ko "an empty agenda starts no turn ($out)" ;;
+esac
+[ ! -e "$STATE_DIR/team/quiet.jsonl" ] && ok "an empty agenda says nothing" || ko "an empty agenda says nothing"
 
 # Bad input is refused, not written.
 if team say --role Back --kind say "shout" >/dev/null 2>&1; then ko "role must be a lowercase word"; else ok "role must be a lowercase word"; fi

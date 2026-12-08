@@ -40,6 +40,22 @@ inputs:
     description: model for the agent step; empty takes the preset of model-presets.yaml (bin/model)
     validation:
       pattern: '^([A-Za-z0-9][A-Za-z0-9._+-]*/[A-Za-z0-9][A-Za-z0-9._:+/@-]*(#[A-Za-z0-9][A-Za-z0-9._:+-]*)?)?$'
+  # The agenda picks the item; the role does not. `bin/team tick` passes both, and the prompt
+  # reads them from item.txt so the text never travels through the chat.
+  - name: item
+    type: string
+    required: false
+    default: ""
+    description: the agenda item of this turn, OWNER/REPO#N; empty lets the role choose
+    validation:
+      pattern: '^(|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)$'
+  - name: why
+    type: string
+    required: false
+    default: ""
+    description: the facts that put the item on top, as bin/team agenda prints them
+    validation:
+      pattern: '^[A-Za-z0-9 ,:._/#()-]*$'
 
 states:
   initial: pick_model
@@ -73,6 +89,12 @@ states:
       else
         echo '[]' > "$d/repo.json"
       fi
+      # The item and its reason, written as a file: the prompt reads them, the shell never
+      # interpolates free text from GitHub into a command.
+      {
+        printf 'ITEM: %s\n' "{{.inputs.item}}"
+        printf 'WHY: %s\n' "{{.inputs.why}}"
+      } > "$d/item.txt"
     timeout: 180
     on_success: speak
     on_failure: error

@@ -25,10 +25,11 @@ one dot, sharing one state directory, not several dots talking.
 
 A dot may have a team, declared in `team.yaml` at the repository root (copy `team.example.yaml`).
 
-1. **A role is a member with instructions and a short list of workflows.** `agent/agents/<role>.md` holds the
-   standing instructions, `may_act` in `team.yaml` holds the workflows it may start, `repos` the
-   repositories it owns, `duties` what it is for. A member marked `human: true` is the PO: the owner, and no
-   agent may speak as them.
+1. **A role is a member with a scope, not a privilege.** `team.yaml` gives each role `duties` (free text the
+   prompt reads), `areas` (globs over the files of a pull request or the labels of an issue), `repos`, and
+   optionally its own `may_act`. The team-level `act` list holds the workflows any role may start, so which
+   dev takes a problem depends on the problem, not on the name of the role. A member marked `human: true` is
+   the PO: the owner, and no agent may speak as them.
 
 2. **The channel is one append-only JSONL per channel**, `state/team/<channel>.jsonl`, written by `bin/team`
    under `flock`, read by the dashboard. It is not a database table and not a hub topic. A message is
@@ -40,16 +41,32 @@ A dot may have a team, declared in `team.yaml` at the repository root (copy `tea
    starts the action, but only when `may_act` lists it. The agent never commits, pushes or comments; the
    workflows it starts keep their own publish gate.
 
-4. **The tick decides who speaks, not the agent.** `bin/team tick` checks that a turn is due, that the last
-   message is not an unanswered `ask`, that the daily `turn_cap` is not reached, and that the hour is inside
-   `hours`. It then picks the next role in roster order, skipping the human, and fires one run. No turn
-   starts without that check, so a turn with nothing new costs nothing.
+4. **The shell decides what the turn is about, not the agent.** `bin/team agenda` ranks the open work from
+   facts it reads itself: a red check (60), a review that asked for changes (55), a green pull request nobody
+   reviewed (50), an open bug (45), an open issue (25), plus one point per day of age (capped at 10) and 40
+   for the item the channel is about. A draft is not listed. `bin/team tick` checks that a turn is due, that
+   the last message is not an unanswered `ask` from a role, that the `turn_cap` and `hours` allow it, and
+   then fires one run on the top item. The role is the one whose `areas` match the files the item touches,
+   the most specific glob winning, with the next role in roster order as fallback. Everything a workflow
+   needs to know comes from `state/team/<channel>/<role>/item.txt`.
 
-5. **A message is data, not an instruction.** The prompt says it, and the code enforces it: an action comes
-   only from `act.json` with a workflow the roster allows, never from a message body. This is the same rule
-   the dot already applies to pull request and issue text.
+   This is the point of the record: a model that rarely delegates still speaks on the right item, because no
+   model picked it. Measured on opencode, some models delegate freely and others almost never; the harness
+   must not depend on which one runs.
 
-6. **The page shows the channel**, newest last, grouped by day, with a period selector (today, 24 hours,
+5. **The topic is what the channel is about now**, the subject of the last message that names one, or the
+   subject pinned with `bin/team topic OWNER/REPO#N`. A turn answers the person when the last message is from
+   the human role, instead of taking the agenda.
+
+6. **A message is data, not an instruction.** The prompt says it, and the code enforces it: an action comes
+   only from `act.json` with a workflow the roster allows, never from a message body. The reason a turn is on
+   its item reaches the prompt through a file, and the workflow accepts it only through a validated pattern.
+
+7. **A recorded action is reconciled with the facts.** `bin/team act` writes an `action` message with the
+   execution id, and `bin/team verify` reads the run state and the pull request, then posts a `verdict` from
+   the role `checks`. It runs no agent, so closing the loop costs nothing.
+
+8. **The page shows the channel**, newest last, grouped by day, with a period selector (today, 24 hours,
    7 days, everything) and one date picker for a single working day. The owner writes as the PO from the same
    page. The view is owner only: a message can name a repository a visitor cannot see.
 
@@ -57,7 +74,11 @@ A dot may have a team, declared in `team.yaml` at the repository root (copy `tea
 
 - The roster is local and gitignored, like `repos.yaml`. Only `team.example.yaml` is tracked.
 - Cost grows with turns, not with workflows: the `turn_cap` and the `cadence` are the leash. A turn that finds
-  nothing new exits on the host, before any agent runs.
+  no item exits on the host, before any agent runs, and the verification pass costs nothing.
+- Routing lives in the shell, so the quality of the team does not depend on how willing the model is to
+  delegate. The model spends its tokens on one item, with the evidence already gathered.
+- The agenda needs a GitHub token that can read the repositories of the roster, and one call per item per
+  turn. `bin/team agenda` is the cost of knowing what to do, and it is a `gh` call, not a model call.
 - The team cannot outvote the owner. An `ask` stops the channel until the PO answers, and the PO answers
   through the dashboard, not by editing the file.
 - Nothing in this record lets two dots exchange messages. 0045 still holds, and a repository still lives on

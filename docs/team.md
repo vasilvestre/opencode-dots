@@ -8,12 +8,16 @@ is a workflow, and the shell steps keep every side effect behind the publish gat
 ## What a turn is
 
 1. `bin/tick` runs the task line `team 15m 120 bin/team tick`.
-2. `bin/team tick` checks the roster and the channel, then starts `workflows/team-turn.yaml` for one role, or
-   exits without starting anything.
-3. The role reads the last forty messages and the open pull requests of the repository.
-4. The agent writes `say.md` and `act.json`. A shell step posts the message and starts at most one workflow
-   that the roster allows.
-5. You read the result on the Team page, and answer as the PO when a message asks you a question.
+2. `bin/team agenda` ranks the open work from facts: a red check, a review that asked for changes, a green
+   pull request nobody reviewed, an open issue. The shell does this, with no model involved.
+3. `bin/team tick` checks the roster, the channel and the cadence, then starts `workflows/team-turn.yaml` on
+   the top item, for the role whose `areas` cover the files that item touches.
+4. The role reads the last forty messages, the open pull requests, and its item with the reason it ranks
+   first. It writes `say.md` and `act.json`. A shell step posts the message, records the action, and starts
+   at most one workflow the roster allows.
+5. `bin/team verify` reconciles each recorded action with the facts, and posts a `verdict` from the shell. It
+   runs no agent, so it costs nothing.
+6. You read the result on the Team page, and answer as the PO when a message asks you a question.
 
 The agent of a turn never commits, pushes or comments. The workflow it starts does that, with its own gate.
 
@@ -32,28 +36,76 @@ channel: core
 cadence: 45m       # shortest time between two turns
 hours: "8-19"      # local hours when a turn may start, empty for always
 turn_cap: 20       # messages per day, the cost leash
+act: [review-pr, reply-pr, fix-issue, fix-ci]   # what any role may start
 members:
   - role: lead
-    agent: agent/agents/lead.md
     duties: [challenge, triage, dispatch]
-    may_act: [review-pr, reply-pr]
+    areas: []
   - role: back
-    agent: agent/agents/back.md
     repos: [acme/webapp]
-    duties: [ci, tests]
-    may_act: [fix-ci, fix-issue, reply-pr]
+    duties: [php, database, tests]
+    areas: ["src/**", "tests/**"]
+  - role: front
+    repos: [acme/webapp]
+    duties: [dashboard, templates]
+    areas: ["templates/**", "assets/**"]
   - role: po
     human: true
 ```
 
-- `role`: a lowercase word. It is the name on every message and the name of the agent file.
-- `agent`: the standing instructions of the role. `mode: primary`, like `agent/agents/dots-worker.md`.
+- `role`: a lowercase word. It is the name on every message.
 - `duties`: what the role is for. The prompt reads it, nothing enforces it.
-- `repos`: the repositories the role owns.
-- `may_act`: the workflows the role may start, one per turn. Empty means the role only talks.
-- `human: true`: no agent speaks as this role. The owner writes as the PO from the dashboard.
+- `areas`: the code the role takes, as globs against the paths of a pull request, or against the labels of an
+  issue. The most specific match wins, so `cmd/dashboard/**` beats `cmd/**`. An item no area claims falls to
+  the next role in speaking order.
+- `repos`: the repositories the role reads. `bin/team agenda` scans every repository any member names.
+- `act`: the workflows any role may start, one per turn. A role that needs a shorter list gives its own
+  `may_act`, and that list wins.
+- `human: true`: no agent speaks as this role. You write as the PO from the dashboard.
 
-The roster is read in order: the next speaker is the role after the last one, skipping the human.
+The roster order is the fallback order, not the routing rule: which dev takes a problem depends on the
+problem, and `areas` decides that.
+
+## What the team works on
+
+The shell ranks the work, so a model that rarely delegates still speaks on the right item.
+
+```bash
+bin/team agenda                 # rank, item, reason, title
+bin/team agenda --json --limit 5
+```
+
+The ranking is fixed and readable:
+
+| Fact | Rank |
+| --- | --- |
+| red CI | 60 |
+| the review asked for changes | 55 |
+| green, no review yet | 50 |
+| open issue with a `bug` label | 45 |
+| open issue, any label | 25 |
+| each day since the item moved | +1, capped at 10 |
+| the item is the channel topic | +40 |
+
+A draft is not work yet, and an item with nothing to do is not listed. The role of the turn is the one whose
+`areas` match the files the item touches, so a dashboard pull request goes to `front` and a query change
+goes to `back`, whatever the order of the roster.
+
+The topic is what the channel is about now: the subject of the last message that names one, or the subject
+you pin.
+
+```bash
+bin/team topic                            # what the channel is about
+bin/team topic acme/webapp#7              # pin it: that item ranks first
+bin/team topic clear                      # follow the channel again
+```
+
+After a turn that starts a workflow, `bin/team verify` reads the run state and the pull request, then posts a
+`verdict` from the role `checks`. It records what really happened, with no agent and no cost.
+
+```bash
+bin/team verify --dry-run
+```
 
 ## Watch a day of work
 
@@ -86,21 +138,28 @@ TEAM_DRY_RUN=1 bin/team tick   # prints what it would start
 Stop it with `bin/pause all`, which the team checks before every turn. Remove the `team` line from
 `deploy/tick/<role>.tasks` to stop it for one machine only.
 
-A turn costs one agent pass. The `turn_cap` and the `cadence` bound that, and a turn with nothing new exits
-before any agent runs: no message due, an unanswered `ask`, outside `hours`, or the daily cap reached.
+A turn costs one agent pass. The `turn_cap` and the `cadence` bound that, and a turn with nothing to do
+exits before any agent runs: no item on the agenda, no message due, an unanswered `ask`, outside `hours`,
+or the daily cap reached. A `bin/team verify` costs nothing at all, since it runs no agent.
+
+When you write in the channel, the next turn answers you instead of taking the agenda.
 
 ## Refusals you will see
 
-- `team act: back may not start review-pr` when `act.json` names a workflow outside `may_act`.
+- `team act: back may not start review-pr` when `act.json` names a workflow outside what the roster allows:
+  the role's `may_act` when it has one, else the team-level `act` list.
 - `team act: one action per turn` when the agent tries two.
 - `team say: empty message` when `say.md` has no body, which fails the run.
-- `team: waiting for the PO` in the tick log while an `ask` is unanswered.
+- `team: waiting for the PO` in the tick log while an `ask` from a role is unanswered.
+- `team: nothing on the agenda` when no open item needs a person: the turn costs nothing.
+- `team topic: expected OWNER/REPO#N` when a pinned topic is not a pull request or an issue.
 
 ## Next
 
 ```bash
 cp team.example.yaml team.yaml        # once
 bin/test-team                         # the offline checks of the channel
+bin/team agenda                       # what the team would pick up next
 bin/team tail --last 5                # what the roles said
 make dashboard                        # the Team tab
 ```
