@@ -9,7 +9,7 @@ import { t } from "./i18n.js";
 // One conversation per pull request: the operator writes, the ask-pr workflow
 // answers, and the page keeps the exchange on disk so a reload finds it again.
 // The agent reads the same thread before answering, so it remembers the turns.
-export async function openAskModal({ repo, pr, title }) {
+export async function openAskModal({ repo, pr, title, question = "" }) {
   const log = h("div", { class: "chat-log", "aria-live": "polite" });
   const status = h("p", { class: "chat-status muted", hidden: true }, "");
   const input = h("textarea", {
@@ -21,6 +21,9 @@ export async function openAskModal({ repo, pr, title }) {
   const send = h("button", { class: "btn primary", type: "submit" }, t("ask.send"));
   const form = h("form", { class: "composer", onsubmit: (ev) => { ev.preventDefault(); dispatch(); } },
     input, send);
+  // A caller can hand over the first message (the Improve action on a run fills it
+  // with what failed). The operator still presses Send: nothing starts by itself.
+  if (question) input.value = question;
   const body = h("div", { class: "chat" },
     h("div", { class: "chat-head" },
       h("b", {}, `${repo}#${pr}`),

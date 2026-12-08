@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Start one workflow through awf serve, so the run lands in its history and the
+# dashboard records it. The dashboard's buttons do the same call from the page;
+# this is that call for a conversation or a script.
+#
+#   bin/run WORKFLOW [key=value ...] [--follow]
+#   bin/run review-pr repo=owner/repo pr=123 --follow
+#   bin/run review-pr --here          # repo, pr, sha from the current checkout
+#
+# A pull request workflow needs the head commit: pass `pr` and `sha` is filled
+# from GitHub. With --here, repo, pr and sha come from the open pull request of
+# the current branch. Other inputs take the workflow's own defaults.
+set -euo pipefail
+start_dir=$PWD   # --here reads the caller's checkout, before the cd below
+cd "$(dirname "$0")/.."
+
+follow=false
+here=false
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    --follow) follow=true ;;
+    --here) here=true ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --*) echo "run: unknown flag: $arg" >&2; exit 2 ;;
+    *) args+=("$arg") ;;
+  esac
+done
+wf=${args[0]:-}
+[ -n "$wf" ] || { echo "usage: bin/run WORKFLOW [key=value ...] [--follow] [--here]" >&2; exit 2; }
+
+inputs='{}'
+for pair in "${args[@]:1}"; do
+  [[ $pair == *=* ]] || { echo "run: not key=value: $pair" >&2; exit 2; }
+  key=${pair%%=*}
+  case "$key" in
+    repo|pr|issue|sha|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|upstream) ;;
+    *) echo "run: unknown input: $key (see docs/workflows.md)" >&2; exit 2 ;;
+  esac
+  # An agent that reads a workflow's documentation can mistake prose for an input and post it.
+  # awf accepts anything, so the shape is checked here, before a run exists: the message names
+  # the value that was wrong instead of failing later in the guard.
+  value=${pair#*=}
+  case "$key" in
+    pr|issue) [[ $value =~ ^[0-9]+$ ]] \
+      || { echo "run: $key must be a number, got '$value'" >&2; exit 2; } ;;
+    repo) [[ $value =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
+      || { echo "run: repo must be owner/name, got '$value'" >&2; exit 2; } ;;
+    sha) [[ $value =~ ^[0-9a-fA-F]{7,40}$ ]] \
+      || { echo "run: sha must be a commit id, got '$value'" >&2; exit 2; } ;;
+  esac
+  inputs=$(printf '%s' "$inputs" | jq -c --arg k "$key" --arg v "${pair#*=}" '. + {($k): $v}')
+done
+
+api=${AWF_URL:-http://127.0.0.1:2511}
+
+# gh must reach GitHub to read the head commit. .env carries the token the
+# compose services already use (same block as bin/tend).
+if [ -z "${GH_TOKEN:-}" ] && [ -f .env ]; then
+  GH_TOKEN=$(sed -n 's/^GH_TOKEN=//p' .env | head -1)
+  export GH_TOKEN
+fi
+
+# --here reads repo, pr and sha from the checkout of the current branch. It only
+# fills keys the caller did not type, so an explicit key=value still wins.
+if [ "$here" = true ] && [ "$(printf '%s' "$inputs" | jq -r '.pr // ""')" = "" ]; then
+  root=$(cd "$start_dir" && git rev-parse --show-toplevel 2>/dev/null) \
+    || { echo "run: --here: not inside a git repository" >&2; exit 2; }
+  if ! repo=$(cd "$root" && gh repo view --json nameWithOwner --jq .nameWithOwner 2>&1); then
+    echo "run: --here: gh repo view failed: $repo" >&2; exit 2
+  fi
+  # A gh extension prints hint lines on stdout before the answer (gh event listen
+  # does), so the value is the last line, and its shape is checked like a typed one.
+  repo=$(printf '%s\n' "$repo" | tail -n 1)
+  [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
+    || { echo "run: --here: gh repo view answered '$repo', not owner/name" >&2; exit 2; }
+  branch=$(cd "$root" && git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+  if ! out=$(cd "$root" && gh pr view --json number,headRefOid --jq '"\(.number) \(.headRefOid)"' 2>&1); then
+    # --here follows the branch, not the repository: a main checkout, or a clone whose
+    # origin is a fork, carries no pull request of its own. Show the open ones rather
+    # than guess which one the operator meant.
+    echo "run: --here: branch $branch has no pull request ($out)" >&2
+    list=$(gh pr list --repo "$repo" --state open --limit 10 \
+      --json number,headRefName,title --jq '.[] | "  #\(.number) \(.headRefName): \(.title)"' 2>/dev/null || true)
+    if [ -n "$list" ]; then
+      echo "run: --here: open in $repo, pass one with pr=N:" >&2
+      printf '%s\n' "$list" >&2
+    else
+      echo "run: --here: nothing open in $repo either" >&2
+    fi
+    exit 2
+  fi
+  read -r pr sha <<<"$(printf '%s\n' "$out" | tail -n 1)"
+  [[ $pr =~ ^[0-9]+$ && $sha =~ ^[0-9a-fA-F]{7,40}$ ]] \
+    || { echo "run: --here: gh pr view answered '$out', not a pull request number and a commit" >&2; exit 2; }
+  inputs=$(printf '%s' "$inputs" | jq -c --arg r "$repo" --arg p "$pr" --arg s "$sha" \
+    '.repo //= $r | .pr //= $p | .sha //= $s')
+fi
+
+if [ "$(printf '%s' "$inputs" | jq -r '.sha // ""')" = "" ]; then
+  repo=$(printf '%s' "$inputs" | jq -r '.repo // ""')
+  pr=$(printf '%s' "$inputs" | jq -r '.pr // ""')
+  if [ -n "$repo" ] && [ -n "$pr" ]; then
+    sha=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null | tail -n 1 || true)
+    [[ $sha =~ ^[0-9a-fA-F]{7,40}$ ]] && inputs=$(printf '%s' "$inputs" | jq -c --arg s "$sha" '. + {sha: $s}')
+  fi
+fi
+
+body=$(jq -nc --argjson in "$inputs" '{inputs: $in}')
+
+# awf is the authority on where a workflow lives: a local one sits under global, an installed
+# pack under the pack's scope. Asking it also names an unknown workflow before spending a run.
+scope=$(curl -sf "$api/api/workflows" | jq -r --arg w "$wf" '[.body.workflows[]? | select(.name == $w)][0].scope // empty' 2>/dev/null || true)
+[ -n "$scope" ] || { echo "run: awf does not list workflow $wf: is awf serve running (curl -s $api/api/workflows)?" >&2; exit 1; }
+
+if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$api/api/workflows/$scope/$wf/run" \
+    -H 'Content-Type: application/json' -d "$body"); then
+  echo "run: cannot reach awf at $api: is awf serve running (systemctl --user status dots-awf, or make up)?" >&2
+  exit 1
+fi
+code=${resp##*$'\n'}
+resp=${resp%$'\n'*}
+case "$code" in
+  2??) ;;
+  *) echo "run: awf answered HTTP $code: $resp" >&2
+     echo "run: for 404 or 422, check the workflow's inputs: curl -s $api/api/workflows" >&2
+     exit 1 ;;
+esac
+id=$(printf '%s' "$resp" | jq -r '.body.execution_id // empty')
+[ -n "$id" ] || { echo "run: dispatch refused: $resp" >&2; exit 1; }
+echo "$wf $id"
+
+[ "$follow" = true ] || { echo "run: follow with: bin/dots show $id" >&2; exit 0; }
+
+deadline=$(( $(date +%s) + ${RUN_TIMEOUT:-3600} ))
+final=""
+while :; do
+  status=$(curl -sf "$api/api/executions/$id" | jq -r '.body.status // empty')
+  case "$status" in
+    completed) final=completed; break ;;
+    running|pending) ;;
+    "") echo "run: lost execution $id" >&2; final=lost; break ;;
+    *) echo "run: $wf ended $status" >&2; final=$status; break ;;
+  esac
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "run: $wf timed out after ${RUN_TIMEOUT:-3600}s, still $status" >&2
+    exit 1
+  fi
+  sleep 10
+done
+
+# The steps, the first failure and its events: what to report, not the wrapper's error.
+"${DOTS_BIN:-bin/dots}" show "$id" || true
+[ "$final" = completed ]

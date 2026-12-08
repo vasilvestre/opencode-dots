@@ -53,6 +53,7 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
 | Classify a work item (level 1, 2, 3) | `workflows/_classify-item.yaml`, `docs/classification.md` | hidden, posts nothing |
 | Work source adapters | `internal/sources`, `docs/sources.md` | advisory: `bin/advisories`; jira: `bin/jira-poll`; sentry: `bin/sentry-poll` |
 | Run the workflows as a (private) pack | `bin/pack`, `docs/pack.md` | `DOTS_PACK`, `~/.config/dots/pack.env`, `settings.pack`; ADR 0055 |
+| Start a workflow from a conversation or an item | `bin/run`, `agent/skills/awf-run/SKILL.md` | the same POST as `bin/tend` and the dashboard buttons |
 | A GitHub token per organization, or acting as a person | `bin/gh-token`, `bin/gh-mode`, `bin/gh-tokens`, `bin/shim/gh`, `cmd/dashboard/ghtokens.go` | map or encrypted files, `DOTS_GH_MODE`; ADR 0056, 0057, 0059 |
 | Check a push before it goes out | `bin/publish-gate` (patch guard, `bin/sandbox-test`), `docs/runner.md` | the `sandbox` key; required on trust client and above |
 | Stop the dot, or one repository | `bin/pause`, `docs/pause.md` | the gate, tend and the queue read `STATE_DIR/pause/` |
@@ -95,6 +96,9 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
   `acme`, `webapp`. A push that carries one is blocked.
 - A short recurring job is a line in `deploy/tick/<role>.tasks`, not a new
   `.timer`. The only timers left are `dots-tick` and the daily `dots-tend`.
+- A request the user repeats three times becomes a workflow step or a prompt in
+  `prompts/`, not chat context. `bin/run` starts the workflow; a conversation
+  does not imitate it.
 - `bin/*` is gitignored except a list; add a new script with `git add -f bin/NAME`.
 - An accepted ADR is never rewritten. A new decision supersedes it, and both
   files name the other.

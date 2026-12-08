@@ -22,7 +22,7 @@ import (
 // reaches the disk, exactly like a save from the editor: a refused change leaves the file as it was.
 
 // toggles are the keys the table switches on and off with a checkbox.
-var toggles = []string{"review", "reply", "fix_issue", "fix_ci", "tend", "sync"}
+var toggles = []string{"review", "reply", "fix_issue", "fix_ci", "rebase", "tend", "sync"}
 
 // providers are the values of a repository's `provider`; "any" leaves the choice to the worker that
 // takes the job, so it needs an executor and is never a default for every repository.

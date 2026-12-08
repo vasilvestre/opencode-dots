@@ -201,6 +201,9 @@ mkdir -p "$ROOT/state"
         echo "      - $CLAUDE_BIN:/opt/agent/bin/claude:ro"
         # Read-write: credentials and session state refresh under here.
         echo "      - $HOME/.claude:/home/agent/.claude"
+        # The team's skills, the files opencode reads too: one source for both CLIs.
+        # Read-only, and it hides a personal skill of the host under ~/.claude/skills.
+        echo "      - $ROOT/agent/skills:/home/agent/.claude/skills:ro"
       fi
     fi
   fi
@@ -216,6 +219,8 @@ mkdir -p "$ROOT/state"
     if [ "$MODE_CLAUDE" = local ]; then
       echo "      - $CLAUDE_BIN:/opt/agent/bin/claude:ro"
       echo "      - $HOME/.claude:/home/agent/.claude"
+      # Same skills as opencode, read-only: one source for both CLIs.
+      echo "      - $ROOT/agent/skills:/home/agent/.claude/skills:ro"
     fi
   fi
 } > "$ROOT/compose.override.yaml"

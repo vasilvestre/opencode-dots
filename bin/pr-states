@@ -54,7 +54,9 @@ while read -r repo n; do
   case $(jq -r 'if (.state == "MERGED" or .state == "CLOSED") and (has("closes") or .kind == "issue") then "done" else "" end' "$f" 2>/dev/null) in done) continue ;; esac
   [ -n "$(find "$f.miss" -mmin -1440 2>/dev/null)" ] && continue
   fields='{state, title, url, author: .author.login, head: .headRefOid}'
-  if j=$(gh pr view "$n" --repo "$repo" --json state,title,url,author,headRefOid,closingIssuesReferences --jq "$fields + {kind: \"pr\", closes: [.closingIssuesReferences[].number | tostring]}" 2>/dev/null) ||
+  # One word the dashboard acts on: failing, pending, passing, or empty when no check ran.
+  checks='([.statusCheckRollup[]? | if has("status") then {done: (.status == "COMPLETED"), bad: (.status == "COMPLETED" and .conclusion != "SUCCESS" and .conclusion != "NEUTRAL" and .conclusion != "SKIPPED"), ok: (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED")} else {done: (.state == "SUCCESS"), bad: (.state == "FAILURE" or .state == "ERROR"), ok: (.state == "SUCCESS")} end] as $c | if ($c | length) == 0 then "" elif any($c[]; .bad) then "failing" elif any($c[]; .done | not) then "pending" elif all($c[]; .ok) then "passing" else "" end)'
+  if j=$(gh pr view "$n" --repo "$repo" --json state,title,url,author,headRefOid,closingIssuesReferences,statusCheckRollup --jq "$fields + {kind: \"pr\", closes: [.closingIssuesReferences[].number | tostring], checks: $checks}" 2>/dev/null) ||
      j=$(gh issue view "$n" --repo "$repo" --json state,title,url,author --jq "$fields + {kind: \"issue\"}" 2>/dev/null); then
     printf '%s\n' "$j" | jq -c --arg repo "$repo" --arg num "$n" '. + {repo: $repo, num: $num}' > "$f.tmp" && mv "$f.tmp" "$f"
   else

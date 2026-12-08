@@ -5,6 +5,7 @@ import { toast } from "../toast.js";
 import { confirmDialog, openModal } from "../modal.js";
 import { openRunModal, recalledRun, startRun } from "../run.js";
 import { openAskModal } from "../ask.js";
+import { openTranscriptModal } from "../transcript.js";
 import { stepLabel, trailText } from "../steps.js";
 import { t, ts } from "../i18n.js";
 
@@ -557,7 +558,11 @@ export function mountActivity(el) {
       sess = (await getJSON(`/api/sessions?id=${encodeURIComponent(id)}`)).sessions || [];
     } catch { /* the sessions column is optional */ }
     const sessionCell = (name) => h("td", { class: "muted" }, sess.filter((x) => x.step === name).map((x) =>
-      h("div", { title: x.id },
+      h("button", {
+        class: "link mono",
+        title: t("activity.open_the_transcript"),
+        onclick: () => openTranscriptModal({ session: x.id, title: `${name} · ${x.model || x.id.slice(-8)}` }),
+      },
         t("activity.tools_out", [x.id.slice(-8), x.model || "", x.tool_calls, x.output_tokens]),
         x.loop ? h("span", { class: "badge failed" }, ts("loop")) : null,
         x.orphan ? h("span", { class: "badge failed" }, ts("orphan")) : null)));
@@ -595,6 +600,7 @@ export function mountActivity(el) {
           entry.target ? h("span", { class: "muted" }, entry.target) : null,
           modelChips(entry.models, entry.routing),
           h("span", { class: "spacer" }),
+          improveButton(entry),
           entry.logId
             ? h("button", { class: "btn ghost sm mono", title: t("activity.copy_the_run_id"), onclick: () => copyId(entry.logId) }, entry.logId.slice(0, 8))
             : null,
@@ -620,6 +626,25 @@ export function mountActivity(el) {
       pre.textContent = t("activity.no_log_on_disk_for", [err.message]);
     }
     return modal;
+  }
+
+  // Improve writes the failure into the Ask conversation on the run's pull request: the agent
+  // proposes the change to the workflow or its prompt, and the operator applies it in the editor.
+  // A run with no pull request has no thread to continue, so it gets no button.
+  function improveButton(entry) {
+    const m = parseTarget(entry.target);
+    if (!entry.logId || !m) return null;
+    const why = entry.error ? ` : ${entry.error}` : "";
+    return h("button", {
+      class: "btn ghost sm",
+      title: t("activity.improve_hint"),
+      onclick: () => openAskModal({
+        repo: m[1],
+        pr: m[2],
+        title: t("activity.improve_title", [entry.workflow_name, entry.logId.slice(0, 8)]),
+        question: t("activity.improve_question", [entry.workflow_name, entry.logId.slice(0, 8), ts(entry.status), why]),
+      }),
+    }, t("activity.improve"));
   }
 
   // --- repository view ----------------------------------------------------
@@ -659,6 +684,7 @@ export function mountActivity(el) {
       it.url ||= x.url || "";
       it.head = x.head || "";
       it.closes = x.closes || [];
+      it.checks = x.checks || "";
     }
     const addRun = (target, kind, run) => {
       const m = parseTarget(target);
@@ -805,25 +831,47 @@ export function mountActivity(el) {
           it.reply?.has_reply ? h("span", {}, t("activity.reply_drafted")) : it.review?.has_review ? h("span", {}, t("activity.review_written")) : null)),
       h("span", { class: "act-wf" }, latestPerWorkflow.map((r) => h("span", { class: `badge ${r.status}` }, r.workflow_name))),
       h("span", { class: "num muted" }, it.live ? "" : latest(it) ? ago(latest(it)) : "", total ? ` · ${money({ cost: total })}` : "")),
-      reviewAgain(it)),
+      quickActions(it)),
       open ? itemDetail(it) : null);
   }
 
-  // The fast action: review a pull request again, with no dialog. The head commit comes from GitHub
-  // (bin/pr-states), so nobody types a sha; the other inputs are the ones of the last review.
-  // Offered only on an unfinished pull request nothing is running on.
-  function reviewAgain(it) {
-    const last = it.runs.find((r) => r.workflow_name === "review-pr" && r.status !== "running");
-    if (it.kind !== "pr" || finished(it) || it.live || !last) return null;
-    const btn = h("button", { class: "btn sm act-quick", title: t("activity.review_again_hint") }, t("activity.review_again"));
+  // The fast actions: start the workflow that fits this item, with no dialog. The target comes
+  // from the item (bin/pr-states keeps the head commit), the other inputs from the last run of
+  // that workflow. Offered only on an unfinished item nothing is running on.
+  const QUICK = {
+    pr: [
+      { wf: "review-pr", label: "activity.review_again", hint: "activity.review_again_hint", needsHead: true },
+      { wf: "reply-pr", label: "activity.reply", hint: "activity.reply_hint", needsHead: true },
+      { wf: "fix-ci", label: "activity.fix_ci", hint: "activity.fix_ci_hint", needsHead: true, checks: "failing" },
+    ],
+    issue: [{ wf: "fix-issue", label: "activity.fix", hint: "activity.fix_hint" }],
+  };
+
+  function quickActions(it) {
+    if (!it.repo || finished(it) || it.live) return null;
+    return (QUICK[it.kind] || [])
+      .filter((action) => !action.checks || it.checks === action.checks)
+      .map((action) => quickButton(it, action));
+  }
+
+  function quickButton(it, action) {
+    const btn = h("button", {
+      class: "btn sm act-quick",
+      title: t(action.hint),
+      disabled: !!action.needsHead && !it.head,
+    }, t(action.label));
     btn.onclick = async () => {
       btn.disabled = true;
       try {
-        const info = await getJSON(`/api/replay?${new URLSearchParams({ workflow: "review-pr", ...(last.logId ? { id: last.logId } : {}) })}`);
-        const inputs = { ...info.inputs, ...(recalledRun(last.logId)?.inputs || {}), repo: it.repo, pr: it.num };
+        const last = it.runs.find((r) => r.workflow_name === action.wf && r.status !== "running");
+        const q = new URLSearchParams({ workflow: action.wf, ...(last?.logId ? { id: last.logId } : {}) });
+        const info = await getJSON(`/api/replay?${q}`);
+        const inputs = { ...info.inputs, ...(recalledRun(last?.logId)?.inputs || {}), repo: it.repo };
+        if (it.kind === "issue") inputs.issue = String(it.num);
+        else inputs.pr = String(it.num);
         if (it.head) inputs.sha = it.head;
-        if (!inputs.sha) throw new Error(t("activity.no_head_commit"));
-        const id = await startRun({ scope: info.scope, name: "review-pr", inputs, queue: !!last.replayable });
+        if (action.needsHead && !inputs.sha) throw new Error(t("activity.no_head_commit"));
+        const id = await startRun({ scope: info.scope, name: action.wf, inputs, queue: !!last?.replayable });
         toast(t("common.run_started", [String(id).slice(0, 8)]), { tone: "ok" });
         refresh();
       } catch (err) {

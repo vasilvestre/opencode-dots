@@ -275,6 +275,24 @@ section_review() {
     case_done
   done
 
+  say "== review-pr: delegation on a repository owned by an organization =="
+  case_new "review-pr delegated, org repository"
+  # The base repository belongs to an organization and the dot's login is a
+  # member with push. Ownership must follow the pull request author, not the
+  # repository owner, or no org repository can ever be delegated.
+  seed_pr 7 feat/book-offers "$LOGIN" $'Fix the crash.\n\n/dots take'
+  git init -q --bare "$T/remotes/acme/demo.git"
+  git -C "$T/remotes/tester/demo.git" push -q --mirror "$T/remotes/acme/demo.git"
+  jq '.headRepository = {nameWithOwner:"acme/demo"} | .url = "https://github.com/acme/demo/pull/7"' \
+    "$T/fake/gh/pr-7.json" > "$T/pr-7.tmp" && mv "$T/pr-7.tmp" "$T/fake/gh/pr-7.json"
+  FAKE_REVIEW=finding-then-merge run_wf review-pr repo=acme/demo pr=7 "sha=$PR_SHA" autonomy=act
+  check "org delegated: run succeeds" test "$RC" = 0
+  check "org delegated: the fix reached the branch" \
+    bash -c "git -C $T/remotes/acme/demo.git show feat/book-offers:src.txt | grep -q cleared"
+  check "org delegated: no stuck report" test ! -e "$T/state/reviews/pr7/stuck.md"
+  check "org delegated: no network" no_net
+  case_done
+
   say "== review-pr: the sandbox check before a push (docs/runner.md) =="
   local b64
   for scen in pass refuse-path; do
