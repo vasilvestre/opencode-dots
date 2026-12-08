@@ -7,29 +7,45 @@
 #   bin/repo-move forget OWNER/REPO          on the old dot: delete them once the repository left
 #
 # The archive holds tend/<repo> and fix/<repo> without the checkouts (work/), and the review and reply
-# folders that belong to the repository: a `repo` file names it, and a folder without one counts when
-# its pull request number sits in held work of the repository. Any other folder stays
-# here and ages out through bin/prune-state. Order: export, set `dot:` on both servers and run `make repos`, import on the
+# folders that belong to the repository: a `repo` file names it. A folder without one counts when its
+# metadata names the repository and its pull request number sits in held work (live or released), or its
+# head branch fix/<issue>-* names an issue with a fix folder fix/OWNER/REPO/issue-<issue>.
+# Any other folder stays here and ages out through bin/prune-state. Order: export, set `dot:` on both servers and run `make repos`, import on the
 # new dot, then forget on the old one. forget refuses while the old dot still acts on the repository
 # or holds unreleased work for it.
 set -euo pipefail
 state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
 root=$(cd "$(dirname "$0")/.." && pwd)
-# run folders (reviews/pr<N>-<sha>, replies/pr<N>) that belong to repository $1: a `repo` file
-# names it. A folder without one is older than that file, so its pull request number must sit in
-# held work that names the repository. No GitHub call.
-runs() { local f n; for f in "$state"/reviews/pr*-* "$state"/replies/pr*; do
+# run folders (reviews/pr<N>-<sha>, replies/pr<N>) that belong to repository $1: a `repo` file names it.
+# Without one, a url in the metadata must name this repository when present; held work (live or released)
+# must link its pull request number, or its head branch fix/<issue>-* must name an issue with a
+# fix/$1/issue-<issue> folder. Older folders without a url keep the held-work rule. No GitHub call.
+runs() { local f n meta url br issue; for f in "$state"/reviews/pr*-* "$state"/replies/pr*; do
   [ -d "$f" ] || continue
   if [ -f "$f/repo" ]; then [ "$(head -1 "$f/repo")" = "$1" ] && echo "${f#"$state"/}"
   else
     n=${f##*/pr}; n=${n%%-*}; case $n in ''|*[!0-9]*) continue ;; esac
-    if grep -qsE "(^|[^A-Za-z0-9_.-])${1//./[.]}#$n([^0-9]|$)" "$state"/held/*.txt 2>/dev/null
-    then echo "${f#"$state"/}"; fi
+    case $f in "$state"/reviews/*) meta=$f/meta.json ;; *) meta=$f/pr.json ;; esac
+    # A pull request number repeats across repositories: a url in the metadata must name this one.
+    # Artifacts written before meta.json carried a url keep the older held-work-only rule.
+    if [ -f "$meta" ] && grep -Fq -- '"url":"https://github.com/' "$meta"; then
+      url="\"url\":\"https://github.com/$1/pull/$n\""
+      grep -Fq -- "$url" "$meta" || continue
+    fi
+    # A fix folder is keyed by the issue in the head branch, not by the pull request number.
+    issue=
+    case $f in "$state"/reviews/*)
+      br=$(grep -o '"headRefName":"fix/[0-9]*' "$meta" 2>/dev/null | head -1) || true
+      issue=${br##*/}
+      ;;
+    esac
+    if grep -qsE "(^|[^A-Za-z0-9_.-])${1//./[.]}#$n([^0-9]|$)" "$state"/held/*.txt "$state"/held/released/*.txt 2>/dev/null ||
+       { [ -n "$issue" ] && [ -d "$state/fix/$1/issue-$issue" ]; }; then echo "${f#"$state"/}"; fi
   fi
 done; return 0; }
 valid() { [[ $1 =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && $1 != *..* ]]; }
 die() { echo "repo-move: $*" >&2; exit 1; }
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 cmd=${1:-}; shift || usage
 case $cmd in
