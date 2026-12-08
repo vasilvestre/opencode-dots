@@ -5,9 +5,12 @@
 #
 #   bin/team say --role R --kind K [--subject OWNER/REPO#N] [--ref RUN] --file F | --body TEXT
 #   bin/team tail [--channel C] [--last N] [--from ISO] [--to ISO] [--json]
+#   bin/team agenda [--json] [--limit N]  the ranked work items, from facts, with no model
+#   bin/team topic [SUBJECT]        what the channel is about now; a subject pins it
+#   bin/team verify [--dry-run]     append a verdict for each action the facts now settle
 #   bin/team act ROLE FILE          start the one action the role is allowed to take
 #   bin/team may-act ROLE WORKFLOW  exit 0 when the roster lets that role start it
-#   bin/team tick [CHANNEL]         start one turn if one is due; the cheap check before any agent
+#   bin/team tick [CHANNEL]         start one turn on the top agenda item, if one is due
 #   bin/team channels               list the channels with a message
 #
 # TEAM_DRY_RUN=1 prints what tick and act would start, without starting it.
@@ -20,7 +23,7 @@ roster=$root/team.yaml
 dir=$state/team
 
 usage() {
-  sed -n '2,15s/^# \{0,1\}//p' "$0"
+  sed -n '2,19s/^# \{0,1\}//p' "$0"
 }
 
 default_channel() { awk '/^channel:/{print $2; exit}' "$roster" 2>/dev/null; }
@@ -29,15 +32,229 @@ roster_value() { # KEY
   awk -v key="$1:" '$1 == key { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }' "$roster" 2>/dev/null
 }
 
-priorities() { # ROLE, one per line
-  awk -v role="$1" '
-    /^[[:space:]]*-[[:space:]]*role:/ { on = ($3 == role); next }
-    on && /^[[:space:]]*may_act:/ { sub(/^[^[]*\[/, ""); sub(/\].*/, ""); print; exit }
-  ' "$roster" 2>/dev/null | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true
+roster_roles() { # role<TAB>areas<TAB>may_act<TAB>human, one line per member, in speaking order
+  awk '
+    function flush() { if (role != "") printf "%s\t%s\t%s\t%s\n", role, areas, act, human }
+    /^[[:space:]]*-[[:space:]]*role:/ { flush(); role = $3; areas = ""; act = ""; human = ""; next }
+    /^[[:space:]]*areas:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); areas = v }
+    /^[[:space:]]*may_act:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); act = v }
+    /^[[:space:]]*human:[[:space:]]*true/ { human = "1" }
+    END { flush() }
+  ' "$roster" 2>/dev/null
+}
+
+team_act() { # workflows any role may start, from the top-level act: list
+  awk '/^act:/ { sub(/^[^[]*\[/, ""); sub(/\].*/, ""); print }' "$roster" 2>/dev/null |
+    tr ',' '\n' | tr -d ' ' | grep -v '^$' || true
+}
+
+priorities() { # ROLE, one per line: the role's own may_act, else the team list
+  local own
+  own=$(roster_roles | awk -F'\t' -v r="$1" '$1 == r { print $3; exit }' | tr ',' '\n')
+  if [ -n "$own" ]; then printf '%s\n' "$own"; else team_act; fi
 }
 
 may_act() { # ROLE WORKFLOW
   priorities "$1" | grep -qx -- "$2"
+}
+
+team_repos() { # every repository the roster names, once
+  grep -o 'repos:[[:space:]]*\[[^]]*\]' "$roster" 2>/dev/null |
+    sed 's/.*\[//; s/\].*//' | tr ',' '\n' | tr -d ' ' |
+    grep -E '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' | sort -u || true
+}
+
+current_topic() { # CHANNEL: the subject the channel is about, pinned by `topic SUBJECT`
+  local channel=${1:-core} pinned=$dir/${1:-core}.topic
+  if [ -s "$pinned" ]; then head -n1 "$pinned"; return 0; fi
+  [ -s "$dir/$channel.jsonl" ] || return 0
+  tail -n 20 "$dir/$channel.jsonl" | jq -Rr 'fromjson? // empty | select((.subject // "") != "") | .subject' |
+    tail -n1
+}
+
+agenda() {
+  local as_json= limit=20
+  while (($#)); do
+    case $1 in
+      --json) as_json=1; shift ;;
+      --limit) limit=${2:?team agenda: --limit needs a number}; shift 2 ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "team agenda: unexpected $1" >&2; exit 2 ;;
+    esac
+  done
+  local channel topic tmp
+  channel=${TEAM_CHANNEL:-$(default_channel)}
+  channel=${channel:-core}
+  topic=$(current_topic "$channel")
+  mkdir -p "$dir"
+  tmp=$dir/.agenda.$$
+  : >"$tmp"
+  # TEAM_AGENDA_FIXTURE names a JSON array of items, for tests and dry runs: no gh, no network.
+  local repo repos=
+  if [ -n "${TEAM_AGENDA_FIXTURE:-}" ]; then
+    jq -c '.[]' "$TEAM_AGENDA_FIXTURE" >"$tmp"
+  else
+    repos=$(team_repos)
+  fi
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    # A pull request that needs a person: red CI first, then one whose review asked for changes,
+    # then a green one nobody reviewed. A draft is not work yet.
+    timeout 10 gh pr list --repo "$repo" --state open --limit 50 \
+      --json number,title,isDraft,reviewDecision,updatedAt,statusCheckRollup 2>/dev/null |
+      jq -c --arg repo "$repo" --arg topic "$topic" --argjson now "$(date -u +%s)" '
+        .[] | select(.isDraft | not)
+        | ([.statusCheckRollup[]? | .conclusion // .status // ""]) as $c
+        | ($c | map(select(. == "FAILURE" or . == "CANCELLED" or . == "TIMED_OUT" or . == "STARTUP_FAILURE")) | length) as $red
+        | ($c | map(select(. == "" or . == "IN_PROGRESS" or . == "QUEUED" or . == "PENDING" or . == "WAITING")) | length) as $pending
+        | ((($now - (.updatedAt | fromdateiso8601)) / 86400 | floor)) as $age
+        | ($repo + "#" + (.number | tostring)) as $subject
+        | select(if $red > 0 then true
+                 elif .reviewDecision == "CHANGES_REQUESTED" then true
+                 elif $pending == 0 and .reviewDecision == "" then true
+                 else false end)
+        | {rank: (if $red > 0 then 60 elif .reviewDecision == "CHANGES_REQUESTED" then 55 else 50 end)
+                 + (if $age > 10 then 10 else $age end)
+                 + (if $topic != "" and $topic == $subject then 40 else 0 end),
+           kind: "pr", repo: $repo, number: .number, subject: $subject, title: .title, age: $age,
+           why: (if $red > 0 then "CI red, \($red) failed"
+                 elif .reviewDecision == "CHANGES_REQUESTED" then "review asked for changes"
+                 else "CI green, no review yet" end)}
+      ' >>"$tmp" 2>/dev/null || true
+    # An issue nobody triaged. A bug label outranks a plain open issue.
+    timeout 10 gh issue list --repo "$repo" --state open --limit 50 \
+      --json number,title,labels,updatedAt 2>/dev/null |
+      jq -c --arg repo "$repo" --arg topic "$topic" --argjson now "$(date -u +%s)" '
+        .[] | ([.labels[]?.name] | join(",")) as $labels
+        | ((($now - (.updatedAt | fromdateiso8601)) / 86400 | floor)) as $age
+        | ($repo + "#" + (.number | tostring)) as $subject
+        | {rank: (if ($labels | test("bug"; "i")) then 45 else 25 end)
+                 + (if $age > 10 then 10 else $age end)
+                 + (if $topic != "" and $topic == $subject then 40 else 0 end),
+           kind: "issue", repo: $repo, number: .number, subject: $subject, title: .title, age: $age,
+           why: (if $labels == "" then "open issue, no label" else "open issue, labels: " + $labels end)}
+      ' >>"$tmp" 2>/dev/null || true
+  done < <(printf '%s\n' "$repos")
+  local out
+  out=$(jq -sc --argjson limit "$limit" 'map(select(.rank > 0)) | sort_by(-.rank, -.age) | .[:$limit]' "$tmp" 2>/dev/null || echo '[]')
+  rm -f "$tmp"
+  if [ -n "$as_json" ]; then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$out" | jq -r '.[] | "\(.rank)\t\(.subject)\t\(.why)\t\(.title)"'
+  fi
+}
+
+role_for_item() { # SUBJECT KIND REPO NUMBER: the role whose areas cover what the item touches
+  local subject=$1 kind=$2 repo=$3 number=$4 files= pat role areas act human f
+  local patterns=() best= best_pat=
+  # A fixture means a test: it names no real item, so there is nothing to read from GitHub.
+  [ -z "${TEAM_AGENDA_FIXTURE:-}" ] || return 1
+  if [ "$kind" = pr ]; then
+    files=$(timeout 5 gh pr view "$number" --repo "$repo" --json files -q '.files[].path' 2>/dev/null | tr '\n' ' ')
+  else
+    files=$(timeout 5 gh issue view "$number" --repo "$repo" --json labels -q '[.labels[].name] | join(" ")' 2>/dev/null)
+  fi
+  [ -n "${files// /}" ] || return 1
+  while IFS=$'\t' read -r role areas act human; do
+    [ -n "$human" ] && continue
+    patterns=()
+    IFS=',' read -r -a patterns <<<"$areas"
+    for pat in ${patterns[@]+"${patterns[@]}"}; do
+      [ -n "$pat" ] || continue
+      for f in $files; do
+        # shellcheck disable=SC2053
+        if [[ $f == $pat ]]; then
+          # The most specific area wins, so `cmd/dashboard/**` beats `cmd/**` whatever the order.
+          if ((${#pat} > ${#best_pat})); then best_pat=$pat; best=$role; fi
+        fi
+      done
+    done
+  done < <(roster_roles)
+  [ -n "$best" ] || return 1
+  printf '%s\n' "$best"
+}
+
+verdict_line() { # SUBJECT REF: one sentence about what the facts say now, or nothing
+  local subject=${1:-} ref=${2:-} repo number run pr sentence
+  local parts=()
+  repo=${subject%%#*}
+  number=${subject##*#}
+  [[ $number =~ ^[0-9]+$ ]] || return 0
+  if [ -n "$ref" ]; then
+    run=$(curl -s --max-time 5 "${AWF_URL:-http://127.0.0.1:2511}/api/executions/$ref" 2>/dev/null |
+      jq -r '.status // empty' 2>/dev/null || true)
+    [ -n "$run" ] && parts+=("run $run")
+  fi
+  pr=$(timeout 5 gh pr view "$number" --repo "$repo" --json state,statusCheckRollup,reviewDecision 2>/dev/null || true)
+  if [ -n "$pr" ]; then
+    local red state decision
+    red=$(printf '%s' "$pr" | jq '[.statusCheckRollup[]? | .conclusion // .status // "" | select(. == "FAILURE" or . == "CANCELLED" or . == "TIMED_OUT")] | length')
+    state=$(printf '%s' "$pr" | jq -r '.state')
+    decision=$(printf '%s' "$pr" | jq -r '.reviewDecision // "" | if . == "" then "no review decision" else . end')
+    if [ "$red" -gt 0 ]; then parts+=("CI red, $red failed"); else parts+=("CI not red"); fi
+    parts+=("$state")
+    parts+=("$decision")
+  fi
+  ((${#parts[@]})) || return 0
+  sentence="${parts[0]}"
+  local i
+  for ((i = 1; i < ${#parts[@]}; i++)); do sentence+=", ${parts[$i]}"; done
+  printf '%s\n' "$sentence"
+}
+
+verify_() { # one verdict per action the facts now settle; shell only, so it costs no model call
+  local dry=0
+  while (($#)); do
+    case $1 in
+      --dry-run|--dry) dry=1; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "team verify: unexpected $1" >&2; exit 2 ;;
+    esac
+  done
+  shopt -s nullglob
+  local files=("$dir"/*.jsonl)
+  shopt -u nullglob
+  ((${#files[@]})) || { echo "team verify: nothing said yet"; return 0; }
+  local pending n
+  pending=$(cat "${files[@]}" | jq -Rc 'fromjson? // empty' | jq -sc '
+    ([.[] | select(.kind == "verdict") | .ref] | unique) as $said
+    | [.[] | select(.kind == "action" and (.ref // "") != "" and (.ref as $r | $said | index($r) | not))]
+    | .[-10:]')
+  n=$(printf '%s' "$pending" | jq 'length')
+  ((n > 0)) || { echo "team verify: every action has its verdict"; return 0; }
+  local i role subject ref channel line
+  for ((i = 0; i < n; i++)); do
+    role=$(printf '%s' "$pending" | jq -r ".[$i].role")
+    subject=$(printf '%s' "$pending" | jq -r ".[$i].subject")
+    ref=$(printf '%s' "$pending" | jq -r ".[$i].ref")
+    channel=$(printf '%s' "$pending" | jq -r ".[$i].channel")
+    line=$(verdict_line "$subject" "$ref")
+    if [ -z "$line" ]; then echo "team verify: $subject: no fact yet"; continue; fi
+    if [ "$dry" = 1 ]; then printf 'would say: %s %s\n' "$subject" "$line"; continue; fi
+    say --role checks --kind verdict --subject "$subject" --ref "$ref" --channel "$channel" \
+      --body "$line" >/dev/null
+    printf 'verdict: %s %s\n' "$subject" "$line"
+  done
+}
+
+topic_() { # [SUBJECT|clear]: show what the channel is about, or pin it
+  local channel pinned
+  channel=${TEAM_CHANNEL:-$(default_channel)}
+  channel=${channel:-core}
+  pinned=$dir/$channel.topic
+  if (($# == 0)); then
+    current_topic "$channel"
+    return 0
+  fi
+  case $1 in
+    clear|"") rm -f "$pinned"; echo "team: topic follows the channel"; return 0 ;;
+  esac
+  [[ $1 =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$ ]] ||
+    { echo "team topic: expected OWNER/REPO#N, not '$1'" >&2; exit 2; }
+  mkdir -p "$dir"
+  printf '%s\n' "$1" >"$pinned"
+  printf '%s\n' "$1"
 }
 
 say() {
@@ -134,11 +351,26 @@ act_() {
     [[ $kv =~ ^[a-z_]+=[A-Za-z0-9_./#:@-]+$ ]] || { echo "team act: bad input '$kv'" >&2; exit 1; }
     args+=("$kv")
   done < <(jq -r '.actions[0].inputs // {} | to_entries[] | "\(.key)=\(.value)"' "$file")
+  local subject reason
+  subject=$(jq -r '.actions[0].subject // ""' "$file")
+  reason=$(jq -r '.actions[0].reason // ""' "$file")
+  if [ -z "$subject" ]; then
+    subject=$(jq -r '.actions[0].inputs | [.repo // "", (.pr // .issue // "")] | if .[1] == "" then .[0] else "\(.[0])#\(.[1])" end' "$file")
+  fi
   if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
     printf 'would run: %s %s\n' "$wf" "${args[*]-}"
     return 0
   fi
-  "$root/bin/run" "$wf" "${args[@]}"
+  # The action line is the ledger `bin/team verify` reconciles against the facts.
+  local out id
+  out=$("$root/bin/run" "$wf" "${args[@]}") || {
+    say --role "$role" --kind note --subject "$subject" --body "$wf refused to start: $out" >/dev/null
+    exit 1
+  }
+  id=${out##* }
+  say --role "$role" --kind action --subject "$subject" --ref "$id" \
+    --body "started $wf${reason:+ because $reason}" >/dev/null
+  printf '%s\n' "$out"
 }
 
 tick() {
@@ -158,7 +390,11 @@ tick() {
   if [ -s "$f" ]; then
     IFS=$'\t' read -r last_at last_role last_kind < <(tail -n1 "$f" | jq -r '[.at, .role, .kind] | @tsv')
   fi
-  if [ "$last_kind" = ask ]; then echo "team: waiting for the PO"; return 0; fi
+  # The roster's human role answers an ask, so a message from them is not a stop.
+  local human_roles from_human=0
+  human_roles=$(roster_roles | awk -F'\t' '$4 == "1" { print $1 }')
+  if [ -n "$last_role" ] && printf '%s\n' "$human_roles" | grep -qx -- "$last_role"; then from_human=1; fi
+  if [ "$last_kind" = ask ] && [ "$from_human" = 0 ]; then echo "team: waiting for the PO"; return 0; fi
   local cadence secs cap
   cadence=$(roster_value cadence); cadence=${cadence:-30m}
   case $cadence in
@@ -179,32 +415,48 @@ tick() {
   said=$(grep -c "\"at\":\"$(date -u +%F)" "$f" 2>/dev/null || true)
   said=${said:-0}
   ((said < cap)) || { echo "team: $cap turns today, stopping"; return 0; }
-  local next
-  next=$(awk -v last="$last_role" '
-    /^[[:space:]]*-[[:space:]]*role:/ { r[++n] = $3; next }
-    /^[[:space:]]*human:[[:space:]]*true/ { human[r[n]] = 1 }
-    END {
-      start = 1
-      if (last != "") for (i = 1; i <= n; i++) if (r[i] == last) start = i % n + 1
-      for (k = 0; k < n; k++) { i = (start - 1 + k) % n + 1; if (!human[r[i]]) { print r[i]; exit } }
-    }' "$roster")
-  [ -n "$next" ] || { echo "team: no speaking role in team.yaml"; return 0; }
-  local repo=
-  if [ -n "$last_at" ]; then
-    repo=$(tail -n1 "$f" | jq -r '.subject // ""' | sed -n 's/^\([^#]*\)#.*/\1/p')
+  local item='' subject= kind= repo= number= why= role=
+  if [ "$from_human" = 0 ]; then
+    # The agenda, not the model, decides what the turn is about: facts rank the items, and the
+    # files an item touches pick the role. A model that rarely delegates still speaks on the right one.
+    item=$(agenda --json --limit 1)
+    subject=$(printf '%s' "$item" | jq -r '.[0].subject // ""')
+    kind=$(printf '%s' "$item" | jq -r '.[0].kind // ""')
+    repo=$(printf '%s' "$item" | jq -r '.[0].repo // ""')
+    number=$(printf '%s' "$item" | jq -r '.[0].number // ""')
+    why=$(printf '%s' "$item" | jq -r '.[0].why // ""')
+    # Label names come from GitHub: keep the reason to characters the workflow accepts.
+    why=$(printf '%s' "$why" | tr -cd 'A-Za-z0-9 ,:._/#()-')
+    if [ -z "$subject" ]; then echo "team: nothing on the agenda"; return 0; fi
+  else
+    # The person just spoke, so the turn answers them, on the subject they named or the one under way.
+    subject=$(current_topic "$channel")
+    repo=${subject%%#*}
+    [[ $repo == */* ]] || repo=$(team_repos | head -n1)
+    number=${subject##*#}
+    [[ $number =~ ^[0-9]+$ ]] || number=
+    [ -n "$number" ] && kind=pr
+    why="the PO wrote in the channel"
   fi
-  if [ -z "$repo" ]; then
-    repo=$(awk '/^[[:space:]]*repos:/{ sub(/^[^[]*\[/, ""); sub(/\].*/, ""); print; exit }' "$roster" | cut -d, -f1 | tr -d ' ')
+  role=$(role_for_item "$subject" "$kind" "$repo" "${number:-0}" 2>/dev/null || true)
+  if [ -z "$role" ]; then
+    # No role's areas cover it, so take the next one in speaking order.
+    role=$(awk -v last="$last_role" '
+      /^[[:space:]]*-[[:space:]]*role:/ { r[++n] = $3; next }
+      /^[[:space:]]*human:[[:space:]]*true/ { human[r[n]] = 1 }
+      END {
+        start = 1
+        if (last != "") for (i = 1; i <= n; i++) if (r[i] == last) start = i % n + 1
+        for (k = 0; k < n; k++) { i = (start - 1 + k) % n + 1; if (!human[r[i]]) { print r[i]; exit } }
+      }' "$roster")
   fi
+  [ -n "$role" ] || { echo "team: no speaking role in team.yaml"; return 0; }
   if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
-    printf 'would run: team-turn channel=%s role=%s repo=%s\n' "$channel" "$next" "$repo"
+    printf 'would run: team-turn channel=%s role=%s repo=%s item=%s why=%s\n' \
+      "$channel" "$role" "$repo" "$subject" "$why"
     return 0
   fi
-  if [ -n "$repo" ]; then
-    "$root/bin/run" team-turn channel="$channel" role="$next" repo="$repo"
-  else
-    "$root/bin/run" team-turn channel="$channel" role="$next"
-  fi
+  "$root/bin/run" team-turn channel="$channel" role="$role" repo="$repo" item="$subject" why="$why"
 }
 
 channels() {
@@ -219,6 +471,9 @@ shift || true
 case $cmd in
   say) say "$@" ;;
   tail) tail_ "$@" ;;
+  agenda) agenda "$@" ;;
+  topic) topic_ "$@" ;;
+  verify) verify_ "$@" ;;
   act) act_ "$@" ;;
   may-act) may_act "${1:?team may-act: needs a role}" "${2:?team may-act: needs a workflow}" && echo yes ;;
   tick) tick "$@" ;;

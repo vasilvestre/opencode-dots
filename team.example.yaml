@@ -1,28 +1,35 @@
-# The team of this dot (docs/team.md). One role per entry, in speaking order.
-# `bin/team tick` starts one turn at a time, in this order, and skips the roles marked `human`.
-# `may_act` lists the workflows a role may start; a turn can start one, and no other.
-# This file is local to the dot: copy team.example.yaml and edit it by hand.
+# The team of this dot (docs/team.md). Copy it to team.yaml, which git ignores, and edit it by hand.
+#
+# `bin/team agenda` ranks the work from facts: a red check, a review that asked for changes, a green
+# pull request nobody reviewed, an open issue. `bin/team tick` then starts one turn on the top item.
+#
+# A turn is one role speaking, and maybe starting one workflow. What decides which role takes an
+# item is `areas`: the files a pull request touches, or the labels of an issue, matched as globs.
+# Which dev takes a problem depends on the problem, not on the name of the role.
+#
+# `act` lists the workflows any role may start. A role that needs a shorter list gives its own
+# `may_act`, and that list wins.
 version: 1
 team: core
 channel: core
 cadence: 45m
 hours: "8-19"
 turn_cap: 20
+act: [review-pr, reply-pr, fix-issue, fix-ci]
 members:
+  # The first member speaks first, and takes any item no area claims.
   - role: lead
-    agent: agent/agents/lead.md
     duties: [challenge, triage, dispatch]
-    may_act: [review-pr, reply-pr]
+    areas: []
   - role: back
-    agent: agent/agents/back.md
-    repos: [vasilvestre/opencode-dots]
-    duties: [ci, tests, queue, store]
-    may_act: [fix-ci, fix-issue, reply-pr]
+    repos: [example-org/webapp]
+    duties: [go, php, database, tests]
+    areas: ["cmd/**", "internal/**", "src/**", "tests/**"]
   - role: front
-    agent: agent/agents/front.md
-    repos: [vasilvestre/opencode-dots]
-    duties: [dashboard, ui]
-    may_act: [review-pr, reply-pr]
+    repos: [example-org/webapp]
+    duties: [dashboard, templates, styles]
+    areas: ["ui/**", "templates/**", "assets/**"]
+  # A human role never gets a turn: the team waits for the person to write in the channel.
   - role: po
     human: true
     duties: [priority, budget, decisions]
