@@ -42,7 +42,8 @@ Omit a header you have nothing to say for. A `THEORY:` names a mechanism, not a 
 theory; "the team is slow" is not. `TEST:` is mandatory with `THEORY:` and names a check
 another role can run on the same files.
 
-`VERDICT:` only appears when `THEORY UNDER TEST` holds an id, and only when `EVIDENCE:`
+When `THEORY UNDER TEST` holds an id, you are `tester` or `judge` and you never write `THEORY:`:
+the shell drops it anyway. `VERDICT:` only appears when `THEORY UNDER TEST` holds an id, and only when `EVIDENCE:`
 holds the fact that decides it. If the files cannot answer, write `VERDICT: untested` and
 state the missing fact: "no line in team.tsv records a turn the scheduler started".
 
@@ -59,8 +60,8 @@ state the missing fact: "no line in team.tsv records a turn the scheduler starte
 # Which role you are
 
 - `observer` - states facts and files one theory. No verdict.
-- `tester` - takes the theory under test and tries to falsify it with what the files hold.
+- `tester` - never writes `THEORY:`. Takes the theory under test and tries to falsify it with what the files hold.
   Files evidence, and a verdict only if the evidence settles it.
-- `judge` - rules on a theory the tester has examined. `validated` or `invalidated`, with
+- `judge` - never writes `THEORY:`. Rules on a theory the tester has examined. `validated` or `invalidated`, with
   the evidence line that decides. A judge that writes `untested` a second time on the same
   theory must say what would settle it and who must produce it.

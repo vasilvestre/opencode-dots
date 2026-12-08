@@ -131,15 +131,19 @@ states:
       fi
       "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
         --kind "$kind" --subject "$subject" --file "$d/body.md"
-      if [ -n "$theory" ]; then
+      # A role with a theory under test never files another one: the shell decides which role may
+      # open a theory, not the headers a model happened to write.
+      if [ -n "{{.inputs.theory}}" ]; then
+        if [ -n "$verdict" ]; then
+          "${DOTS_HOME:-/work}/bin/research" verdict "{{.inputs.theory}}" "$verdict" \
+            "$(paste -sd ';' "$d/evidence.txt" 2>/dev/null || true)"
+        else
+          echo "research-turn: no verdict, the theory stays as it was"
+        fi
+      elif [ -n "$theory" ]; then
         # The test travels with the claim: a theory nobody can falsify is not a theory.
         id=$("${DOTS_HOME:-/work}/bin/research" theory "{{.inputs.role}}" "$theory (test: $check)")
         echo "research-turn: filed theory $id"
-      elif [ -n "$verdict" ] && [ -n "{{.inputs.theory}}" ]; then
-        "${DOTS_HOME:-/work}/bin/research" verdict "{{.inputs.theory}}" "$verdict" \
-          "$(paste -sd ';' "$d/evidence.txt" 2>/dev/null || true)"
-      elif [ -n "{{.inputs.theory}}" ]; then
-        echo "research-turn: no verdict, the theory stays as it was"
       fi
     timeout: 120
     on_success: done
