@@ -157,11 +157,16 @@ func (a Adapter) now() time.Time {
 	return time.Now().UTC()
 }
 
+// ghsaIn finds a GitHub advisory id inside a source's remote id. Packagist names its
+// files after the advisory path (spomky-labs/otphp/GHSA-69fx-fc4h-wm83.yaml), so the id
+// is a part of the field, not the whole of it.
+var ghsaIn = regexp.MustCompile(`(?i)GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}`)
+
 // advisoryID takes the id from structured fields only: a GitHub source first, then the CVE.
 func advisoryID(e entry) string {
 	for _, s := range e.Sources {
-		if sources.AdvisoryID.MatchString(s.RemoteID) && strings.HasPrefix(s.RemoteID, "GHSA-") {
-			return s.RemoteID
+		if m := ghsaIn.FindString(s.RemoteID); m != "" {
+			return m
 		}
 	}
 	if e.CVE != nil {

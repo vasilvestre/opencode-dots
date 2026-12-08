@@ -13,6 +13,7 @@ rules for editing them.
 | `fix-ci.yaml` | `awf-gh`: checks-failed | yes, on your own PR branch |
 | `rebase-pr.yaml` | `bin/rebase-conflicts` (tick) | yes, force-with-lease on your own PR branch |
 | `ask-pr.yaml` | the dashboard's Ask button, one per message | no |
+| `fix-advisory.yaml` | `bin/advisory-take`, one per open advisory work item | yes, on a branch of the default branch |
 
 ## HIDDEN WORKFLOWS
 

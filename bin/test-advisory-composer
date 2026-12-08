@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# bin/advisory-composer picks the environment that has composer: a command from
+# DOTS_COMPOSER, a service of the checkout's compose file, or composer on PATH.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+check() { # check <description> <command...>
+  local d=$1
+  shift
+  if "$@" >/dev/null 2>&1; then echo "ok    $d"; else echo "FAIL  $d"; fail=1; fi
+}
+same() { # same <description> <want> <got>
+  if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1"; echo "      want: $2" >&2; echo "      got:  $3" >&2; fail=1; fi
+}
+
+work=$tmp/project
+mkdir -p "$work" "$tmp/bin"
+
+# A fake composer records what it was called with.
+cat >"$tmp/bin/composer" <<'SH'
+#!/usr/bin/env bash
+echo "composer $*" >> "$CALLS"
+exit 0
+SH
+chmod +x "$tmp/bin/composer"
+
+# 1. DOTS_COMPOSER wins, and runs from the checkout.
+export CALLS=$tmp/calls1
+DOTS_COMPOSER="composer" PATH="$tmp/bin:/usr/bin:/bin" bin/advisory-composer "$work" install --no-scripts
+same "DOTS_COMPOSER runs the command" "composer install --no-scripts" "$(cat "$CALLS")"
+
+# 2. A compose file with a php service runs composer in that service.
+cat >"$work/compose.yaml" <<'SH'
+services:
+  php: {}
+  db: {}
+SH
+cat >"$tmp/bin/docker" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *"config --services"*) printf 'db\nphp\n' ;;
+  *"ps --services --status running"*) [ -n "${RUNNING:-}" ] && printf '%s\n' "$RUNNING" ;;
+  *) echo "docker $*" >> "$CALLS" ;;
+esac
+SH
+chmod +x "$tmp/bin/docker"
+export CALLS=$tmp/calls2
+unset DOTS_COMPOSER
+RUNNING=php PATH="$tmp/bin:/usr/bin:/bin" bin/advisory-composer "$work" audit --locked --format=json
+same "a running stack gets compose exec on php" "docker compose -f compose.yaml exec -T php composer audit --locked --format=json" "$(cat "$CALLS")"
+
+export CALLS=$tmp/calls2b
+PATH="$tmp/bin:/usr/bin:/bin" bin/advisory-composer "$work" audit --locked --format=json
+same "a stopped stack gets a one-off container" "docker compose -f compose.yaml run --rm -T --no-deps php composer audit --locked --format=json" "$(cat "$CALLS")"
+
+# 3. No compose file: composer on PATH.
+rm -f "$work/compose.yaml"
+export CALLS=$tmp/calls3
+PATH="$tmp/bin:/usr/bin:/bin" bin/advisory-composer "$work" why vendor/pkg
+same "composer on PATH is the last resort" "composer why vendor/pkg" "$(cat "$CALLS")"
+
+# 4. Nowhere: exit 3 with a line a run can read. The PATH holds only the tools
+# the script itself uses, so a runner that ships composer or docker elsewhere
+# cannot answer for it.
+mkdir -p "$tmp/bare"
+for t in bash grep head; do ln -sf "$(command -v "$t")" "$tmp/bare/$t"; done
+out=$(PATH="$tmp/bare" bin/advisory-composer "$work" audit 2>&1)
+same "no composer exits 3" "3" "$?"
+case "$out" in *"set DOTS_COMPOSER"*) echo "ok    the message names DOTS_COMPOSER" ;; *) echo "FAIL  the message names DOTS_COMPOSER"; fail=1 ;; esac
+
+# 5. The command's own status is passed through.
+cat >"$tmp/bin/composer" <<'SH'
+#!/usr/bin/env bash
+exit 4
+SH
+same "the status of the command is kept" "4" "$(bash -c "PATH=$tmp/bin:/usr/bin:/bin bin/advisory-composer $work audit >/dev/null 2>&1; echo \$?")"
+
+exit "$fail"

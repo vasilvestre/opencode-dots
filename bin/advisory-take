@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Dispatch fix-advisory, for each repository of advisory.list (the `advisories` feature),
+# for each open advisory work item that no run has handled yet.
+# Run by tick; `advisories: true` in repos.yaml opts a repository in. Once per item and
+# payload: a run that stopped on stuck.md is not retried until the report changes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+state=${STATE_DIR:-$(pwd)/state}
+awf_api=${AWF_URL:-http://127.0.0.1:2511}
+list=${ADVISORY_LIST:-advisory.list}
+repos=${REPOS_BIN:-bin/repos}
+[ -f "$list" ] || exit 0
+[ -e "$state/pause/all.json" ] && exit 0
+mkdir -p "$state/advisory-take"
+while read -r repo _; do
+  [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || continue
+  [ -e "$state/pause/${repo/\//__}.json" ] && continue
+  "$repos" db work-items -repo "$repo" -json 2>/dev/null </dev/null |
+  jq -r 'select(.state == "open") | .refs[]? | select(startswith("advisory:"))' 2>/dev/null |
+  while read -r ref; do
+    adv=${ref%%@*}
+    adv=${adv#advisory:}
+    [[ $adv =~ ^[A-Za-z0-9][A-Za-z0-9._-]{3,80}$ ]] || continue
+    # The report's identity: a stale entry keeps one run, a new advisory starts one.
+    seen=$("$repos" db work-items -ref "$ref" -json 2>/dev/null | jq -c '.payload' 2>/dev/null || echo '{}')
+    f=$state/advisory-take/${repo/\//__}__$adv
+    [ "$(cat "$f" 2>/dev/null || true)" = "$seen" ] && continue
+    body=$(jq -nc --arg repo "$repo" --arg adv "$adv" '{inputs:{repo:$repo,advisory:$adv}}')
+    scope=$(bin/pack path fix-advisory 2>/dev/null || echo global)
+    code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$awf_api/api/workflows/$scope/run" \
+      -H 'Content-Type: application/json' -d "$body") || code=000
+    case $code in
+      2??) printf '%s' "$seen" > "$f"; echo "fix-advisory: $repo $adv dispatched" ;;
+      *) echo "fix-advisory: $repo $adv awf answered $code" >&2 ;;
+    esac
+  done
+done < "$list"

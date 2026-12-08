@@ -63,6 +63,7 @@ var Roles = []Role{
 	role("_fix-issue-owned", "model", "default", "opencode"),
 	role("_fix-issue-external", "model", "default", "opencode"),
 	role("reply-pr", "model", "light", "opencode"),
+	role("fix-advisory", "model", "default", "opencode"),
 	role("review-pr", "review_model", "default", "opencode"),
 	role("review-pr", "address_model", "light", "opencode"),
 	role("review-pr", "claude_review_model", "claude_default", "claude"),

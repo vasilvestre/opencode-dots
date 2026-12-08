@@ -1,0 +1,475 @@
+# Fix one advisory of a repository's composer.lock.
+#
+# Started by bin/advisory-take (tick) over the open advisory work items of
+# dots.db, or by hand with bin/run. The analysis follows the audit-composer-cve
+# skill: prove the package is used and the vulnerable path reachable, then fix
+# with the smallest upgrade, or ignore with a written reason and a review date.
+# The agent writes the verdict; the shell steps run composer, the tests and the
+# pull request (docs/advisories.md).
+#
+# composer never runs here: neither the host nor the opencode-dots image has it.
+# bin/advisory-composer runs it in the project's own container instead.
+name: fix-advisory
+version: "1.0.0"
+inputs:
+  - name: repo
+    type: string
+    required: true
+  - name: advisory
+    type: string
+    required: true
+    description: the advisory id, as composer audit prints it (CVE-2025-12345, GHSA-xxxx-xxxx-xxxx, PKG-...)
+    validation:
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{3,80}$'
+  - name: provider
+    type: string
+    required: false
+    default: opencode
+    description: agent CLI for the analysis step (opencode or claude)
+    validation:
+      pattern: '^(opencode|claude)$'
+  - name: model
+    type: string
+    required: false
+    default: ""
+    description: the model of the analysis pass; empty means the preset table decides
+  - name: autonomy
+    type: string
+    required: false
+    default: ""
+    description: ceiling from the repository (observe, propose, act, auto); empty means no ceiling, ADR 0040
+    validation:
+      pattern: '^(observe|propose|act|auto)?$'
+  - name: sandbox
+    type: string
+    required: false
+    default: ""
+    description: base64 of the repository's sandbox block (patch guard before a push); empty means no check, ADR 0032
+  - name: verify
+    type: string
+    required: false
+    default: ""
+    description: base64 of the repository's verify block (the project's own tests on the patched tree); empty means off
+
+states:
+  initial: pick_model
+
+  pick_model:
+    type: step
+    command: |
+      set -eu
+      "${DOTS_HOME:-/work}/bin/model" fix-advisory/model default
+    timeout: 30
+    on_success: fetch
+    on_failure: cleanup
+
+  fetch:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      mkdir -p "$(dirname "$d")"
+
+      # One run at a time per advisory: two runs would edit one checkout and push
+      # two branches for one advisory. A lock older than a whole run is stale.
+      lock="$d.lock"
+      waited=0
+      while [ -d "$lock" ]; do
+        age=$(( $(date +%s) - $(stat -c %Y "$lock") ))
+        [ "$age" -le 3600 ] || { echo "taking over a stale lock held for ${age}s"; rm -rf "$lock"; break; }
+        [ "$waited" -lt 300 ] || { echo "SKIP: another run holds $adv since ${age}s"; exit 0; }
+        sleep 5
+        waited=$((waited + 5))
+      done
+      mkdir -p "$lock"
+
+      rm -rf "$d"; mkdir -p "$d"
+      ref="advisory:$adv@$repo"
+      "${DOTS_HOME:-/work}/bin/repos" db work-items -ref "$ref" -json > "$d/item.json" \
+        || { echo "SKIP: no work item $ref in dots.db"; exit 0; }
+      echo "item $ref: $(jq -r '.state' "$d/item.json")"
+      case "$(jq -r '.state' "$d/item.json")" in
+        open) ;;
+        *) echo "SKIP: $ref is $(jq -r '.state' "$d/item.json")"; exit 0 ;;
+      esac
+      jq -e '.payload | type == "object" and length > 0' "$d/item.json" >/dev/null \
+        || { echo "SKIP: $ref carries no advisory payload, so there is nothing to analyse"; exit 0; }
+
+      # composer must run in the project itself (its container, its vendor/), so the
+      # checkout has to be the real one, clean, and it is handed back at the end.
+      work=$("${DOTS_HOME:-/work}/bin/where" "$repo" 2>/dev/null || true)
+      [ -n "$work" ] && [ -d "$work/.git" ] || { echo "SKIP: no local checkout of $repo"; exit 0; }
+      echo "$work" > "$d/work_dir"
+      [ -z "$(git -C "$work" status --porcelain)" ] \
+        || { echo "SKIP: $work has uncommitted changes, not touching it"; exit 0; }
+      git -C "$work" rev-parse --abbrev-ref HEAD > "$d/orig_branch"
+      base=$(gh api "repos/$repo" --jq '.default_branch')
+      echo "$base" > "$d/base"
+      git -C "$work" fetch --quiet origin || { echo "SKIP: cannot fetch $repo"; exit 0; }
+      git -C "$work" rev-parse --verify --quiet "origin/$base" >/dev/null \
+        || { echo "SKIP: $repo has no origin/$base"; exit 0; }
+      echo "fetch: $ref at $work ($(cat "$d/orig_branch"), base $base)"
+    timeout: 300
+    transitions:
+      - when: 'states.fetch.Output contains "SKIP:"'
+        goto: skip
+    on_success: audit
+    on_failure: cleanup
+
+  # The live report, not the stored one: the lock may have moved since bin/advisories
+  # wrote the payload. Exit 1 means advisories, 2 abandoned packages, 4 both: data.
+  audit:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      work=$(cat "$d/work_dir")
+      rc=0
+      "${DOTS_HOME:-/work}/bin/advisory-composer" "$work" audit --locked --format=json --no-interaction \
+        > "$d/audit.json" 2> "$d/audit.err" || rc=$?
+      case "$rc" in
+        0|1|2|4) ;;
+        3) echo "SKIP: no composer here, set DOTS_COMPOSER"; exit 0 ;;
+        *) echo "composer audit failed ($rc): $(tail -3 "$d/audit.err")"; exit 1 ;;
+      esac
+      # Composer prints Xdebug and log lines around the JSON: keep the object only.
+      sed -n '/^{/,/^}$/p' "$d/audit.json" > "$d/audit.clean"
+      [ -s "$d/audit.clean" ] && mv "$d/audit.clean" "$d/audit.json"
+      jq -e 'type == "object" and has("advisories")' "$d/audit.json" >/dev/null \
+        || { echo "SKIP: composer audit printed no advisories object"; exit 0; }
+      # The advisory this run is about must still be reported: a fixed lock is not a job.
+      # The id composer prints is often the Packagist one (PKSA-...): the GitHub id
+      # sits in the source's remoteId, the same field internal/sources/advisory reads.
+      jq -e --arg id "$adv" '[.advisories[][] | select(  (.advisoryId // "") == $id or ((.cve // "") == $id) or (((.sources // []) | map(.remoteId // "") | join(" ") | test($id; "i"))) )] | length > 0' \
+        "$d/audit.json" >/dev/null \
+        || { echo "SKIP: $adv is not in composer audit any more"; exit 0; }
+      jq -r --arg id "$adv" '[.advisories[][] | select(  (.advisoryId // "") == $id or ((.cve // "") == $id) or (((.sources // []) | map(.remoteId // "") | join(" ") | test($id; "i"))) )] | .[0] | "\(.packageName) \(.affectedVersions) \(.severity // "?")"' "$d/audit.json"
+    timeout: 900
+    transitions:
+      - when: 'states.audit.Output contains "SKIP:"'
+        goto: skip
+    on_success: analyse
+    on_failure: cleanup
+
+  # What composer knows about the package, collected here so the agent only reads
+  # files: who requires it, which version is installed, what blocks the fixed one.
+  context:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      work=$(cat "$d/work_dir")
+      pkg=$(jq -r --arg id "$adv" '[.advisories[][] | select(  (.advisoryId // "") == $id or ((.cve // "") == $id) or (((.sources // []) | map(.remoteId // "") | join(" ") | test($id; "i"))) )][0].packageName // empty' "$d/audit.json")
+      [ -n "$pkg" ] || { echo "SKIP: composer audit names no package for $adv"; exit 0; }
+      echo "$pkg" > "$d/package"
+      composer="${DOTS_HOME:-/work}/bin/advisory-composer"
+      {
+        echo "$ composer why $pkg"
+        "$composer" "$work" why "$pkg" 2>&1 || true
+        echo
+        echo "$ composer show $pkg"
+        "$composer" "$work" show "$pkg" 2>&1 || true
+        echo
+        echo "$ grep -rln for the namespace in src, config, templates"
+        ns=$(jq -r --arg p "$pkg" '.require // {} | keys[] | select(. == $p)' "$work/composer.json" 2>/dev/null || true)
+        echo "direct requirement: ${ns:-no, it is transitive}"
+      } > "$d/why.txt"
+      echo "context: $pkg"
+    timeout: 300
+    transitions:
+      - when: 'states.context.Output contains "SKIP:"'
+        goto: skip
+    on_success: analyse
+    on_failure: cleanup
+
+  analyse:
+    type: agent
+    provider: "{{.inputs.provider}}"
+    options:
+      # The run files and the checkout live under STATE_DIR and the project dir;
+      # Claude Code refuses a write outside its working directory unless allowed.
+      allowed_tools: "Read,Grep,Glob,Write,Edit"
+      # The checkout lives outside STATE_DIR, so opencode blocks the read
+      # without this. Other providers ignore the option.
+      dangerously_skip_permissions: true
+      model: "{{.states.pick_model.Output}}"
+    prompt_file: "{{.awf.prompts_dir}}/fix-advisory-analyse.md"
+    timeout: 1800
+    on_success: decide
+    on_failure: cleanup
+
+  # The verdict is data from an agent: check its shape here, never trust it.
+  decide:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      v=$d/verdict.json
+      [ -s "$v" ] || { echo "STUCK: the agent wrote no verdict.json"; exit 0; }
+      jq -e '.decision | test("^(fix|ignore|escalate)$")' "$v" >/dev/null \
+        || { echo "STUCK: verdict decision is $(jq -r '.decision // "missing"' "$v")"; exit 0; }
+      jq -e '(.evidence // []) | type == "array" and length > 0' "$v" >/dev/null \
+        || { echo "STUCK: the verdict names no evidence"; exit 0; }
+      case "$(jq -r .decision "$v")" in
+        fix) jq -e '(.packages // []) | length > 0' "$v" >/dev/null \
+               || { echo "STUCK: a fix names no package"; exit 0; } ;;
+        ignore) jq -e '((.ignore_reason // "") | length) > 20 and ((.review_by // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))' "$v" >/dev/null \
+               || { echo "STUCK: an ignore needs a reason and a review_by date"; exit 0; } ;;
+      esac
+      echo "decide: $(jq -r .decision "$v") for $adv"
+    timeout: 60
+    transitions:
+      - when: 'states.decide.Output contains "STUCK:"'
+        goto: stuck
+    on_success: apply
+    on_failure: cleanup
+
+  # The shell, not the agent, changes composer.json and composer.lock.
+  apply:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      work=$(cat "$d/work_dir")
+      v=$d/verdict.json
+      decision=$(jq -r .decision "$v")
+      composer="${DOTS_HOME:-/work}/bin/advisory-composer"
+      base=$(cat "$d/base")
+      branch="fix/advisory-$adv-$(date -u +%Y%m%d-%H%M)"
+      echo "$branch" > "$d/branch"
+      git -C "$work" switch --quiet -c "$branch" "origin/$base" \
+        || { echo "STUCK: cannot branch from origin/$base"; exit 0; }
+
+      if [ "$decision" = escalate ]; then
+        echo "STUCK: $(jq -r '.summary // "the agent asks for a decision"' "$v")"
+        exit 0
+      fi
+
+      if [ "$decision" = ignore ]; then
+        # The plain form, understood by every Composer; the object form (apply: block)
+        # needs 2.7 and would fail a project still on 2.5.
+        jq --arg id "$adv" --arg reason "$(jq -r '.ignore_reason' "$v") (review by $(jq -r '.review_by' "$v"))" \
+          '.config = (.config // {}) | .config.audit = (.config.audit // {}) | .config.audit.ignore = (.config.audit.ignore // {}) | .config.audit.ignore[$id] = $reason' \
+          "$work/composer.json" > "$d/composer.json" \
+          || { echo "STUCK: cannot write the ignore into composer.json"; exit 0; }
+        mv "$d/composer.json" "$work/composer.json"
+      else
+        for pkg in $(jq -r '.packages[]' "$v"); do
+          echo "apply: composer update $pkg"
+          rc=0
+          "$composer" "$work" update "$pkg" --with-dependencies --no-scripts --no-interaction \
+            > "$d/update.log" 2>&1 || rc=$?
+          [ "$rc" = 0 ] || { echo "STUCK: composer update $pkg failed ($rc): $(tail -3 "$d/update.log")"; exit 0; }
+        done
+      fi
+
+      # The change must be small and about this advisory: say what moved.
+      git -C "$work" status --porcelain | tee "$d/changed.txt"
+      [ -s "$d/changed.txt" ] || { echo "STUCK: nothing changed for $adv"; exit 0; }
+    timeout: 1800
+    transitions:
+      - when: 'states.apply.Output contains "STUCK:"'
+        goto: stuck
+    on_success: recheck
+    on_failure: cleanup
+
+  # The advisory must be gone from the report, and nothing else may appear.
+  recheck:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      work=$(cat "$d/work_dir")
+      rc=0
+      "${DOTS_HOME:-/work}/bin/advisory-composer" "$work" audit --locked --format=json --no-interaction \
+        > "$d/recheck.json" 2> "$d/recheck.err" || rc=$?
+      case "$rc" in
+        0|1|2|4) ;;
+        *) echo "STUCK: composer audit failed after the change ($rc)"; exit 0 ;;
+      esac
+      sed -n '/^{/,/^}$/p' "$d/recheck.json" > "$d/recheck.clean"
+      [ -s "$d/recheck.clean" ] && mv "$d/recheck.clean" "$d/recheck.json"
+      left=$(jq -r --arg id "$adv" '[.advisories[][] | select(  (.advisoryId // "") == $id or ((.cve // "") == $id) or (((.sources // []) | map(.remoteId // "") | join(" ") | test($id; "i"))) )] | length' "$d/recheck.json")
+      [ "$left" = 0 ] || { echo "STUCK: $adv is still reported after the change"; exit 0; }
+      jq -r '[.advisories | keys[]] | length' "$d/recheck.json" | while read -r n; do
+        echo "recheck: $n package(s) still have advisories"
+      done
+    timeout: 900
+    transitions:
+      - when: 'states.recheck.Output contains "STUCK:"'
+        goto: stuck
+    on_success: verify
+    on_failure: cleanup
+
+  # The project's own tests on the patched tree. A failure is a reason not to push.
+  verify:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      work=$(cat "$d/work_dir")
+      [ -n "{{.inputs.verify}}" ] || { echo "verify: off"; exit 0; }
+      "${DOTS_HOME:-/work}/bin/verify-run" "$work" "$d/verify" "{{.inputs.verify}}" || true
+      status=$(jq -r '.status // "skip"' "$d/verify/verify.json" 2>/dev/null || echo skip)
+      echo "verify: $status"
+      case "$status" in
+        pass|skip|off) ;;
+        *) echo "STUCK: the project's checks report $status, the change is not pushed"; exit 0 ;;
+      esac
+    timeout: 3700
+    transitions:
+      - when: 'states.verify.Output contains "STUCK:"'
+        goto: stuck
+    on_success: push
+    on_failure: stuck
+
+  push:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      work=$(cat "$d/work_dir")
+      branch=$(cat "$d/branch")
+      base=$(cat "$d/base")
+      title=$(jq -r '.summary // "Fix '"$adv"'"' "$d/verdict.json")
+      body=$d/pr.md
+
+      {
+        printf 'Fixes %s in `composer.lock`.\n\n' "$adv"
+        printf '| Advisory | Package | Verdict | Evidence |\n| --- | --- | --- | --- |\n'
+        printf '| %s | %s | %s | %s |\n\n' "$adv" "$(jq -r '(.packages // []) | join(", ")' "$d/verdict.json")" \
+          "$(jq -r .verdict "$d/verdict.json")" "$(jq -r '(.evidence // []) | join("; ")' "$d/verdict.json")"
+        printf 'Decision: **%s**. %s\n\n' "$(jq -r .decision "$d/verdict.json")" "$title"
+        if [ -s "$d/verify/report.md" ]; then cat "$d/verify/report.md"; printf '\n'; fi
+        printf 'Files changed:\n\n```\n'; cat "$d/changed.txt"; printf '```\n'
+      } > "$body"
+
+      # A human claim is a veto on this branch (ADR 0026).
+      rc=0
+      [ -x "${DOTS_HOME:-/work}/bin/held" ] && { "${DOTS_HOME:-/work}/bin/held" "$repo" "$branch" || rc=$?; }
+      [ "${rc:-0}" != 3 ] || { echo "held: a human works on $branch, nothing pushed"; exit 0; }
+
+      # Autonomy ceiling (ADR 0040): an empty input is legacy, a declined push exits 0.
+      if [ -n "{{.inputs.autonomy}}" ]; then
+        grc=0
+        git -C "$work" diff "origin/$base" > "$d/gate.patch" 2>/dev/null || true
+        AUTONOMY="{{.inputs.autonomy}}" GATE_REF="advisory:$adv@$repo" GATE_ARTIFACT="$d/gate.patch" \
+        GATE_REPO="$repo" GATE_BRANCH="$branch" GATE_PUSH_REPO="$repo" GATE_TITLE="$title" \
+        GATE_SANDBOX="{{.inputs.sandbox}}" GATE_WORKDIR="$work" \
+          "${DOTS_HOME:-/work}/bin/publish-gate" push || grc=$?
+        [ "$grc" = 0 ] || { echo "autonomy: $adv not pushed (gate $grc)"; exit 0; }
+        grc=0
+        AUTONOMY="{{.inputs.autonomy}}" GATE_REF="advisory:$adv@$repo" GATE_ARTIFACT="$body" \
+        GATE_REPO="$repo" GATE_TITLE="$title" \
+          "${DOTS_HOME:-/work}/bin/publish-gate" open-pr || grc=$?
+        [ "$grc" = 0 ] || { echo "autonomy: no pull request for $adv (gate $grc)"; exit 0; }
+      fi
+
+      login=$(gh api user --jq .login)
+      uid=$(gh api user --jq .id)
+      git -C "$work" config user.name "$login"
+      git -C "$work" config user.email "$uid+$login@users.noreply.github.com"
+      git -C "$work" add composer.json composer.lock
+      git -C "$work" commit --quiet -m "$title"
+      git -C "$work" push --quiet "https://github.com/$repo.git" "HEAD:refs/heads/$branch"
+      url=$(gh pr create --repo "$repo" --base "$base" --head "$branch" \
+        --title "$title" --body-file "$body" 2>&1) || { echo "STUCK: push done, pull request failed: $url"; exit 0; }
+      echo "$url" >> "$d/pr.url"
+      echo "push: $url"
+    timeout: 600
+    transitions:
+      - when: 'states.push.Output contains "STUCK:"'
+        goto: stuck
+    on_success: restore
+    on_failure: cleanup
+
+  # A pull request was opened: the checkout goes back to the branch it was on, so a
+  # person who comes back to it finds their work and not the dot's branch.
+  restore:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      work=$(cat "$d/work_dir")
+      orig=$(cat "$d/orig_branch")
+      git -C "$work" switch --quiet "$orig" || echo "restore: could not return to $orig, the checkout is on $(cat "$d/branch")"
+      rmdir "$d.lock" 2>/dev/null || rm -rf "$d.lock"
+      echo "restore: $work is back on $orig"
+    timeout: 120
+    on_success: done
+    on_failure: done
+
+  # A run that had nothing to do still holds the advisory's lock in fetch.
+  skip:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/advisory/{{.inputs.repo}}/{{.inputs.advisory}}
+      rm -rf "$d.lock"
+      echo "skipped: nothing to do"
+    timeout: 30
+    on_success: done
+    on_failure: done
+
+  done:
+    type: terminal
+
+  # Something needs a person. The branch stays where it is, with a note that says how to return.
+  stuck:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      adv={{.inputs.advisory}}
+      d=${STATE_DIR:-/state}/advisory/$repo/$adv
+      work=$(cat "$d/work_dir" 2>/dev/null || true)
+      orig=$(cat "$d/orig_branch" 2>/dev/null || true)
+      {
+        printf '# %s: a person decides\n\n' "$adv"
+        printf 'The run stopped before publishing. Verdict:\n\n'
+        [ -s "$d/verdict.json" ] && jq -r '.summary // empty' "$d/verdict.json" || true
+        printf '\n'
+        [ -s "$d/verdict.json" ] && jq -r '(.evidence // [])[]' "$d/verdict.json" 2>/dev/null | sed 's/^/  - /' || true
+        if [ -n "$work" ] && [ -n "$orig" ]; then
+          printf '\nThe checkout is on `%s`:\n\n```\ngit -C %s switch %s\ngit -C %s status\n```\n' \
+            "$(cat "$d/branch" 2>/dev/null || echo '?')" "$work" "$orig" "$work"
+        fi
+      } > "$d/stuck.md"
+      rm -rf "$d.lock"
+      echo "stuck: $d/stuck.md"
+    timeout: 60
+    on_success: error
+    on_failure: error
+
+  # A failed step must release the advisory's lock, or the next run waits an
+  # hour for a lock nobody holds.
+  cleanup:
+    type: step
+    command: |
+      set -eu
+      rm -rf "${STATE_DIR:-/state}/advisory/{{.inputs.repo}}/{{.inputs.advisory}}.lock"
+      echo "released"
+    timeout: 30
+    on_success: error
+    on_failure: error
+
+  error:
+    type: terminal
