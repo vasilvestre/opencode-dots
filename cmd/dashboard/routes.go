@@ -63,6 +63,10 @@ func routes(d *dash, ui string, proxy *httputil.ReverseProxy) *http.ServeMux {
 	mux.HandleFunc("/api/thread", scoped(d, d.thread, rule{gate: gateThread}))
 	d.ownerWrite(mux, "/api/ask", "", d.ask)
 	d.ownerWrite(mux, "/api/ask/answer", "", d.askAnswer)
+	// The team channel (docs/team.md): what the roles said, and the owner writing as the PO.
+	// Owner only: a message can name a repository the signer in cannot see.
+	mux.HandleFunc("/api/team", d.ownerOnly(d.teamChat))
+	d.ownerWrite(mux, "/api/team/say", "", d.teamSay)
 	mux.HandleFunc("/api/memory", scoped(d, d.tendMemory, repoField))
 	mux.HandleFunc("/api/files", d.ownerOnly(d.files))
 	d.ownerWrite(mux, "/api/models", "model-presets", d.models)

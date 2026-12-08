@@ -188,6 +188,7 @@ func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 	}
 	ownerRoutes := map[string]bool{
 		"/api/repos/config": true, "/api/worker-local": true, "/api/ask": true, "/api/ask/answer": true, "/api/files": true,
+		"/api/team": true, "/api/team/say": true,
 		"/api/models": true, "/api/links/accept": true, "/api/links/decline": true,
 		"/api/links/split": true, "/api/workers": true, "/api/autonomy/release": true,
 		"/api/health": true, "/api/peers": true, "/api/notifications": true, "/api/source": true, "/api/save": true,

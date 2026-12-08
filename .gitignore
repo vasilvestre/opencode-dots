@@ -10,6 +10,8 @@ compose.override.yaml
 # files below are generated from it by `make repos`. This repo is public, the
 # names are not.
 repos.yaml
+# team.yaml is the local roster of the team (copy team.example.yaml, docs/team.md).
+team.yaml
 awf-gh.yaml
 awf-gh.*.yaml
 !awf-gh.*.example.yaml
@@ -34,6 +36,8 @@ tend.list
 !bin/watchers
 !bin/claim
 !bin/held
+!bin/team
+!bin/test-team
 # Machine-specific dashboard settings: copy the .example and fill it in.
 # Local, gitignored: the tailnet name of this machine is not public.
 systemd/dots-dashboard.env

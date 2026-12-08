@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Offline checks for bin/team (docs/team.md). A temporary home holds a fake roster
+# and a temporary state: no repository, no network, no agent, no run started.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export DOTS_HOME=$work
+export STATE_DIR=$work/state
+export TEAM_DRY_RUN=1
+fail=0
+ok() { printf 'ok   %s\n' "$1"; }
+ko() { printf 'FAIL %s\n' "$1"; fail=1; }
+team() { "$root/bin/team" "$@"; }
+
+cat >"$work/team.yaml" <<'YAML'
+version: 1
+team: test
+channel: core
+cadence: 1m
+turn_cap: 3
+members:
+  - role: lead
+    may_act: [review-pr]
+  - role: back
+    repos: [acme/webapp]
+    may_act: [fix-ci, fix-issue]
+  - role: po
+    human: true
+YAML
+
+# A message is stored once, as valid JSON, and read back in order.
+team say --role lead --kind say --subject acme/webapp#7 "the queue has no dependency field" >/dev/null \
+  && ok "say writes" || ko "say writes"
+team say --role back --kind verdict "not worth a new field" >/dev/null
+lines=$(wc -l <"$STATE_DIR/team/core.jsonl")
+[ "$lines" = 2 ] && ok "two lines" || ko "two lines ($lines)"
+if jq -e . "$STATE_DIR/team/core.jsonl" >/dev/null 2>&1; then ok "every line is JSON"; else ko "every line is JSON"; fi
+first=$(team tail --json | jq -r '.[0].role')
+[ "$first" = lead ] && ok "tail keeps the order" || ko "tail keeps the order ($first)"
+n=$(team tail --last 1 --json | jq 'length')
+[ "$n" = 1 ] && ok "tail --last" || ko "tail --last ($n)"
+
+# Ten writers at once still leave ten whole lines: the lock is shared.
+for i in $(seq 1 10); do team say --role back --kind say "concurrent $i" >/dev/null & done
+wait
+lines=$(wc -l <"$STATE_DIR/team/core.jsonl")
+[ "$lines" = 12 ] && ok "concurrent appends" || ko "concurrent appends ($lines)"
+bad=$(jq -c . "$STATE_DIR/team/core.jsonl" >/dev/null 2>&1; echo $?)
+[ "$bad" = 0 ] && ok "concurrent lines are JSON" || ko "concurrent lines are JSON"
+
+# A role may start only what the roster lists.
+team may-act back fix-ci >/dev/null && ok "may-act allows fix-ci" || ko "may-act allows fix-ci"
+if team may-act back review-pr >/dev/null 2>&1; then ko "may-act refuses review-pr"; else ok "may-act refuses review-pr"; fi
+
+# One action per turn, and only an allowed one.
+echo '{"actions":[{"workflow":"fix-ci","inputs":{"repo":"acme/webapp","pr":"7"}}]}' >"$work/one.json"
+out=$(team act back "$work/one.json") && [ "$out" = "would run: fix-ci repo=acme/webapp pr=7" ] \
+  && ok "act starts an allowed workflow" || ko "act starts an allowed workflow ($out)"
+echo '{"actions":[{"workflow":"fix-ci","inputs":{}},{"workflow":"fix-issue","inputs":{}}]}' >"$work/two.json"
+if team act back "$work/two.json" >/dev/null 2>&1; then ko "act refuses two actions"; else ok "act refuses two actions"; fi
+echo '{"actions":[{"workflow":"review-pr","inputs":{}}]}' >"$work/no.json"
+if team act back "$work/no.json" >/dev/null 2>&1; then ko "act refuses a workflow outside may_act"; else ok "act refuses a workflow outside may_act"; fi
+
+# The cheap check: one turn, the first speaking role, and it stops on a question.
+out=$(team tick fresh)
+case $out in
+  *"role=lead"*) ok "tick picks the first speaking role" ;;
+  *) ko "tick picks the first speaking role ($out)" ;;
+esac
+team say --channel fresh --role lead --kind say "started" >/dev/null
+out=$(team tick fresh)
+case $out in
+  *"next turn after 1m"*) ok "tick respects the cadence" ;;
+  *) ko "tick respects the cadence ($out)" ;;
+esac
+team say --channel waiting --role back --kind ask "which repository first?" >/dev/null
+out=$(team tick waiting)
+case $out in
+  *"waiting for the PO"*) ok "tick stops on an ask" ;;
+  *) ko "tick stops on an ask ($out)" ;;
+esac
+
+# A human never speaks: the wrap after the last agent role goes back to the first.
+sed -i.bak 's/^cadence: 1m/cadence: 0s/' "$work/team.yaml"
+team say --channel wrap --role back --kind say "my turn is over" >/dev/null
+out=$(team tick wrap)
+case $out in
+  *"role=lead"*) ok "a human never speaks" ;;
+  *) ko "a human never speaks ($out)" ;;
+esac
+
+# Bad input is refused, not written.
+if team say --role Back --kind say "shout" >/dev/null 2>&1; then ko "role must be a lowercase word"; else ok "role must be a lowercase word"; fi
+if team say --role lead --kind shout "loud" >/dev/null 2>&1; then ko "unknown kind refused"; else ok "unknown kind refused"; fi
+if team say --role lead --kind say "   " >/dev/null 2>&1; then ko "empty message refused"; else ok "empty message refused"; fi
+
+exit "$fail"
