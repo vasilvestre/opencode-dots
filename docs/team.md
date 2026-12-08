@@ -3,7 +3,7 @@
 A dot runs workflows one at a time, started by an event or by you. A team adds roles that decide among
 themselves what to run next, and a channel where you read what they said. The engine does not change: a turn
 is a workflow, and the shell steps keep every side effect behind the publish gate. See
-[ADR 0067](../ADR/0067-a-dot-has-a-team-of-roles-that-talk-in-one-channel.md).
+[ADR 0068](../ADR/0068-a-dot-has-a-team-of-roles-that-talk-in-one-channel.md).
 
 ## What a turn is
 

@@ -22,7 +22,7 @@ your mind by writing a new one that supersedes it.
 | [0012](0012-fix-rule-judges-decisions.md) | The fix rule judges decisions, not line counts | accepted | 2026-11-23 |
 | [0013](0013-dashboard-on-the-tailnet.md) | The dashboard answers on the tailnet through tailscale serve | accepted | 2026-11-23 |
 | [0014](0014-dashboard-editable-model-defaults.md) | The dashboard edits workflow model defaults | superseded by 0018 | 2026-11-24 |
-| [0015](0015-dots-take-delegation.md) | The operator delegates a pull request with /dots take | accepted | 2026-11-25 |
+| [0015](0015-dots-take-delegation.md) | The operator delegates a pull request with /dots take | superseded by 0067 | 2026-11-25 |
 | [0016](0016-awf-gh-runs-natively.md) | awf-gh can run natively | accepted | 2026-11-25 |
 | [0017](0017-dashboard-edits-completion-notifications.md) | The dashboard edits completion notifications | accepted | 2026-11-25 |
 | [0018](0018-dashboard-managed-model-presets.md) | The dashboard manages global model presets | superseded by 0019 | 2026-11-25 |
@@ -74,7 +74,8 @@ your mind by writing a new one that supersedes it.
 | [0064](0064-a-stopped-worker-gives-its-job-back.md) | A stopped worker gives its job back instead of failing it | accepted | 2026-12-03 |
 | [0065](0065-evidence-export-lists-what-a-repository-sent.md) | An evidence export lists what one repository sent to which model | proposed | 2026-12-03 |
 | [0066](0066-purge-of-a-person-deletes-the-runs-that-name-them.md) | A purge of a person deletes the runs that name them | proposed | 2026-12-03 |
-| [0067](0067-a-dot-has-a-team-of-roles-that-talk-in-one-channel.md) | A dot has a team of roles that talk in one channel | proposed | 2026-12-08 |
+| [0067](0067-a-pull-request-i-authored-is-mine.md) | A pull request I authored is mine to push to | proposed | 2026-12-08 |
+| [0068](0068-a-dot-has-a-team-of-roles-that-talk-in-one-channel.md) | A dot has a team of roles that talk in one channel | proposed | 2026-12-08 |
 
 ## When to write one
 
