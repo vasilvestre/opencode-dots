@@ -14,6 +14,7 @@ Long agent prompts live in `prompts/`; a step loads one with `prompt_file: "{{.a
 | `fix-issue` | `awf-gh`, on `issue-labeled` | yes, one per issue | yes, one branch per issue |
 | `fix-ci` | `awf-gh`, on `checks-failed` | yes, one per red commit | yes, on your own pull request branch |
 | `rebase-pr` | `bin/rebase-conflicts` (tick, 10 min) | yes, one per conflicting head | yes, force-with-lease on your own pull request branch |
+| `fix-advisory` | `bin/advisory-take` (tick, 30 min) | yes, one per open advisory | yes, one branch and one pull request per advisory ([advisories.md](advisories.md)) |
 | `ask-pr` | the Ask button on a pull request card | yes, one per message | no |
 | `publish-held` | the Release button, or by hand | no | what the held record says, once a person releases it ([publish-held.md](publish-held.md)) |
 | `file-upstream` | `tend-repo`, or by hand | yes | no: it files an issue on an upstream repository ([upstream.md](upstream.md)) |

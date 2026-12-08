@@ -73,6 +73,7 @@ script-tests: ## run bin/test-publish-gate, bin/test-classify, bin/test-sandbox,
 	bin/test-where
 	bin/test-run
 	bin/test-owns
+	bin/test-advisory-composer
 	bin/test-dots-units
 	bin/test-jira-note
 	bin/test-jira-take

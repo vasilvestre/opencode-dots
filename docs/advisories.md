@@ -94,10 +94,40 @@ capped before they are stored or printed (title 200, link 300 runes); a link sur
 http or https URL without spaces or markup; the title appears once, inside a code span, labelled as
 third-party text.
 
-## What it never does
+## The fix workflow
 
-- No upgrade: no `composer update`, no branch, no pull request. Opening an upgrade pull request needs
-  a decision on running `composer update` in a sandbox with network, which is the owner's.
+`workflows/fix-advisory.yaml` (docs/workflows.md) works one advisory at a time. `bin/advisory-take`, a
+tick task, posts one run per open advisory work item, once per payload; a run that stops on `stuck.md`
+is retried only when the report changes.
+
+The workflow does what the `audit-composer-cve` skill says, in steps:
+
+1. `fetch` reads the work item (`bin/repos db work-items -ref ... -json`), finds the checkout with
+   `bin/where`, and refuses a checkout that is not clean. It works on a branch of the default branch
+   and puts the checkout back at the end.
+2. `audit` runs `composer audit --locked` on the live lock, and stops when the advisory is gone.
+3. `context` records `composer why` and `composer show` for the package: the agent reads files only.
+4. `analyse` (agent) checks presence, use and reachability against the code, and writes `verdict.json`
+   (verdict, decision, evidence with file and line) and `report.md`.
+5. `decide` refuses a verdict without evidence, an ignore without a reason and a review date, or a fix
+   without a package.
+6. `apply` runs the shell: `composer update PKG --with-dependencies --no-scripts`, or the
+   `config.audit.ignore` entry.
+7. `recheck` proves the advisory left the report; `verify` runs the repository's `.dots/verify` when it
+   declares one, and a failure stops the run instead of pushing.
+8. `push` asks `bin/publish-gate` (push, then open-pr), commits `composer.json` and `composer.lock`, and
+   opens the pull request with the verdict table and the verification report.
+
+None of the steps has composer: `bin/advisory-composer` runs it in the project's own environment, in
+this order: `$DOTS_COMPOSER` when set (a command run from the checkout), a `php` service of the
+checkout's compose file (`exec` when the service runs, `run --rm --no-deps` otherwise), then `composer`
+on `PATH`. Without any of them the run stops with `no composer here, set DOTS_COMPOSER`.
+
+## What the audit never does
+
+- No upgrade: `bin/advisories` only reads, records and writes a note. Opening an upgrade pull request is
+  `fix-advisory`'s job, behind the autonomy ceiling: `observe` and `propose` analyse and stop before the
+  push, `act` and `auto` open the pull request.
 - No project code: composer gets a temporary directory with copies of `composer.lock` and
   `composer.json` only (no `vendor/`, so no plugin can load), with `--no-plugins --no-scripts`.
   The clone is never written to. `GH_TOKEN`, `GITHUB_TOKEN` and `COMPOSER_AUTH` are removed from

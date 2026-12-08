@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Run composer for a checkout, in the environment that has composer.
+#
+#   bin/advisory-composer WORKDIR ARGS...
+#
+# The steps of workflows/fix-advisory run where awf runs: on the host or in the
+# opencode-dots image, and neither has composer. The project does, one docker
+# compose away. So the command, in order:
+#
+#   1. $DOTS_COMPOSER, a command run from WORKDIR (for example
+#      "docker compose -f compose.yaml exec -T php composer"), when set;
+#   2. docker compose exec -T SERVICE composer, with SERVICE=php when the
+#      checkout's compose file has that service, else its first service;
+#   3. composer on PATH.
+#
+# Exit: 0 when the command ran, its own status otherwise, 3 when no composer was
+# found anywhere (the run says so instead of reading composer as a project bug).
+set -uo pipefail
+[ $# -ge 2 ] || { echo "usage: advisory-composer WORKDIR ARGS..." >&2; exit 2; }
+work=$1
+shift
+[ -d "$work" ] || { echo "advisory-composer: $work is not a directory" >&2; exit 2; }
+
+if [ -n "${DOTS_COMPOSER:-}" ]; then
+  # shellcheck disable=SC2086 # a command, split on purpose: docker compose exec -T php composer
+  ( cd "$work" && exec ${DOTS_COMPOSER} "$@" )
+  exit $?
+fi
+
+for f in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
+  [ -f "$work/$f" ] || continue
+  command -v docker >/dev/null 2>&1 || break
+  services=$(cd "$work" && docker compose -f "$f" config --services 2>/dev/null) || services=""
+  [ -n "$services" ] || continue
+  svc=php
+  printf '%s\n' "$services" | grep -qx php || svc=$(printf '%s\n' "$services" | head -1)
+  # A stack that is up has the service to exec into; a stopped one gets a one-off
+  # container, so a run does not need someone to remember `docker compose up`.
+  if ( cd "$work" && docker compose -f "$f" ps --services --status running 2>/dev/null | grep -qx "$svc" ); then
+    ( cd "$work" && exec docker compose -f "$f" exec -T "$svc" composer "$@" )
+  else
+    ( cd "$work" && exec docker compose -f "$f" run --rm -T --no-deps "$svc" composer "$@" )
+  fi
+  exit $?
+done
+
+if command -v composer >/dev/null 2>&1; then
+  cd "$work" && exec composer "$@"
+fi
+
+echo "advisory-composer: no composer here: set DOTS_COMPOSER to a command that reaches the project's PHP" >&2
+exit 3

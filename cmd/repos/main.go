@@ -10,9 +10,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"opencode-dots/internal/statedir"
 	"os"
@@ -72,7 +74,7 @@ func main() {
 	fs.StringVar(&ing.Org, "org", "", "db ingest -source sentry: the Sentry organization slug")
 	fs.StringVar(&ing.Lock, "lock", "", "db ingest: the composer.lock whose installed versions classify the advisories")
 	fs.StringVar(&ing.Floor, "floor", "", "db ingest: the sensitive vocabulary file (default <dir>/workflows/data/classify-floor.txt)")
-	fs.BoolVar(&ing.JSON, "json", false, "db ingest: print one JSON object per advisory")
+	fs.BoolVar(&ing.JSON, "json", false, "db ingest, db work-items: JSON instead of a line (an advisory per object, the item with its payload)")
 	fs.StringVar(&ev.Kind, "kind", "", "db observe: the event (pr-opened, issue-opened, ...)")
 	fs.IntVar(&ev.Number, "number", 0, "db observe: the issue or pull request number")
 	fs.StringVar(&ev.Branch, "branch", "", "db observe: the head branch of a pull request")
@@ -81,7 +83,7 @@ func main() {
 	var cl dbClaim
 	fs.StringVar(&cl.ID, "claim", "", "db heartbeat, db release: the claim id")
 	fs.StringVar(&cl.WorkItem, "work-item", "", "db claim, db claims: the work item id")
-	fs.StringVar(&cl.Ref, "ref", "", "db claim: a reference of the work item, such as github:owner/repo#12")
+	fs.StringVar(&cl.Ref, "ref", "", "db claim, db work-items: a reference of the work item, such as github:owner/repo#12 or advisory:GHSA-x@owner/repo")
 	fs.StringVar(&cl.Machine, "machine", "", "db claim: the machine that holds the claim")
 	fs.DurationVar(&cl.TTL, "ttl", 0, "db claim, db heartbeat, db worker: time to live (default 90s, at most 1h)")
 	fs.StringVar(&cl.Name, "name", "", "db worker: the worker name")
@@ -142,6 +144,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "usage: repos generate|check|features [-dir DIR] [-awf-url URL] [-state-path PATH]")
 	fmt.Fprintln(os.Stderr, "       repos spend [-state DIR] [-day YYYY-MM-DD] [OWNER/REPO]")
 	fmt.Fprintln(os.Stderr, "       repos db import|export|check|list|work-items [-dir DIR] [-db FILE] [-workspace NAME] [-prune]")
+	fmt.Fprintln(os.Stderr, "       repos db work-items [-repo R] [-ref REF] [-json]   the items, or one item with its payload")
 	fmt.Fprintln(os.Stderr, "       repos db observe -repo R -kind K -number N -actor LOGIN [-branch B] [-linked 12,13] [-title T]")
 	fmt.Fprintln(os.Stderr, "       repos db ingest -source advisory -repo R [-lock composer.lock] [-json] < composer-audit.json")
 	fmt.Fprintln(os.Stderr, "       repos db ingest -source jira -repo R -project KEY [-json] < jira-search.json")
@@ -283,6 +286,21 @@ func dbCommand(sub, dir, dbPath, workspace string, prune bool, ev workitem.GitHu
 	case "ingest":
 		return ingestCommand(ctx, st, os.Stdin, os.Stdout, os.Stderr, dir, workspace, ing)
 	case "work-items":
+		if cl.Ref != "" {
+			w, err := st.WorkItemByRef(ctx, cl.Ref)
+			if err != nil {
+				return err
+			}
+			repo := ""
+			if projects, err := st.Projects(ctx, workspace); err == nil {
+				for _, p := range projects {
+					if p.ID == w.ProjectID {
+						repo = p.Repo
+					}
+				}
+			}
+			return printWorkItem(os.Stdout, repo, w, ing.JSON)
+		}
 		projects, err := st.Projects(ctx, workspace)
 		if err != nil {
 			return err
@@ -296,7 +314,9 @@ func dbCommand(sub, dir, dbPath, workspace string, prune bool, ev workitem.GitHu
 				return err
 			}
 			for _, w := range items {
-				fmt.Printf("%s\t%s\t%s\t%s\t%s\n", w.ID, p.Repo, w.State, strings.Join(refList(w), ","), w.Title)
+				if err := printWorkItem(os.Stdout, p.Repo, w, ing.JSON); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -343,6 +363,27 @@ func parseNumbers(list string) ([]int, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+// printWorkItem writes one work item: a tab line, or JSON with the payload and its
+// references when asJSON. A workflow reads the payload to work on one advisory.
+func printWorkItem(w io.Writer, repo string, item store.WorkItem, asJSON bool) error {
+	if !asJSON {
+		_, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", item.ID, repo, item.State, strings.Join(refList(item), ","), item.Title)
+		return err
+	}
+	payload := item.Payload
+	if !json.Valid(payload) {
+		payload = json.RawMessage(`{}`)
+	}
+	return json.NewEncoder(w).Encode(struct {
+		ID      string          `json:"id"`
+		Repo    string          `json:"repo"`
+		State   string          `json:"state"`
+		Title   string          `json:"title"`
+		Payload json.RawMessage `json:"payload"`
+		Refs    []string        `json:"refs"`
+	}{item.ID, repo, item.State, item.Title, payload, refList(item)})
 }
 
 func refList(w store.WorkItem) []string {
