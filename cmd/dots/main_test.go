@@ -91,6 +91,30 @@ func TestShowNamesFirstFailureNotItsEcho(t *testing.T) {
 	}
 }
 
+func TestAFinishedRunReadsItsTerminalEventFromTheRecorder(t *testing.T) {
+	// awf's transcript stops at the last step; workflow.completed is written to
+	// the recorder log only, so the transcript alone read as running.
+	state := fixture(t)
+	dir := filepath.Join(os.Getenv("HOME"), ".local", "share", "awf", "transcripts")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := `{"seq":1,"type":"step.started","timestamp":"2026-11-23T10:30:00Z","payload":{"name":"fetch"}}
+{"seq":2,"type":"step.completed","timestamp":"2026-11-23T10:30:02Z","payload":{"name":"fetch","status":"completed"}}
+`
+	if err := os.WriteFile(filepath.Join(dir, okID+".jsonl"), []byte(transcript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, code := dots(t, "show", okID[:8], "--state", state, "--json")
+	var r struct{ Status string }
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err, out)
+	}
+	if code != 0 || r.Status != "completed" {
+		t.Fatalf("want completed, got %d %q", code, r.Status)
+	}
+}
+
 func TestFlagAfterReference(t *testing.T) {
 	state := fixture(t)
 	out, code := dots(t, "show", "last", "--state", state, "--json")
