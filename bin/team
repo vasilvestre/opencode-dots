@@ -183,7 +183,11 @@ verdict_line() { # SUBJECT REF: one sentence about what the facts say now, or no
   [[ $number =~ ^[0-9]+$ ]] || return 0
   if [ -n "$ref" ]; then
     run=$(curl -s --max-time 5 "${AWF_URL:-http://127.0.0.1:2511}/api/executions/$ref" 2>/dev/null |
-      jq -r '.status // empty' 2>/dev/null || true)
+      jq -r '.body.status // empty' 2>/dev/null || true)
+    case $run in
+      # The run has not settled, so there is nothing to say yet: the next pass decides.
+      pending|running) return 0 ;;
+    esac
     [ -n "$run" ] && parts+=("run $run")
   fi
   pr=$(timeout 5 gh pr view "$number" --repo "$repo" --json state,statusCheckRollup,reviewDecision 2>/dev/null || true)
