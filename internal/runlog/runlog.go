@@ -206,12 +206,33 @@ func (s *Store) Resolve(ref string) (string, error) {
 	return "", fmt.Errorf("%q matches %d runs, give more characters", ref, len(hits))
 }
 
-// Events reads every event of a run.
+// Events reads every event of a run. The transcript carries the timestamps and
+// the agent messages, but awf writes the terminal event to the recorder file
+// only: a finished run read from the transcript alone says "running".
 func (s *Store) Events(id string) ([]Event, error) {
 	p := s.Path(id)
 	if p == "" {
 		return nil, fmt.Errorf("no log for run %s", id)
 	}
+	out, err := readEvents(p)
+	if err != nil {
+		return nil, err
+	}
+	if rec := filepath.Join(s.State, "logs", id+".jsonl"); rec != p && fileExists(rec) {
+		term, err := readEvents(rec)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range term {
+			if strings.HasPrefix(e.Kind, "workflow.") {
+				out = append(out, e)
+			}
+		}
+	}
+	return out, nil
+}
+
+func readEvents(p string) ([]Event, error) {
 	f, err := os.Open(p)
 	if err != nil {
 		return nil, err

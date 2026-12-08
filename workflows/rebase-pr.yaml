@@ -92,8 +92,14 @@ states:
       me=$(gh api user --jq .login)
       owner=$(jq -r '.headRepositoryOwner.login' "$d/meta.json")
       branch=$(jq -r '.headRefName' "$d/meta.json")
-      if [ "$(jq -r '.author.login' "$d/meta.json")" != "$me" ] || [ "$owner" != "$me" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
-        echo "SKIP: not my branch ($owner/$branch)"; exit 0
+      author=$(jq -r '.author.login' "$d/meta.json")
+      if [ "$author" != "$me" ]; then echo "SKIP: author is $author, not me"; exit 0; fi
+      head_repo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
+      # The owner may be an organization I write to: the branch is mine when it
+      # lives in the base repository or in a fork of mine (ADR 0015).
+      if { [ "$owner" != "$me" ] && [ "$head_repo" != "{{.inputs.repo}}" ]; } \
+        || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+        echo "SKIP: not my branch ($head_repo/$branch)"; exit 0
       fi
       [ "$(jq -r '.mergeable' "$d/meta.json")" = CONFLICTING ] || { echo "SKIP: no conflict"; exit 0; }
       # A human claim is a veto on this branch (ADR 0026).
