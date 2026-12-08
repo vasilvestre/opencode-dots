@@ -61,8 +61,12 @@ export CALLS=$tmp/calls3
 PATH="$tmp/bin:/usr/bin:/bin" bin/advisory-composer "$work" why vendor/pkg
 same "composer on PATH is the last resort" "composer why vendor/pkg" "$(cat "$CALLS")"
 
-# 4. Nowhere: exit 3 with a line a run can read.
-out=$(PATH="$tmp/none:/usr/bin:/bin" bin/advisory-composer "$work" audit 2>&1)
+# 4. Nowhere: exit 3 with a line a run can read. The PATH holds only the tools
+# the script itself uses, so a runner that ships composer or docker elsewhere
+# cannot answer for it.
+mkdir -p "$tmp/bare"
+for t in bash grep head; do ln -sf "$(command -v "$t")" "$tmp/bare/$t"; done
+out=$(PATH="$tmp/bare" bin/advisory-composer "$work" audit 2>&1)
 same "no composer exits 3" "3" "$?"
 case "$out" in *"set DOTS_COMPOSER"*) echo "ok    the message names DOTS_COMPOSER" ;; *) echo "FAIL  the message names DOTS_COMPOSER"; fail=1 ;; esac
 
