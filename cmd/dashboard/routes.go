@@ -52,6 +52,7 @@ func routes(d *dash, ui string, proxy *httputil.ReverseProxy) *http.ServeMux {
 	mux.HandleFunc("/api/usage", scoped(d, d.usage, rule{shape: shapeUsage}))
 	mux.HandleFunc("/api/run", scoped(d, d.viaExecutor(d.runTimeline), ruleRun))
 	mux.HandleFunc("/api/sessions", scoped(d, d.sessions, ruleRun))
+	mux.HandleFunc("/api/transcript", scoped(d, d.transcript, ruleRun))
 	mux.HandleFunc("/api/logs", scoped(d, d.logs, repoField))
 	mux.HandleFunc("/api/remote-runs", scoped(d, d.remoteRuns, rule{shape: shapeRemote}))
 	mux.HandleFunc("/api/repos", scoped(d, d.repos, repoField))

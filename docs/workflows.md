@@ -563,18 +563,21 @@ decide and act on their own triggers.
 ## Run one by hand
 
 ```bash
-cd ~/projects/perso/opencode-dots
-GH_TOKEN=$(gh auth token) docker compose run --rm \
-  -e GH_TOKEN="${GH_TOKEN}" -e STATE_DIR="$PWD/state" \
-  awf bash -c "cd $PWD/state && awf run reply-pr \
-    --input repo=owner/repo --input pr=42 --input event=review-comment"
+bin/run reply-pr repo=owner/repo pr=42 --follow
+bin/run review-pr --here
 ```
 
-Replace the workflow name and the inputs to run another one. Add
-`--input model=provider/model#variant` to override the saved default for one run.
-For `review-pr`, use `--input review_model=provider/model#variant` and
-`--input address_model=provider/model#variant`. `awf validate <workflow>` checks
-the file before you spend a run.
+`--here` fills `repo`, `pr` and `sha` from the open pull request of the
+current branch, so you run it from the checkout instead of typing the names.
+
+It posts to `awf serve`, so the run lands in the history and the dashboard records its log.
+`bin/run` fills `sha` from GitHub when you give `pr`. Add any other input as `key=value`, for
+example `autonomy=propose` or `model=provider/model#variant`; for `review-pr` use
+`review_model=` and `address_model=`. `awf validate <workflow>` checks the file before you
+spend a run.
+
+An agent in a conversation reads the same table from `agent/skills/awf-run/SKILL.md`. The
+dashboard starts the same call from a button on each issue and pull request.
 
 ## Anatomy of a workflow
 
