@@ -38,7 +38,7 @@ function countsOf(p) {
   if (s.problems) parts.push(`${s.problems} problems`);
   if (s.notes) parts.push(`${s.notes} notes`);
   if (s.running) parts.push(`${s.running} running`);
-  if (s.failed) parts.push(`${s.failed}${s.failedCapped ? "+" : ""} failed`);
+  if (s.failed) parts.push(`${s.failed}${s.failedCapped ? "+" : ""} failed 7d`);
   if (!parts.length) parts.push(`${s.runs7d} runs 7d`);
   return parts.join(" · ");
 }

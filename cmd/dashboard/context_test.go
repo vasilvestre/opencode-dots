@@ -81,8 +81,10 @@ func TestPeersInfo(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got) != 2 {
 		t.Fatalf("body after the peer went down %s: %v", rec.Body, err)
 	}
-	if got[1].Up || got[1].Summary == nil || *got[1].Summary != want || got[1].Checked != kept.Checked {
-		t.Fatalf("down peer lost its last counts: %+v", got[1])
+	stale := want
+	stale.Running = 0
+	if got[1].Up || got[1].Summary == nil || *got[1].Summary != stale || got[1].Checked != kept.Checked {
+		t.Fatalf("down peer must drop the live running gauge but keep its last counts: %+v", got[1])
 	}
 }
 
