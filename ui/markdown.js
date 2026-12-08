@@ -2,14 +2,29 @@
 // `code` and **bold**. It builds DOM nodes and never sets innerHTML, so a held text cannot inject markup.
 import { h } from "./dom.js";
 
+// Only http(s) leaves the page, so a held text cannot link to javascript: or a file path.
+function anchor(tok) {
+  const md = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(tok);
+  let label = md ? md[1] : tok;
+  let url = md ? md[2] : tok;
+  const pr = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(url);
+  if (pr) url = `https://github.com/${pr[1]}/issues/${pr[2]}`;
+  if (!/^https?:\/\//i.test(url)) return null;
+  return h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, label);
+}
+
 function inline(text) {
   const out = [];
-  const re = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  // shortcut: a parenthesis ends a bare URL, so a link that holds one is cut there; the channel
+  // links to GitHub, whose URLs never do.
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s`<>()]*[^\s`<>().,;:!?]|[\w.-]+\/[\w.-]+#\d+)/g;
   let last = 0;
   for (const m of text.matchAll(re)) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const tok = m[0];
-    out.push(tok.startsWith("`") ? h("code", {}, tok.slice(1, -1)) : h("strong", {}, tok.slice(2, -2)));
+    if (tok.startsWith("`")) out.push(h("code", {}, tok.slice(1, -1)));
+    else if (tok.startsWith("**")) out.push(h("strong", {}, tok.slice(2, -2)));
+    else out.push(anchor(tok) ?? tok);
     last = m.index + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
