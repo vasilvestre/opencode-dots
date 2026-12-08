@@ -90,17 +90,14 @@ states:
       d=${STATE_DIR:-/state}/rebase-pr/$repo/pr{{.inputs.pr}}
       [ "$(jq -r '.state // "OPEN"' "$d/meta.json")" = OPEN ] || { echo "SKIP: pull request is not open"; exit 0; }
       me=$(gh api user --jq .login)
-      owner=$(jq -r '.headRepositoryOwner.login' "$d/meta.json")
       branch=$(jq -r '.headRefName' "$d/meta.json")
-      author=$(jq -r '.author.login' "$d/meta.json")
-      if [ "$author" != "$me" ]; then echo "SKIP: author is $author, not me"; exit 0; fi
-      head_repo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
-      # The owner may be an organization I write to: the branch is mine when it
-      # lives in the base repository or in a fork of mine (ADR 0015).
-      if { [ "$owner" != "$me" ] && [ "$head_repo" != "{{.inputs.repo}}" ]; } \
-        || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
-        echo "SKIP: not my branch ($head_repo/$branch)"; exit 0
-      fi
+      orc=0
+      reason=$("${DOTS_HOME:-/work}/bin/owns" "$d/meta.json" {{.inputs.repo}} "$me") || orc=$?
+      case $orc in
+        0) ;;
+        3) echo "SKIP: not mine to rebase: $reason"; exit 0 ;;
+        *) echo "SKIP: ownership unknown: $reason"; exit 0 ;;
+      esac
       [ "$(jq -r '.mergeable' "$d/meta.json")" = CONFLICTING ] || { echo "SKIP: no conflict"; exit 0; }
       # A human claim is a veto on this branch (ADR 0026).
       if [ -x "${DOTS_HOME:-/work}/bin/held" ]; then
