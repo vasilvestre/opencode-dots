@@ -17,9 +17,9 @@ inputs:
     type: string
     required: false
     default: core
-    description: the channel of state/team to read and write
+    description: the channel of state/team to read and write, one per subject
     validation:
-      pattern: '^[a-z][a-z0-9-]{0,20}$'
+      pattern: '^[a-z][a-z0-9-]{0,60}$'
   - name: role
     type: string
     required: true
