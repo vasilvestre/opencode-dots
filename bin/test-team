@@ -57,6 +57,10 @@ for i in $(seq 1 10); do team say --role back --kind say "concurrent $i" >/dev/n
 wait
 lines=$(wc -l <"$STATE_DIR/team/core.jsonl")
 [ "$lines" = 12 ] && ok "concurrent appends" || ko "concurrent appends ($lines)"
+# The ledger must read the lines the turns wrote, not a fixed shape.
+team ledger | grep -q '^ROLE' && ok "ledger prints its header" || ko "ledger prints its header"
+team ledger | grep -q "$(printf 'lead\t')" && ok "ledger counts a role" || ko "ledger counts a role"
+
 bad=$(jq -c . "$STATE_DIR/team/core.jsonl" >/dev/null 2>&1; echo $?)
 [ "$bad" = 0 ] && ok "concurrent lines are JSON" || ko "concurrent lines are JSON"
 

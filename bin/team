@@ -11,6 +11,7 @@
 #   bin/team act ROLE FILE          start the one action the role is allowed to take
 #   bin/team may-act ROLE WORKFLOW  exit 0 when the roster lets that role start it
 #   bin/team tick [CHANNEL]         start one turn on the top agenda item, if one is due
+#   bin/team ledger [--since ISO]   what the team produced, per role and per action
 #   bin/team channels               list the channels with a message
 #
 # TEAM_DRY_RUN=1 prints what tick and act would start, without starting it.
@@ -597,6 +598,39 @@ tick() {
   "$root/bin/run" team-turn channel="$channel" role="$role" repo="$repo" item="$subject" why="$why"
 }
 
+# What the team produced, from its own lines: a role that speaks and never acts is not pulling,
+# and an action with no verdict means the loop never closed. This is the only measure there is.
+ledger_() {
+  local since=""
+  case ${1-} in
+    --since) since=${2:?team ledger: --since needs a date}; shift 2 ;;
+  esac
+  local files=()
+  shopt -s nullglob
+  files=("$dir"/*.jsonl)
+  shopt -u nullglob
+  ((${#files[@]})) || { echo "team: no message yet"; return 0; }
+  cat "${files[@]}" | jq -rs --arg since "$since" '
+    [ .[] | select($since == "" or .at >= $since) ] as $m
+    | ($m | map(select(.kind == "action"))) as $acts
+    | ($m | map(select(.kind == "verdict"))) as $vs
+    | ( "ROLE\tSAYS\tASKS\tACTIONS",
+        ( $m | group_by(.role)[]
+          | [ .[0].role,
+              (map(select(.kind == "say")) | length),
+              (map(select(.kind == "ask")) | length),
+              (map(select(.kind == "action")) | length) ] | @tsv ) ),
+      "",
+      ( "RUN\tWORKFLOW\tVERDICT",
+        ( $acts[]
+          | . as $a
+          | ( ($vs | map(select(.ref == $a.ref)) | last) // null) as $v
+          | [ $a.ref,
+              ($a.body | split(" ")[1] // "?"),
+              (if $v then $v.body else "pending" end) ] | @tsv ) )
+  ' -r
+}
+
 channels() {
   local f
   shopt -s nullglob
@@ -619,6 +653,7 @@ case $cmd in
   may-act) may_act "${1:?team may-act: needs a role}" "${2:?team may-act: needs a workflow}" && echo yes ;;
   tick) tick "$@" ;;
   channels) channels ;;
+  ledger) ledger_ "$@" ;;
   ''|-h|--help|help) usage ;;
   *) echo "team: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
 esac

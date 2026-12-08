@@ -121,6 +121,19 @@ file is gitignored and the tree check cannot see it.
 Each role can run a different model: `bin/model team-turn/<role>` wins over `team-turn/model`, so
 `model-presets.yaml` can say the lead reasons and the back reads code.
 
+### Does the team pull its weight
+
+`bin/team ledger` counts what each role produced, and lists every action with the verdict it earned:
+
+```
+ROLE    SAYS  ASKS  ACTIONS
+back    4     0     1
+checks  0     0     0
+```
+
+An action with no verdict, or the same verdict twice, is the loop failing to close. `--since` limits
+it to a date.
+
 ### The queue drains
 
 A subject the team examined stays out of the agenda for `acted_window`, six hours by default. A turn
