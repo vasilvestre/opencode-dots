@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Tests bin/run's input checks against a gh that prints hint lines on stdout
+# before its answer, the way a gh extension does (gh event listen).
+set -uo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+root=$(pwd)
+fail=0
+check() { # check <description> <command...>
+  local d=$1
+  shift
+  if "$@" >/dev/null 2>&1; then echo "ok    $d"; else echo "FAIL  $d"; fail=1; fi
+}
+contains() { # contains <description> <needle> <text>
+  case "$3" in *"$2"*) echo "ok    $1" ;; *) echo "FAIL  $1"; echo "      got: $3" >&2; fail=1 ;; esac
+}
+
+# A checkout and a gh that prints a hint, like `gh event listen` does.
+repo=$tmp/checkout
+mkdir -p "$repo" "$tmp/bin"
+git -C "$repo" init -q
+git -C "$repo" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
+cat >"$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  "repo view"*) printf 'hint: if you need to wait for this pull request\n'; echo acme/demo ;;
+  "pr view"*)   printf 'hint: if you need to wait for this pull request\n'; echo "12 0123456789abcdef0123456789abcdef01234567" ;;
+  *) echo "gh: unexpected: $*" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+
+run_here() { ( cd "$repo" && AWF_URL=http://127.0.0.1:1 PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr --here "$@" ); }
+
+out=$(run_here 2>&1)
+code=$?
+check "--here with a hint line gets past the input checks" test "$code" = 1
+contains "--here reads the answer, not the hint" "awf does not list workflow rebase-pr" "$out"
+
+# A gh that answers nothing: the hint alone must not become an input.
+cat >"$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  "repo view"*) echo acme/demo ;;
+  "pr view"*)   printf 'hint: if you need to wait for this pull request\n' ;;
+  *) exit 1 ;;
+esac
+SH
+out=$(run_here 2>&1)
+check "--here refuses an answer that is not a pull request" test "$?" = 2
+contains "--here names what gh answered" "not a pull request number and a commit" "$out"
+
+# A typed input keeps its shape check.
+out=$("$root/bin/run" rebase-pr repo=akawaka/la-procure pr=hint: 2>&1)
+check "a typed pr must be a number" test "$?" = 2
+contains "a typed pr names the value" "pr must be a number, got 'hint:'" "$out"
+
+exit "$fail"
