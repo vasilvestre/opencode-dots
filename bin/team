@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# The team channel (docs/team.md): what the roles said to each other, one append-only JSONL per
+# channel under STATE_DIR/team. Every writer appends under flock, so a turn in a container and the
+# dashboard never interleave a line. A message is data for the next role, never an order.
+#
+#   bin/team say --role R --kind K [--subject OWNER/REPO#N] [--ref RUN] --file F | --body TEXT
+#   bin/team tail [--channel C] [--last N] [--from ISO] [--to ISO] [--json]
+#   bin/team act ROLE FILE          start the one action the role is allowed to take
+#   bin/team may-act ROLE WORKFLOW  exit 0 when the roster lets that role start it
+#   bin/team tick [CHANNEL]         start one turn if one is due; the cheap check before any agent
+#   bin/team channels               list the channels with a message
+#
+# TEAM_DRY_RUN=1 prints what tick and act would start, without starting it.
+# Exit codes: 0 done, 1 refused, 2 usage.
+set -euo pipefail
+
+root=${DOTS_HOME:-$(cd "$(dirname "$0")/.." && pwd)}
+state=${STATE_DIR:-$root/state}
+roster=$root/team.yaml
+dir=$state/team
+
+usage() {
+  sed -n '2,15s/^# \{0,1\}//p' "$0"
+}
+
+default_channel() { awk '/^channel:/{print $2; exit}' "$roster" 2>/dev/null; }
+
+roster_value() { # KEY
+  awk -v key="$1:" '$1 == key { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }' "$roster" 2>/dev/null
+}
+
+priorities() { # ROLE, one per line
+  awk -v role="$1" '
+    /^[[:space:]]*-[[:space:]]*role:/ { on = ($3 == role); next }
+    on && /^[[:space:]]*may_act:/ { sub(/^[^[]*\[/, ""); sub(/\].*/, ""); print; exit }
+  ' "$roster" 2>/dev/null | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true
+}
+
+may_act() { # ROLE WORKFLOW
+  priorities "$1" | grep -qx -- "$2"
+}
+
+say() {
+  local role= kind=say subject= ref= file= body= channel=
+  local rest=()
+  while (($#)); do
+    case $1 in
+      --role) role=${2:?team say: --role needs a value}; shift 2 ;;
+      --kind) kind=${2:?team say: --kind needs a value}; shift 2 ;;
+      --subject) subject=${2:-}; shift 2 ;;
+      --ref) ref=${2:-}; shift 2 ;;
+      --file) file=${2:?team say: --file needs a value}; shift 2 ;;
+      --body) body=${2:?team say: --body needs a value}; shift 2 ;;
+      --channel) channel=${2:?team say: --channel needs a value}; shift 2 ;;
+      -h|--help) usage; exit 0 ;;
+      *) rest+=("$1"); shift ;;
+    esac
+  done
+  [ -n "$body" ] || body="${rest[*]-}"
+  if [ -n "$file" ]; then body=$(cat "$file"); fi
+  [[ $role =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "team say: role is a lowercase word, not '$role'" >&2; exit 2; }
+  case $kind in say|ask|verdict|action|note) ;; *) echo "team say: kind is say, ask, verdict, action or note" >&2; exit 2 ;; esac
+  channel=${channel:-${TEAM_CHANNEL:-$(default_channel)}}
+  channel=${channel:-core}
+  body=$(printf '%s' "$body" | sed -e '/./,$!d' | head -c 8000)
+  [ -n "${body//[[:space:]]/}" ] || { echo "team say: empty message" >&2; exit 1; }
+  mkdir -p "$dir"
+  local line
+  line=$(jq -cn --arg at "$(date -u +%FT%T.%3NZ)" --arg channel "$channel" --arg role "$role" \
+    --arg kind "$kind" --arg subject "$subject" --arg ref "$ref" --arg body "$body" \
+    '{at: $at, channel: $channel, role: $role, kind: $kind, subject: $subject, ref: $ref, body: $body}')
+  (
+    flock -x 9
+    printf '%s\n' "$line" >>"$dir/$channel.jsonl"
+  ) 9>"$dir/$channel.lock"
+  printf '%s %s %s\n' "$channel" "$role" "$kind"
+}
+
+tail_() {
+  local channel= last=40 as_json= from= to=
+  while (($#)); do
+    case $1 in
+      --channel) channel=$2; shift 2 ;;
+      --last) last=$2; shift 2 ;;
+      --from) from=$2; shift 2 ;;
+      --to) to=$2; shift 2 ;;
+      --json) as_json=1; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "team tail: unexpected $1" >&2; exit 2 ;;
+    esac
+  done
+  local files=()
+  if [ -n "$channel" ]; then
+    if [ -f "$dir/$channel.jsonl" ]; then files=("$dir/$channel.jsonl"); fi
+  else
+    shopt -s nullglob
+    files=("$dir"/*.jsonl)
+    shopt -u nullglob
+  fi
+  if [ ${#files[@]} -eq 0 ]; then
+    [ -n "$as_json" ] || echo "team: nothing said yet"
+    return 0
+  fi
+  local out
+  out=$(cat "${files[@]}" | jq -Rc 'fromjson? // empty' | jq -cs \
+    --arg from "$from" --arg to "$to" --argjson last "$last" '
+      map(select(type == "object" and (.at // "") != ""))
+      | map(select($from == "" or .at >= $from))
+      | map(select($to == "" or .at <= $to))
+      | sort_by(.at)
+      | .[-($last):]
+    ')
+  if [ -n "$as_json" ]; then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$out" | jq -r '.[] | "\(.at)  \(.role)  \(.kind)\(if .subject != "" then "  " + .subject else "" end)  \(.body | gsub("\n"; " "))"'
+  fi
+}
+
+act_() {
+  local role=${1:?team act: needs a role} file=${2:?team act: needs a file}
+  [ -r "$file" ] || { echo "team act: cannot read $file" >&2; exit 2; }
+  local n
+  n=$(jq '[.actions[]?] | length' "$file" 2>/dev/null || echo 0)
+  [ "$n" -le 1 ] || { echo "team act: one action per turn, not $n" >&2; exit 1; }
+  [ "$n" -eq 1 ] || { echo "team act: nothing to do"; return 0; }
+  local wf
+  wf=$(jq -r '.actions[0].workflow // ""' "$file")
+  [ -n "$wf" ] || { echo "team act: no workflow named" >&2; exit 1; }
+  may_act "$role" "$wf" || { echo "team act: $role may not start $wf" >&2; exit 1; }
+  local args=() kv
+  while IFS= read -r kv; do
+    [ -n "$kv" ] || continue
+    [[ $kv =~ ^[a-z_]+=[A-Za-z0-9_./#:@-]+$ ]] || { echo "team act: bad input '$kv'" >&2; exit 1; }
+    args+=("$kv")
+  done < <(jq -r '.actions[0].inputs // {} | to_entries[] | "\(.key)=\(.value)"' "$file")
+  if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
+    printf 'would run: %s %s\n' "$wf" "${args[*]-}"
+    return 0
+  fi
+  "$root/bin/run" "$wf" "${args[@]}"
+}
+
+tick() {
+  local channel=${1:-${TEAM_CHANNEL:-$(default_channel)}}
+  channel=${channel:-core}
+  [ -r "$roster" ] || { echo "team: no team.yaml, nothing to do"; return 0; }
+  if [ -e "$state/pause/all.json" ]; then echo "team: paused"; return 0; fi
+  local hours
+  hours=$(roster_value hours)
+  if [ -n "$hours" ]; then
+    local h from to
+    h=$(date +%H); h=$((10#$h))
+    from=${hours%-*}; to=${hours#*-}
+    if ((h < 10#$from || h >= 10#$to)); then echo "team: outside $hours"; return 0; fi
+  fi
+  local f=$dir/$channel.jsonl last_at= last_role= last_kind=
+  if [ -s "$f" ]; then
+    IFS=$'\t' read -r last_at last_role last_kind < <(tail -n1 "$f" | jq -r '[.at, .role, .kind] | @tsv')
+  fi
+  if [ "$last_kind" = ask ]; then echo "team: waiting for the PO"; return 0; fi
+  local cadence secs cap
+  cadence=$(roster_value cadence); cadence=${cadence:-30m}
+  case $cadence in
+    *s) secs=${cadence%s} ;;
+    *m) secs=$(( ${cadence%m} * 60 )) ;;
+    *h) secs=$(( ${cadence%h} * 3600 )) ;;
+    *d) secs=$(( ${cadence%d} * 86400 )) ;;
+    *) secs=1800 ;;
+  esac
+  if [ -n "$last_at" ]; then
+    local then now
+    then=$(date -u -d "$last_at" +%s 2>/dev/null || echo 0)
+    now=$(date -u +%s)
+    ((now - then >= secs)) || { echo "team: next turn after $cadence"; return 0; }
+  fi
+  cap=$(roster_value turn_cap); cap=${cap:-24}
+  local said
+  said=$(grep -c "\"at\":\"$(date -u +%F)" "$f" 2>/dev/null || true)
+  said=${said:-0}
+  ((said < cap)) || { echo "team: $cap turns today, stopping"; return 0; }
+  local next
+  next=$(awk -v last="$last_role" '
+    /^[[:space:]]*-[[:space:]]*role:/ { r[++n] = $3; next }
+    /^[[:space:]]*human:[[:space:]]*true/ { human[r[n]] = 1 }
+    END {
+      start = 1
+      if (last != "") for (i = 1; i <= n; i++) if (r[i] == last) start = i % n + 1
+      for (k = 0; k < n; k++) { i = (start - 1 + k) % n + 1; if (!human[r[i]]) { print r[i]; exit } }
+    }' "$roster")
+  [ -n "$next" ] || { echo "team: no speaking role in team.yaml"; return 0; }
+  local repo=
+  if [ -n "$last_at" ]; then
+    repo=$(tail -n1 "$f" | jq -r '.subject // ""' | sed -n 's/^\([^#]*\)#.*/\1/p')
+  fi
+  if [ -z "$repo" ]; then
+    repo=$(awk '/^[[:space:]]*repos:/{ sub(/^[^[]*\[/, ""); sub(/\].*/, ""); print; exit }' "$roster" | cut -d, -f1 | tr -d ' ')
+  fi
+  if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
+    printf 'would run: team-turn channel=%s role=%s repo=%s\n' "$channel" "$next" "$repo"
+    return 0
+  fi
+  if [ -n "$repo" ]; then
+    "$root/bin/run" team-turn channel="$channel" role="$next" repo="$repo"
+  else
+    "$root/bin/run" team-turn channel="$channel" role="$next"
+  fi
+}
+
+channels() {
+  local f
+  shopt -s nullglob
+  for f in "$dir"/*.jsonl; do basename "$f" .jsonl; done
+  shopt -u nullglob
+}
+
+cmd=${1:-}
+shift || true
+case $cmd in
+  say) say "$@" ;;
+  tail) tail_ "$@" ;;
+  act) act_ "$@" ;;
+  may-act) may_act "${1:?team may-act: needs a role}" "${2:?team may-act: needs a workflow}" && echo yes ;;
+  tick) tick "$@" ;;
+  channels) channels ;;
+  ''|-h|--help|help) usage ;;
+  *) echo "team: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
+esac

@@ -1,0 +1,28 @@
+# The team of this dot (docs/team.md). One role per entry, in speaking order.
+# `bin/team tick` starts one turn at a time, in this order, and skips the roles marked `human`.
+# `may_act` lists the workflows a role may start; a turn can start one, and no other.
+# This file is local to the dot: copy team.example.yaml and edit it by hand.
+version: 1
+team: core
+channel: core
+cadence: 45m
+hours: "8-19"
+turn_cap: 20
+members:
+  - role: lead
+    agent: agent/agents/lead.md
+    duties: [challenge, triage, dispatch]
+    may_act: [review-pr, reply-pr]
+  - role: back
+    agent: agent/agents/back.md
+    repos: [vasilvestre/opencode-dots]
+    duties: [ci, tests, queue, store]
+    may_act: [fix-ci, fix-issue, reply-pr]
+  - role: front
+    agent: agent/agents/front.md
+    repos: [vasilvestre/opencode-dots]
+    duties: [dashboard, ui]
+    may_act: [review-pr, reply-pr]
+  - role: po
+    human: true
+    duties: [priority, budget, decisions]

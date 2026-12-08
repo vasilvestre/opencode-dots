@@ -13,4 +13,5 @@ weekly-reports 1d  300  bin/weekly-reports
 pack-sync      15m  120  bin/pack sync
 tower          1d   300  command -v tower >/dev/null 2>&1 || exit 0; bin/tower check
 rebase-conflicts 10m 120 bin/rebase-conflicts
+team           15m  120  bin/team tick
 advisory-take  30m 300 bin/advisory-take

@@ -6,6 +6,7 @@ import { toast } from "./toast.js";
 import { openModal } from "./modal.js";
 import { mountHome } from "./views/home.js";
 import { mountActivity } from "./views/activity.js";
+import { mountTeam } from "./views/team.js";
 import { mountWorkflows } from "./views/workflows.js";
 import { mountConfig } from "./views/config.js";
 import { mountRepos } from "./views/repos.js";
@@ -23,6 +24,7 @@ import { getJSON } from "./api.js";
 const VIEWS = {
   home: { mount: (el) => mountHome(el), title: t("common.home") },
   activity: { mount: (el) => mountActivity(el), title: t("common.activity") },
+  team: { mount: (el) => mountTeam(el), title: t("common.team") },
   workflows: { mount: (el, arg) => mountWorkflows(el, arg), title: t("common.workflows") },
   config: { mount: (el, arg) => mountConfig(el, arg), title: t("common.settings") },
   repos: { mount: (el, arg) => mountRepos(el, arg), title: t("common.repos") },

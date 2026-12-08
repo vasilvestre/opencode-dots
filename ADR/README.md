@@ -74,6 +74,7 @@ your mind by writing a new one that supersedes it.
 | [0064](0064-a-stopped-worker-gives-its-job-back.md) | A stopped worker gives its job back instead of failing it | accepted | 2026-12-03 |
 | [0065](0065-evidence-export-lists-what-a-repository-sent.md) | An evidence export lists what one repository sent to which model | proposed | 2026-12-03 |
 | [0066](0066-purge-of-a-person-deletes-the-runs-that-name-them.md) | A purge of a person deletes the runs that name them | proposed | 2026-12-03 |
+| [0067](0067-a-dot-has-a-team-of-roles-that-talk-in-one-channel.md) | A dot has a team of roles that talk in one channel | proposed | 2026-12-08 |
 
 ## When to write one
 

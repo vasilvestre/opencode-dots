@@ -6,7 +6,7 @@ import { getJSON, postJSON } from "./api.js";
 import { t } from "./i18n.js";
 
 // Sections that read or change what only the host's own user may touch.
-export const OWNER_ONLY = new Set(["activity", "workflows", "config", "repos", "health"]);
+export const OWNER_ONLY = new Set(["activity", "team", "workflows", "config", "repos", "health"]);
 
 export const session = { enabled: false, role: "owner", login: "", minPermission: "push" };
 
