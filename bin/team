@@ -32,12 +32,13 @@ roster_value() { # KEY
   awk -v key="$1:" '$1 == key { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }' "$roster" 2>/dev/null
 }
 
-roster_roles() { # role<TAB>areas<TAB>may_act<TAB>human, one line per member, in speaking order
+roster_roles() { # role<TAB>areas<TAB>may_act<TAB>human<TAB>duties, one line per member, in speaking order
   awk '
-    function flush() { if (role != "") printf "%s\t%s\t%s\t%s\n", role, areas, act, human }
-    /^[[:space:]]*-[[:space:]]*role:/ { flush(); role = $3; areas = ""; act = ""; human = ""; next }
+    function flush() { if (role != "") printf "%s\t%s\t%s\t%s\t%s\n", role, areas, act, human, duties }
+    /^[[:space:]]*-[[:space:]]*role:/ { flush(); role = $3; areas = ""; act = ""; human = ""; duties = ""; next }
     /^[[:space:]]*areas:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); areas = v }
     /^[[:space:]]*may_act:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); act = v }
+    /^[[:space:]]*duties:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); duties = v }
     /^[[:space:]]*human:[[:space:]]*true/ { human = "1" }
     END { flush() }
   ' "$roster" 2>/dev/null
@@ -62,6 +63,29 @@ team_repos() { # every repository the roster names, once
   grep -o 'repos:[[:space:]]*\[[^]]*\]' "$roster" 2>/dev/null |
     sed 's/.*\[//; s/\].*//' | tr ',' '\n' | tr -d ' ' |
     grep -E '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' | sort -u || true
+}
+
+remember_() { # TEXT: a rule every turn reads, kept with the date
+  local text=$*
+  [ -n "$text" ] || { echo "team remember: needs a rule" >&2; exit 2; }
+  mkdir -p "$dir"
+  printf -- '- %s (%s)\n' "$text" "$(date -u +%F)" >>"$dir/rules.md"
+  printf 'rule: %s\n' "$text"
+}
+
+done_list() { # every subject a person closed, one per line
+  local f=$dir/done.tsv
+  [ -s "$f" ] && cut -f1 "$f"
+  return 0
+}
+
+done_() { # SUBJECT: close it, so the agenda forgets it
+  local subject=${1:?team done: needs a subject}
+  [[ $subject =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$ ]] ||
+    { echo "team done: $subject is not owner/repo#n" >&2; exit 2; }
+  mkdir -p "$dir"
+  printf '%s\t%s\n' "$subject" "$(date -u +%FT%TZ)" >>"$dir/done.tsv"
+  printf 'done: %s\n' "$subject"
 }
 
 pins() { # every subject a person pinned, one per line, whatever the channel
@@ -100,11 +124,12 @@ agenda() {
       *) echo "team agenda: unexpected $1" >&2; exit 2 ;;
     esac
   done
-  local channel topic tmp acted_json pins_json
+  local channel topic tmp acted_json pins_json done_json
   channel=${TEAM_CHANNEL:-$(default_channel)}
   channel=${channel:-core}
   topic=$(current_topic "$channel")
   pins_json=$( (pins | jq -R . | jq -sc .) 2>/dev/null || echo '[]')
+  done_json=$( (done_list | jq -R . | jq -sc .) 2>/dev/null || echo '[]')
   # An item the team already acted on stays out until it moves again, so the queue drains
   # instead of the same subject coming back every turn.
   acted_json=$(acted)
@@ -168,14 +193,16 @@ agenda() {
     *) window=21600 ;;
   esac
   out=$(jq -sc --argjson limit "$limit" --argjson all "$all" --argjson acted "$acted_json" \
-    --argjson now "$(date -u +%s)" --argjson window "$window" --argjson pins "$pins_json" '
+    --argjson now "$(date -u +%s)" --argjson window "$window" --argjson pins "$pins_json" \
+    --argjson done "$done_json" '
     map(select(.rank > 0))
     | map(select(
-        $all == 1
+        (.subject as $s | ($done | index($s)) == null)
+        and ($all == 1
         or ($acted[.subject] // "") == ""
         or ($window > 0 and
             ($now - (($acted[.subject] | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // 0))) > $window)
-        or ((.subject as $s | $pins | index($s)) != null)))
+        or ((.subject as $s | $pins | index($s)) != null))))
     | sort_by(-.rank, -.age)
     | .[:$limit]' "$tmp" 2>/dev/null || echo '[]')
   rm -f "$tmp"
@@ -197,10 +224,16 @@ role_for_item() { # SUBJECT KIND REPO NUMBER: the role whose areas cover what th
     files=$(timeout 5 gh issue view "$number" --repo "$repo" --json labels -q '[.labels[].name] | join(" ")' 2>/dev/null)
   fi
   [ -n "${files// /}" ] || return 1
-  while IFS=$'\t' read -r role areas act human; do
+  while IFS=$'\t' read -r role areas act human duties; do
     [ -n "$human" ] && continue
     patterns=()
     IFS=',' read -r -a patterns <<<"$areas"
+    # A pull request names files, an issue names labels: `tests` is a duty, not a path.
+    if [ "$kind" != pr ] && [ -n "$duties" ]; then
+      local duty
+      IFS=',' read -r -a duty <<<"$duties"
+      patterns+=(${duty[@]+"${duty[@]}"})
+    fi
     for pat in ${patterns[@]+"${patterns[@]}"}; do
       [ -n "$pat" ] || continue
       for f in $files; do
@@ -276,6 +309,13 @@ verify_() { # one verdict per action the facts now settle; shell only, so it cos
     channel=$(printf '%s' "$pending" | jq -r ".[$i].channel")
     line=$(verdict_line "$subject" "$ref")
     if [ -z "$line" ]; then echo "team verify: $subject: no fact yet"; continue; fi
+    # A verdict that repeats the last one means the action changed nothing visible: say so.
+    local prev
+    prev=$(cat "${files[@]}" | jq -Rr --arg s "$subject" 'fromjson? // empty
+      | select(.kind == "verdict" and .subject == $s) | .body' 2>/dev/null | tail -n1)
+    if [ -n "$prev" ] && [ "$prev" = "$line" ]; then
+      line="$line; unchanged since the last verdict"
+    fi
     if [ "$dry" = 1 ]; then printf 'would say: %s %s\n' "$subject" "$line"; continue; fi
     say --role checks --kind verdict --subject "$subject" --ref "$ref" --channel "$channel" \
       --body "$line" >/dev/null
@@ -436,7 +476,9 @@ acted() { # a JSON object: the subject of every action the team took, to the tim
   files=("$dir"/*.jsonl)
   shopt -u nullglob
   ((${#files[@]})) || { echo '{}'; return 0; }
-  cat "${files[@]}" | jq -Rc 'fromjson? // empty | select(.kind == "action" and (.subject // "") != "")' |
+  cat "${files[@]}" | jq -Rc 'fromjson? // empty
+      | select((.kind == "say" or .kind == "ask" or .kind == "verdict" or .kind == "action")
+          and (.subject // "") != "")' |
     jq -sc 'group_by(.subject) | map({key: .[0].subject, value: (map(.at) | max)}) | from_entries'
 }
 
@@ -471,34 +513,6 @@ tick() {
   local human_roles from_human=0
   human_roles=$(roster_roles | awk -F'\t' '$4 == "1" { print $1 }')
   if [ -n "$last_role" ] && printf '%s\n' "$human_roles" | grep -qx -- "$last_role"; then from_human=1; fi
-  if [ "$last_kind" = ask ] && [ "$from_human" = 0 ]; then echo "team: waiting for the PO"; return 0; fi
-  local cadence secs cap
-  cadence=$(roster_value cadence); cadence=${cadence:-30m}
-  case $cadence in
-    *s) secs=${cadence%s} ;;
-    *m) secs=$(( ${cadence%m} * 60 )) ;;
-    *h) secs=$(( ${cadence%h} * 3600 )) ;;
-    *d) secs=$(( ${cadence%d} * 86400 )) ;;
-    *) secs=1800 ;;
-  esac
-  # A person who just wrote gets an answer now; the cadence paces the roles, not the PO.
-  if [ "$from_human" = 0 ] && [ -n "$last_at" ]; then
-    local then now
-    then=$(date -u -d "$last_at" +%s 2>/dev/null || echo 0)
-    now=$(date -u +%s)
-    ((now - then >= secs)) || { echo "team: next turn after $cadence"; return 0; }
-  fi
-  # Only a role's own message spends the cap: an action or a verdict is the shell's, and free.
-  cap=$(roster_value turn_cap); cap=${cap:-24}
-  local said=0
-  if ((${#files[@]})); then
-    said=$(cat "${files[@]}" |
-      jq -Rc --arg day "$(date -u +%F)" 'fromjson? // empty
-        | select((.kind == "say" or .kind == "ask") and (.at | startswith($day)))' |
-      grep -c '^' || true)
-    said=${said:-0}
-  fi
-  ((said < cap)) || { echo "team: $cap turns today, stopping"; return 0; }
   local channel=$forced item='' subject= kind= repo= number= why= role=
   if [ "$from_human" = 0 ]; then
     # The agenda, not the model, decides what the turn is about: facts rank the items, and the
@@ -527,10 +541,43 @@ tick() {
     [ -n "$number" ] && kind=pr
     why="the PO wrote in the channel"
   fi
+  if [ "$last_kind" = ask ] && [ "$from_human" = 0 ] && [ "$last_channel" = "$channel" ]; then
+    echo "team: waiting for the PO in $channel"; return 0
+  fi
+  local cadence secs cap
+  cadence=$(roster_value cadence); cadence=${cadence:-30m}
+  case $cadence in
+    *s) secs=${cadence%s} ;;
+    *m) secs=$(( ${cadence%m} * 60 )) ;;
+    *h) secs=$(( ${cadence%h} * 3600 )) ;;
+    *d) secs=$(( ${cadence%d} * 86400 )) ;;
+    *) secs=1800 ;;
+  esac
+  # A person who just wrote gets an answer now; the cadence paces the roles, not the PO.
+  if [ "$from_human" = 0 ] && [ -n "$last_at" ]; then
+    local then now
+    then=$(date -u -d "$last_at" +%s 2>/dev/null || echo 0)
+    now=$(date -u +%s)
+    ((now - then >= secs)) || { echo "team: next turn after $cadence"; return 0; }
+  fi
+  # Only a role's own message spends the cap: an action or a verdict is the shell's, and free.
+  cap=$(roster_value turn_cap); cap=${cap:-24}
+  local said=0
+  if ((${#files[@]})); then
+    said=$(cat "${files[@]}" |
+      jq -Rc --arg day "$(date -u +%F)" 'fromjson? // empty
+        | select((.kind == "say" or .kind == "ask") and (.at | startswith($day)))' |
+      grep -c '^' || true)
+    said=${said:-0}
+  fi
+  ((said < cap)) || { echo "team: $cap turns today, stopping"; return 0; }
   role=$(role_for_item "$subject" "$kind" "$repo" "${number:-0}" 2>/dev/null || true)
   if [ -z "$role" ]; then
     # No role's areas cover it, so take the next one in speaking order.
-    role=$(awk -v last="$last_role" '
+    local spoken
+    spoken=$(cat "$dir/$channel.last" 2>/dev/null || true)
+    [ -n "$spoken" ] || spoken=$last_role
+    role=$(awk -v last="$spoken" '
       /^[[:space:]]*-[[:space:]]*role:/ { r[++n] = $3; next }
       /^[[:space:]]*human:[[:space:]]*true/ { human[r[n]] = 1 }
       END {
@@ -540,6 +587,8 @@ tick() {
       }' "$roster")
   fi
   [ -n "$role" ] || { echo "team: no speaking role in team.yaml"; return 0; }
+  mkdir -p "$dir"
+  printf '%s\n' "$role" >"$dir/$channel.last"
   if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
     printf 'would run: team-turn channel=%s role=%s repo=%s item=%s why=%s\n' \
       "$channel" "$role" "$repo" "$subject" "$why"
@@ -562,6 +611,8 @@ case $cmd in
   tail) tail_ "$@" ;;
   agenda) agenda "$@" ;;
   channel) channel_for "${1:-}" ;;
+  done) done_ "$@" ;;
+  remember) remember_ "$@" ;;
   topic) topic_ "$@" ;;
   verify) verify_ "$@" ;;
   act) act_ "$@" ;;

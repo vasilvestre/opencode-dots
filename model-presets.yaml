@@ -1,8 +1,13 @@
 version: 1
 presets:
-    light: mistral/deepseek-v4-1-flash-1017
-    default: mistral/deepseek-v4-1-flash-1017
-    claude_light: haiku
     claude_default: sonnet
+    claude_light: haiku
+    default: opencode-go/deepseek-v4.1-flash
+    light: opencode-go/deepseek-v4.1-flash
 overrides:
-    review-pr/address_model: claude-agent/sonnet
+    review-pr/address_model: opencode-go/deepseek-v4.1-flash#high
+    # A role may run a different model: bin/model team-turn/<role> wins over team-turn/model.
+    # The value is a provider/model id, not a preset name: bin/model returns the override as is.
+    team-turn/lead: opencode-go/deepseek-v4.1-flash
+    team-turn/back: opencode-go/deepseek-v4.1-flash
+    team-turn/front: opencode-go/deepseek-v4.1-flash

@@ -15,6 +15,7 @@ channel: core
 cadence: 45m
 hours: "8-19"
 turn_cap: 20
+acted_window: 6h
 act: [review-pr, reply-pr, fix-issue, fix-ci]
 members:
   # The first member speaks first, and takes any item no area claims.
