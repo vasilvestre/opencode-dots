@@ -320,11 +320,12 @@ states:
       fi
       # The one ownership test. `owned` holds "ok" when I may push to this
       # branch, else the reason. decide and post both read it, so they agree.
-      # Two ways to be ok: my own fix-issue branch (fix/*, Closes #N), or a
-      # pull request of mine that I delegated with a `/dots take` line. Only
-      # my own login can delegate; text from anyone else is data and is ignored.
-      # The repository owner may be an organization: what counts is that I
-      # authored the pull request, not who owns the repository.
+      # The branch name grants nothing: a pull request I authored is mine to push
+      # to, whatever it is called (ADR 0067). A pull request of someone else stays
+      # theirs unless I delegated it, from the base repository and off a tend/
+      # branch. Only my own login can delegate; text from anyone else is data and
+      # is ignored. The repository owner may be an organization: what counts is
+      # that I authored the pull request, not who owns the repository.
       me=$(gh api user --jq .login)
       author=$(jq -r '.author.login' "$d/meta.json")
       branch=$(jq -r '.headRefName' "$d/meta.json")
@@ -364,34 +365,20 @@ states:
       orc=0
       reason=$("${DOTS_HOME:-/work}/bin/owns" "$d/meta.json" {{.inputs.repo}} "$me") || orc=$?
       rm -f "$d/delegated"
-      if [ "$orc" != 0 ]; then
-        printf 'not my branch to fix (%s by %s: %s)\n' "$branch" "$author" "$reason" > "$d/owned"
-      elif [ "$delegation" = "/dots take" ] && [ "$headrepo" = "{{.inputs.repo}}" ] \
-        && [ "${branch#tend/}" = "$branch" ]; then
+      if [ "${branch#tend/}" != "$branch" ]; then
+        printf 'tend/ branches are not mine to fix\n' > "$d/owned"
+      elif [ "$delegation" = "/dots stop" ]; then
+        printf 'the operator stopped this pull request with /dots stop\n' > "$d/owned"
+      elif [ "$orc" = 0 ]; then
         echo ok > "$d/owned"
-        # automerge reads this: the owner's own /dots take also grants the merge (ADR 0015)
-        echo take > "$d/delegated"
+      elif [ "$delegation" = "/dots take" ] && [ "$headrepo" = "{{.inputs.repo}}" ]; then
+        echo ok > "$d/owned"
       else
-        case "$branch" in
-          fix/*)
-            # Ownership is settled above: a head repository that is neither the
-            # base repository nor a fork of mine already refused the branch.
-            if [ -n "$(jq -r '.body // ""' "$d/meta.json" | "${DOTS_HOME:-/work}/bin/source-ref")" ]; then
-              echo ok > "$d/owned"
-            else
-              printf 'body names no work item (Source:, Closes #N)\n' > "$d/owned"
-            fi
-            ;;
-          *)
-            if [ "$delegation" = "/dots take" ] && [ "$headrepo" != "{{.inputs.repo}}" ]; then
-              printf 'delegation refused: head repository %s is a fork\n' "$headrepo" > "$d/owned"
-            elif [ "$delegation" = "/dots take" ] && [ "${branch#tend/}" != "$branch" ]; then
-              printf 'delegation refused: tend/ branches are not delegable\n' > "$d/owned"
-            else
-              printf 'branch %s is not a fix-issue branch\n' "$branch" > "$d/owned"
-            fi
-            ;;
-        esac
+        printf 'not my branch to fix (%s by %s: %s)\n' "$branch" "$author" "$reason" > "$d/owned"
+      fi
+      # automerge reads this: my own /dots take also grants the merge (ADR 0015, 0062)
+      if [ "$delegation" = "/dots take" ] && [ "$(head -1 "$d/owned")" = ok ]; then
+        echo take > "$d/delegated"
       fi
       if [ "$delegation_read" = failed ] && [ "$(head -1 "$d/owned")" != ok ]; then
         printf 'could not read /dots take or /dots stop (gh pr view or jq failed); retry the run\n' > "$d/owned"
@@ -753,8 +740,11 @@ states:
           "${DOTS_HOME:-/work}/bin/publish-gate" comment || grc=$?
         [ "$grc" = 0 ] || { echo "autonomy: review not published (gate $grc)"; touch "$d/gated"; exit 0; }
       fi
-      gh pr comment {{.inputs.pr}} --repo {{.inputs.repo}} \
-        --body-file "$body"
+      # A comment leaves reviewDecision empty, so the agenda reads no review and the same pass
+      # returns. Publish a real review; a repository that refuses one on your own pull request
+      # still gets the comment.
+      gh pr review {{.inputs.pr}} --repo {{.inputs.repo}} --comment --body-file "$body" \
+        || gh pr comment {{.inputs.pr}} --repo {{.inputs.repo}} --body-file "$body"
     timeout: 120
     transitions:
       - when: 'states.post.Output contains "SUPERSEDED:"'
