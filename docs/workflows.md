@@ -205,7 +205,10 @@ Steps:
    `fix/*` branch), `post` keeps them as `fix.patch` and appends them to the
    comment under "Proposed fix, not pushed", inside a `<details>` diff block cut
    at 60000 bytes. `fetch` writes `owned` once (`ok` or the reason); `decide`
-   and `post` both read it. `notify` then names `fix.patch`.
+   and `post` both read it. `notify` then names `fix.patch`. Ownership is one
+   rule, in `bin/owns` (ADR 0015): the author is me, the branch is not
+   `main`/`master`, and the head repository is the base repository or a fork of
+   mine, so a branch of an organization I write to counts as mine.
 5. `decide` sends a `merge` verdict to `automerge`, a `hold` on a pull request
    `owned` marks `ok` (my own `fix/*` or a delegated one) to `push`, and anything else to `notify`. `push` commits the
    worktree and pushes it, so the next `pr-updated` starts another run, capped

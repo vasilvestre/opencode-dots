@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Decide whether a pull request's branch is mine to write to. One rule, ADR 0015:
+# the author is me, the branch is not main or master, and the head repository is
+# the base repository or a fork of mine. An organization I write to owns the
+# branch, so the head owner alone says nothing.
+#
+#   bin/owns META OWNER/NAME ME        # META: the gh pr view JSON of the pull request
+# Exit 0: mine. 3: not mine, the reason on stdout. 5: the meta does not say.
+set -uo pipefail
+[ $# -eq 3 ] || { echo "usage: bin/owns META OWNER/NAME ME" >&2; exit 2; }
+meta=$1 repo=$2 me=$3
+[ -r "$meta" ] || { echo "cannot read $meta" >&2; exit 5; }
+[ -n "$me" ] || { echo "no login" >&2; exit 5; }
+
+author=$(jq -r '.author.login // empty' "$meta" 2>/dev/null || true)
+branch=$(jq -r '.headRefName // empty' "$meta" 2>/dev/null || true)
+head=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end)) // empty' "$meta" 2>/dev/null || true)
+[ -n "$author" ] && [ -n "$branch" ] && [ -n "$head" ] \
+  || { echo "$meta names no author, branch or head repository" >&2; exit 5; }
+
+[ "$author" = "$me" ] || { printf 'author is %s, not %s\n' "$author" "$me"; exit 3; }
+case $branch in
+  main|master) printf 'refusing %s\n' "$branch"; exit 3 ;;
+esac
+# A fork of mine is mine; so is a branch of the base repository itself, whatever
+# its owner (an organization, usually).
+if [ "${head%%/*}" != "$me" ] && [ "$head" != "$repo" ]; then
+  printf 'branch %s lives in %s, not in %s\n' "$branch" "$head" "$repo"
+  exit 3
+fi
