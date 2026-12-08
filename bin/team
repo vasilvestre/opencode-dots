@@ -10,6 +10,7 @@
 #   bin/team verify [--dry-run]     append a verdict for each action the facts now settle
 #   bin/team act ROLE FILE          start the one action the role is allowed to take
 #   bin/team may-act ROLE WORKFLOW  exit 0 when the roster lets that role start it
+#   bin/team due [CHANNEL]          exit 1 when the roster forbids a turn now (hours, cap, pause)
 #   bin/team tick [CHANNEL]         start one turn on the top agenda item, if one is due
 #   bin/team propose --role R [--subject S] --file F | --body TEXT   a track the team could take
 #   bin/team proposals              every proposal, newest last
@@ -172,6 +173,11 @@ agenda() {
   # An item the team already acted on stays out until it moves again, so the queue drains
   # instead of the same subject coming back every turn.
   acted_json=$(acted)
+  local seen_json='{}'
+  if [ -s "$dir/seen.tsv" ]; then
+    seen_json=$(jq -Rn '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries' \
+      <"$dir/seen.tsv" 2>/dev/null || echo '{}')
+  fi
   mkdir -p "$dir"
   tmp=$dir/.agenda.$$
   : >"$tmp"
@@ -233,9 +239,20 @@ agenda() {
     *d) window=$(( ${window%d} * 86400 )) ;;
     *) window=21600 ;;
   esac
+  # A track the team named is work too: it gets a synthetic subject, so done, topic and act apply.
+  if [ -s "$dir/proposals.jsonl" ]; then
+    local i=0 line
+    while IFS= read -r line; do
+      i=$((i + 1))
+      printf '%s\n' "$line" | jq -c --arg channel "$channel" --argjson n "$i" '
+        {rank: 35, kind: "proposal", repo: "", number: 0, age: 0,
+         subject: ("proposal/" + (.channel // $channel) + "#" + ($n | tostring)),
+         title: .text, why: "the team proposed it"}' >>"$tmp" 2>/dev/null || true
+    done <"$dir/proposals.jsonl"
+  fi
   out=$(jq -sc --argjson limit "$limit" --argjson all "$all" --argjson acted "$acted_json" \
     --argjson now "$(date -u +%s)" --argjson window "$window" --argjson pins "$pins_json" \
-    --argjson done "$done_json" '
+    --argjson done "$done_json" --argjson seen "$seen_json" '
     map(select(.rank > 0))
     | map(select(
         (.subject as $s | ($done | index($s)) == null)
@@ -247,10 +264,9 @@ agenda() {
             | $a == ""
               or ($window > 0 and
                   ($now - (($a | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // 0))) > $window)
-              # The team acted, then the item moved: new commit, new comment, new check run.
-              # shortcut: our own comment moves it too, so a PR reviewed by comment returns;
-              # upgrade when review-pr publishes a review decision instead of a comment.
-              or ((.updated // 0) > ($a | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // $now))
+              # The facts the agenda ranks on changed since the action: CI went red, a review
+              # decision arrived, a label moved. Its own comment changes none of them.
+              or (($seen[.subject] // "") != "" and ($seen[.subject] != .why))
           )
         )
       ))
@@ -495,6 +511,17 @@ act_() {
   if [ -z "$subject" ]; then
     subject=$(jq -r '.actions[0].inputs | [.repo // "", (.pr // .issue // "")] | if .[1] == "" then .[0] else "\(.[0])#\(.[1])" end' "$file")
   fi
+  # What the agenda said about this subject when the team acted. A drain rule must read a fact the
+  # team cannot write: its own comment on a pull request moves updatedAt, but not this verdict.
+  if [ -n "$subject" ]; then
+    local fp
+    fp=$(agenda --json --all --limit 200 2>/dev/null |
+      jq -r --arg s "$subject" '[.[] | select(.subject == $s)][0].why // empty' || true)
+    if [ -n "$fp" ]; then
+      mkdir -p "$dir"
+      printf '%s\t%s\n' "$subject" "$fp" >>"$dir/seen.tsv"
+    fi
+  fi
   if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
     printf 'would run: %s %s\n' "$wf" "${args[*]-}"
     return 0
@@ -534,20 +561,61 @@ acted() { # a JSON object: the subject of every action, to the time it ran
     jq -sc 'group_by(.subject) | map({key: .[0].subject, value: (map(.at) | max)}) | from_entries'
 }
 
+due() { # CHANNEL: exit 1 with the reason when a turn may not start now
+  # The gates used to sit inside tick, so a run started by hand or by a script skipped them:
+  # outside hours, above the day cap, unpaused. Every way into a turn calls this.
+  local channel=${1:-}
+  [ -r "$roster" ] || { echo "team: no team.yaml, nothing to do"; return 1; }
+  if [ -e "$state/pause/all.json" ]; then echo "team: paused"; return 1; fi
+  local hours from to h
+  hours=$(roster_value hours)
+  if [ -n "$hours" ]; then
+    from=${hours%-*}; to=${hours#*-}; h=$(date +%H)
+    if ((10#$h < 10#$from || 10#$h >= 10#$to)); then echo "team: outside $hours"; return 1; fi
+  fi
+  local files=()
+  shopt -s nullglob
+  if [ -n "$channel" ]; then
+    files=("$dir/$channel.jsonl")
+  else
+    files=("$dir"/*.jsonl)
+  fi
+  shopt -u nullglob
+  local last_role= last_kind= last_channel=
+  if ((${#files[@]})) && [ -s "${files[0]}" ]; then
+    IFS=$'\t' read -r last_role last_kind last_channel < <(
+      cat "${files[@]}" | jq -Rc 'fromjson? // empty' |
+        jq -rs 'sort_by(.at) | last | [.role, .kind, .channel] | @tsv')
+  fi
+  local human_roles
+  human_roles=$(roster_roles | awk -F'\t' '$4 == "1" { print $1 }')
+  if [ -n "$channel" ] && [ "$last_kind" = ask ] && [ "$last_channel" = "$channel" ] &&
+    ! printf '%s\n' "$human_roles" | grep -qx -- "$last_role"; then
+    echo "team: waiting for the PO in $channel"; return 1
+  fi
+  # Only a role's own message spends the cap: an action or a verdict is the shell's, and free.
+  local cap said=0
+  cap=$(roster_value turn_cap); cap=${cap:-24}
+  shopt -s nullglob
+  local all=("$dir"/*.jsonl)
+  shopt -u nullglob
+  if ((${#all[@]})); then
+    said=$(cat "${all[@]}" |
+      jq -Rc --arg day "$(date -u +%F)" 'fromjson? // empty
+        | select((.kind == "say" or .kind == "ask") and (.at | startswith($day)))' |
+      grep -c '^' || true)
+    said=${said:-0}
+  fi
+  ((said < cap)) || { echo "team: $cap turns today, stopping"; return 1; }
+  return 0
+}
+
 tick() {
   # One channel name forces single-channel mode: the tick reads and writes only that one.
   # Without it the team runs per subject, and the newest message of any channel sets the pace.
   local forced=${1:-${TEAM_CHANNEL:-}}
-  [ -r "$roster" ] || { echo "team: no team.yaml, nothing to do"; return 0; }
-  if [ -e "$state/pause/all.json" ]; then echo "team: paused"; return 0; fi
-  local hours
-  hours=$(roster_value hours)
-  if [ -n "$hours" ]; then
-    local h from to
-    h=$(date +%H); h=$((10#$h))
-    from=${hours%-*}; to=${hours#*-}
-    if ((h < 10#$from || h >= 10#$to)); then echo "team: outside $hours"; return 0; fi
-  fi
+  # Pause, hours and the day cap: the same gate a run started by hand must pass.
+  due "" || return 0
   local files=()
   if [ -n "$forced" ]; then
     [ -s "$dir/$forced.jsonl" ] && files=("$dir/$forced.jsonl")
@@ -593,10 +661,8 @@ tick() {
     [ -n "$number" ] && kind=pr
     why="the PO wrote in the channel"
   fi
-  if [ "$last_kind" = ask ] && [ "$from_human" = 0 ] && [ "$last_channel" = "$channel" ]; then
-    echo "team: waiting for the PO in $channel"; return 0
-  fi
-  local cadence secs cap
+  if [ "$from_human" = 0 ]; then due "$channel" || return 0; fi
+  local cadence secs
   cadence=$(roster_value cadence); cadence=${cadence:-30m}
   case $cadence in
     *s) secs=${cadence%s} ;;
@@ -612,17 +678,6 @@ tick() {
     now=$(date -u +%s)
     ((now - then >= secs)) || { echo "team: next turn after $cadence"; return 0; }
   fi
-  # Only a role's own message spends the cap: an action or a verdict is the shell's, and free.
-  cap=$(roster_value turn_cap); cap=${cap:-24}
-  local said=0
-  if ((${#files[@]})); then
-    said=$(cat "${files[@]}" |
-      jq -Rc --arg day "$(date -u +%F)" 'fromjson? // empty
-        | select((.kind == "say" or .kind == "ask") and (.at | startswith($day)))' |
-      grep -c '^' || true)
-    said=${said:-0}
-  fi
-  ((said < cap)) || { echo "team: $cap turns today, stopping"; return 0; }
   role=$(role_for_item "$subject" "$kind" "$repo" "${number:-0}" 2>/dev/null || true)
   if [ -z "$role" ]; then
     # No role's areas cover it, so take the next one in speaking order.
@@ -702,6 +757,7 @@ case $cmd in
   verify) verify_ "$@" ;;
   act) act_ "$@" ;;
   may-act) may_act "${1:?team may-act: needs a role}" "${2:?team may-act: needs a workflow}" && echo yes ;;
+  due) due "${1:-}" ;;
   tick) tick "$@" ;;
   channels) channels ;;
   ledger) ledger_ "$@" ;;

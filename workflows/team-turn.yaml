@@ -58,7 +58,17 @@ inputs:
       pattern: '^[A-Za-z0-9 ,:._/#()-]*$'
 
 states:
-  initial: pick_model
+  initial: gate
+
+  # The roster is a policy, not advice: a run started by hand or by a script meets the same
+  # hours, pause and day cap as one the tick starts, or it stops here.
+  gate:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/team" due "{{.inputs.channel}}"
+    timeout: 30
+    on_success: pick_model
+    on_failure: error
 
   pick_model:
     type: step

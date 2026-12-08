@@ -18,7 +18,7 @@ version: 1
 team: test
 channel: core
 cadence: 1m
-turn_cap: 3
+turn_cap: 100
 act: [review-pr, fix-ci]
 members:
   - role: lead
@@ -145,7 +145,10 @@ esac
 # A subject the team already acted on stays quiet, so the queue drains.
 team say --channel w-acme-webapp-7 --role back --kind action --subject acme/webapp#7 --ref run-1 "started fix-ci" >/dev/null
 out=$(team agenda)
-[ -z "$out" ] && ok "an item acted on is out of the agenda" || ko "an item acted on is out of the agenda ($out)"
+case $out in
+  *acme/webapp#7*) ko "an item acted on is out of the agenda ($out)" ;;
+  *) ok "an item acted on is out of the agenda" ;;
+esac
 out=$(team agenda --all)
 [ -n "$out" ] && ok "--all still shows it" || ko "--all still shows it"
 
@@ -167,8 +170,15 @@ case $out in
   *) ko "tick answers the PO ($out)" ;;
 esac
 
-# An empty agenda costs nothing: no turn, no message.
+# With nothing from GitHub, the team takes one of its own proposals: a named track is work.
 echo '[]' >"$work/empty.json"
+out=$(TEAM_AGENDA_FIXTURE=$work/empty.json team tick quiet)
+case $out in
+  *"item=proposal/"*) ok "an idle team takes its own proposal" ;;
+  *) ko "an idle team takes its own proposal ($out)" ;;
+esac
+# With no proposal either, the agenda is empty and the turn does not start.
+rm -f "$STATE_DIR/team/proposals.jsonl"
 out=$(TEAM_AGENDA_FIXTURE=$work/empty.json team tick quiet)
 case $out in
   *"nothing on the agenda"*) ok "an empty agenda starts no turn" ;;
@@ -180,5 +190,18 @@ esac
 if team say --role Back --kind say "shout" >/dev/null 2>&1; then ko "role must be a lowercase word"; else ok "role must be a lowercase word"; fi
 if team say --role lead --kind shout "loud" >/dev/null 2>&1; then ko "unknown kind refused"; else ok "unknown kind refused"; fi
 if team say --role lead --kind say "   " >/dev/null 2>&1; then ko "empty message refused"; else ok "empty message refused"; fi
+
+
+# Every way into a turn runs the gate, not only tick.
+sed -i.bak 's/^turn_cap: 100/turn_cap: 0/' "$work/team.yaml"
+out=$(team due)
+case $out in
+  *"0 turns today"*) ok "due holds the day cap" ;;
+  *) ko "due holds the day cap ($out)" ;;
+esac
+if team due >/dev/null 2>&1; then ko "due refuses above the cap"; else ok "due refuses above the cap"; fi
+mv "$work/team.yaml.bak" "$work/team.yaml"
+team due >/dev/null 2>&1 && ok "due allows under the cap" || ko "due allows under the cap"
+grep -q 'team" due' "$root/workflows/team-turn.yaml" && ok "the turn runs the gate first" || ko "the turn runs the gate first"
 
 exit "$fail"
