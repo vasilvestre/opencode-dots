@@ -55,7 +55,7 @@ type Session struct {
 // queries differ between opencode's schemas: v1 keeps sessions in session, message and part;
 // v2 (opencode 2.x) in session_v2, session_message and session_part, and leaves v1 frozen.
 type queries struct {
-	sessions, tools, replies string
+	sessions, tools, replies, messages, parts string
 }
 
 var (
@@ -69,6 +69,14 @@ var (
 		from part where session_id = ? and json_extract(data,'$.type') = 'tool'`,
 		replies: `select json_extract(data,'$.time.created'), json_extract(data,'$.time.completed')
 		from message where session_id = ? and json_extract(data,'$.role') = 'assistant'`,
+		messages: `select id, coalesce(json_extract(data,'$.role'),''),
+		coalesce(json_extract(data,'$.time.created'),0), coalesce(json_extract(data,'$.text'),'')
+		from message where session_id = ? order by time_created, id`,
+		parts: `select message_id, coalesce(json_extract(data,'$.type'),''),
+		coalesce(json_extract(data,'$.text'),''), coalesce(json_extract(data,'$.tool'),''),
+		coalesce(json_extract(data,'$.state.title'),''), coalesce(json_extract(data,'$.state.status'),'')
+		from part where session_id = ? and json_extract(data,'$.type') in ('text','tool')
+		order by message_id, id`,
 	}
 	v2 = queries{
 		sessions: `select id, coalesce(title,''), directory, coalesce(agent,''), coalesce(model,''),
@@ -80,6 +88,13 @@ var (
 		from session_part where session_id = ? and type = 'tool'`,
 		replies: `select json_extract(data,'$.time.created'), json_extract(data,'$.time.completed')
 		from session_message where session_id = ? and type = 'assistant'`,
+		messages: `select id, type, time_created, coalesce(json_extract(data,'$.text'),'')
+		from session_message where session_id = ? order by seq`,
+		parts: `select message_id, type, coalesce(json_extract(data,'$.text'),''),
+		coalesce(json_extract(data,'$.name'),''), coalesce(json_extract(data,'$.state.title'),''),
+		coalesce(json_extract(data,'$.state.status'),'')
+		from session_part where session_id = ? and type in ('text','tool')
+		order by message_id, ordinal`,
 	}
 )
 

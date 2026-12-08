@@ -69,15 +69,16 @@ type artifacts struct {
 // item is a pull request or an issue a run touched, as GitHub last described it (bin/pr-states writes
 // state/items/*.json). It gives the real state to an item no review or reply artifact describes.
 type item struct {
-	Repo   string `json:"repo"`
-	Num    string `json:"num"`
-	Kind   string `json:"kind"` // pr or issue
-	State  string `json:"state"`
-	Title  string `json:"title"`
-	Author string `json:"author"`
-	URL    string `json:"url"`
+	Repo   string   `json:"repo"`
+	Num    string   `json:"num"`
+	Kind   string   `json:"kind"` // pr or issue
+	State  string   `json:"state"`
+	Title  string   `json:"title"`
+	Author string   `json:"author"`
+	URL    string   `json:"url"`
 	Closes []string `json:"closes,omitempty"` // issue numbers the pull request closes
-	Head   string `json:"head,omitempty"` // the pull request's head commit, which a review is keyed on
+	Head   string   `json:"head,omitempty"`   // the pull request's head commit, which a review is keyed on
+	Checks string   `json:"checks,omitempty"` // failing, pending, passing, or empty when no check ran
 }
 
 type ghEntry struct {
