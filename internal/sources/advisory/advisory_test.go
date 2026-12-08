@@ -58,6 +58,19 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// Packagist names a source file after the advisory path. The id is still structured.
+func TestAGitHubIDInsideAPathIsFound(t *testing.T) {
+	a := Adapter{Repo: "acme/app"}
+	raw := []byte(`{"advisories":{"acme/http":[{"advisoryId":"PKSA-17pz-5sr9-gx5v","packageName":"acme/http","affectedVersions":">=1.0.0,<1.4.2","title":"t","cve":null,"link":"https://github.com/acme/http/security/advisories/GHSA-69fx-fc4h-wm83","sources":[{"name":"FriendsOfPHP/security-advisories","remoteId":"acme/http/GHSA-69fx-fc4h-wm83.yaml"}],"severity":null}]}}`)
+	envs, err := a.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(envs) != 1 || envs[0].Ref != "advisory:GHSA-69fx-fc4h-wm83@acme/app" {
+		t.Fatalf("envelopes = %+v", envs)
+	}
+}
+
 // The title is hostile text: it is carried as data and never read for a reference.
 func TestTitleIsData(t *testing.T) {
 	envs, _ := Adapter{Repo: "acme/app"}.Parse(fixture(t, "audit.json"))

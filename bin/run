@@ -34,7 +34,7 @@ for pair in "${args[@]:1}"; do
   [[ $pair == *=* ]] || { echo "run: not key=value: $pair" >&2; exit 2; }
   key=${pair%%=*}
   case "$key" in
-    repo|pr|issue|sha|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|upstream) ;;
+    repo|pr|issue|sha|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|upstream|advisory|provider) ;;
     *) echo "run: unknown input: $key (see docs/workflows.md)" >&2; exit 2 ;;
   esac
   # An agent that reads a workflow's documentation can mistake prose for an input and post it.

@@ -94,6 +94,8 @@ repos:
     use: [managed]
     checkout: /home/you/projects/your-repo   # workflows reuse it instead of cloning
     sync: true                               # bin/sync fast-forwards that checkout
+    advisories: true                         # bin/advisories audits composer.lock; bin/advisory-take
+                                             # runs fix-advisory on each open advisory (docs/advisories.md)
 
   # Another repository, reviewed by Claude Code instead of opencode (set
   # DOT_CLAUDE with `make configure` first). A false switches a profile key off.
