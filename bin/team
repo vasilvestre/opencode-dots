@@ -11,6 +11,8 @@
 #   bin/team act ROLE FILE          start the one action the role is allowed to take
 #   bin/team may-act ROLE WORKFLOW  exit 0 when the roster lets that role start it
 #   bin/team tick [CHANNEL]         start one turn on the top agenda item, if one is due
+#   bin/team propose --role R [--subject S] --file F | --body TEXT   a track the team could take
+#   bin/team proposals              every proposal, newest last
 #   bin/team ledger [--since ISO]   what the team produced, per role and per action
 #   bin/team channels               list the channels with a message
 #
@@ -72,6 +74,42 @@ remember_() { # TEXT: a rule every turn reads, kept with the date
   mkdir -p "$dir"
   printf -- '- %s (%s)\n' "$text" "$(date -u +%F)" >>"$dir/rules.md"
   printf 'rule: %s\n' "$text"
+}
+
+propose_() { # a track worth taking, beyond the item of this turn
+  local channel= role='' subject='' text=''
+  while (($#)); do
+    case $1 in
+      --channel) channel=${2:?team propose: --channel needs a name}; shift 2 ;;
+      --role) role=${2:?team propose: --role needs a name}; shift 2 ;;
+      --subject) subject=${2-}; shift 2 ;;
+      --file) text=$(cat "${2:?team propose: --file needs a path}"); shift 2 ;;
+      --body) text=${2:?team propose: --body needs a text}; shift 2 ;;
+      *) echo "team propose: unexpected $1" >&2; exit 2 ;;
+    esac
+  done
+  [ -n "$role" ] || { echo "team propose: needs a role" >&2; exit 2; }
+  [[ $role =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "team propose: $role is not a role" >&2; exit 2; }
+  channel=${channel:-$(default_channel)}; channel=${channel:-core}
+  text=$(printf '%s' "$text" | sed -e 's/[[:space:]]*$//')
+  [ -n "$text" ] || { echo "team propose: empty proposal" >&2; exit 2; }
+  # A proposal has no OWNER/REPO#N, so it cannot be an agenda item: every team command keys on
+  # a subject. It is listed instead, and every turn reads the list (collect copies the file).
+  mkdir -p "$dir"
+  line=$(jq -nc --arg at "$(date -u +%FT%TZ)" --arg channel "$channel" --arg role "$role" \
+    --arg subject "$subject" --arg text "$text" \
+    '{at: $at, channel: $channel, role: $role, subject: $subject, text: $text}')
+  (
+    flock -x 9
+    printf '%s\n' "$line" >&9
+  ) 9>>"$dir/proposals.jsonl"
+  printf 'propose: %s\n' "$text"
+}
+
+proposals() {
+  local f=$dir/proposals.jsonl
+  [ -s "$f" ] || { echo "team: no proposal yet"; return 0; }
+  jq -r '[.at, .role, .subject, .text] | @tsv' "$f"
 }
 
 done_list() { # every subject a person closed, one per line
@@ -165,6 +203,7 @@ agenda() {
                  + (if $age > 10 then 10 else $age end)
                  + (if $topic != "" and $topic == $subject then 40 else 0 end),
            kind: "pr", repo: $repo, number: .number, subject: $subject, title: .title, age: $age,
+           updated: (.updatedAt | fromdateiso8601),
            why: (if $red > 0 then "CI red, \($red) failed"
                  elif .reviewDecision == "CHANGES_REQUESTED" then "review asked for changes"
                  else "CI green, no review yet" end)}
@@ -180,6 +219,7 @@ agenda() {
                  + (if $age > 10 then 10 else $age end)
                  + (if $topic != "" and $topic == $subject then 40 else 0 end),
            kind: "issue", repo: $repo, number: .number, subject: $subject, title: .title, age: $age,
+           updated: (.updatedAt | fromdateiso8601),
            why: (if $labels == "" then "open issue, no label" else "open issue, labels: " + $labels end)}
       ' >>"$tmp" 2>/dev/null || true
   done < <(printf '%s\n' "$repos")
@@ -199,11 +239,21 @@ agenda() {
     map(select(.rank > 0))
     | map(select(
         (.subject as $s | ($done | index($s)) == null)
-        and ($all == 1
-        or ($acted[.subject] // "") == ""
-        or ($window > 0 and
-            ($now - (($acted[.subject] | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // 0))) > $window)
-        or ((.subject as $s | $pins | index($s)) != null))))
+        and (
+          $all == 1
+          or (.subject as $s | $pins | index($s) != null)
+          or (
+            ($acted[.subject] // "") as $a
+            | $a == ""
+              or ($window > 0 and
+                  ($now - (($a | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // 0))) > $window)
+              # The team acted, then the item moved: new commit, new comment, new check run.
+              # shortcut: our own comment moves it too, so a PR reviewed by comment returns;
+              # upgrade when review-pr publishes a review decision instead of a comment.
+              or ((.updated // 0) > ($a | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // $now))
+          )
+        )
+      ))
     | sort_by(-.rank, -.age)
     | .[:$limit]' "$tmp" 2>/dev/null || echo '[]')
   rm -f "$tmp"
@@ -471,15 +521,16 @@ channel_for() { # SUBJECT: the channel of one work item, or `core` when there is
   printf 'w-%s-%s\n' "$slug" "$number"
 }
 
-acted() { # a JSON object: the subject of every action the team took, to the time it took it
+acted() { # a JSON object: the subject of every action, to the time it ran
+  # A message is not a state change. Only a dispatched action hides its subject, and only until
+  # the item moves again (the agenda compares updatedAt with this time).
   local files=()
   shopt -s nullglob
   files=("$dir"/*.jsonl)
   shopt -u nullglob
   ((${#files[@]})) || { echo '{}'; return 0; }
   cat "${files[@]}" | jq -Rc 'fromjson? // empty
-      | select((.kind == "say" or .kind == "ask" or .kind == "verdict" or .kind == "action")
-          and (.subject // "") != "")' |
+      | select(.kind == "action" and (.subject // "") != "")' |
     jq -sc 'group_by(.subject) | map({key: .[0].subject, value: (map(.at) | max)}) | from_entries'
 }
 
@@ -654,6 +705,8 @@ case $cmd in
   tick) tick "$@" ;;
   channels) channels ;;
   ledger) ledger_ "$@" ;;
+  propose) propose_ "$@" ;;
+  proposals) proposals ;;
   ''|-h|--help|help) usage ;;
   *) echo "team: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
 esac

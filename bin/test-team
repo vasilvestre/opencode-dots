@@ -57,6 +57,16 @@ for i in $(seq 1 10); do team say --role back --kind say "concurrent $i" >/dev/n
 wait
 lines=$(wc -l <"$STATE_DIR/team/core.jsonl")
 [ "$lines" = 12 ] && ok "concurrent appends" || ko "concurrent appends ($lines)"
+# Talk must not drain the agenda: only a dispatched action does.
+team say --channel drain --role lead --kind say --subject acme/webapp#7 "talk only" >/dev/null
+out=$(team agenda)
+[ -n "$out" ] && ok "a say is not an action" || ko "a say is not an action"
+
+# A PROPOSE line becomes a proposal, and the list reads back.
+team propose --channel drain --role front --body "the page should show the agenda" >/dev/null
+team proposals | grep -q 'the page should show the agenda' && ok "a proposal is kept" || ko "a proposal is kept"
+team propose --role front --body "" 2>/dev/null && ko "an empty proposal is refused" || ok "an empty proposal is refused"
+
 # The ledger must read the lines the turns wrote, not a fixed shape.
 team ledger | grep -q '^ROLE' && ok "ledger prints its header" || ko "ledger prints its header"
 team ledger | grep -q "$(printf 'lead\t')" && ok "ledger counts a role" || ko "ledger counts a role"
