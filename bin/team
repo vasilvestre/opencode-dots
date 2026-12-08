@@ -408,7 +408,8 @@ tick() {
     *d) secs=$(( ${cadence%d} * 86400 )) ;;
     *) secs=1800 ;;
   esac
-  if [ -n "$last_at" ]; then
+  # A person who just wrote gets an answer now; the cadence paces the roles, not the PO.
+  if [ "$from_human" = 0 ] && [ -n "$last_at" ]; then
     local then now
     then=$(date -u -d "$last_at" +%s 2>/dev/null || echo 0)
     now=$(date -u +%s)
