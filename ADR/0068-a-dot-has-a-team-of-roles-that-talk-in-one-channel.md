@@ -1,4 +1,4 @@
-# 0067. A dot has a team of roles that talk in one channel
+# 0068. A dot has a team of roles that talk in one channel
 
 - Status: proposed
 - Date: 2026-12-08
