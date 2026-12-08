@@ -97,6 +97,17 @@ func TestToggleOffAProfileKeyWritesFalse(t *testing.T) {
 	}
 }
 
+func TestRebaseIsASwitchLikeTheOthers(t *testing.T) {
+	out := patch(t, sampleRepos, reposPatch{Repo: "acme/plain", Key: "rebase", Value: true})
+	if !strings.Contains(out, "rebase: true") {
+		t.Fatalf("rebase not written:\n%s", out)
+	}
+	back := patch(t, out, reposPatch{Repo: "acme/plain", Key: "rebase", Value: false})
+	if strings.Contains(back, "rebase") {
+		t.Fatalf("rebase not removed:\n%s", back)
+	}
+}
+
 func TestToggleOffOwnKeyRemovesIt(t *testing.T) {
 	out := patch(t, sampleRepos, reposPatch{Repo: "acme/plain", Key: "reply", Value: false})
 	if rowOf(t, out, "acme/plain").Features["reply"].On {
