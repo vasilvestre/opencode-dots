@@ -35,6 +35,11 @@ A dot may have a team, declared in `team.yaml` at the repository root (copy `tea
    under `flock`, read by the dashboard. It is not a database table and not a hub topic. A message is
    `{at, channel, role, kind, subject, ref, body}`. The kinds are `say`, `verdict`, `ask`, `note`, `action`.
 
+   **One subject, one channel.** A conversation about a work item gets the channel its subject names,
+   `w-<owner>-<repo>-<n>`, so a turn reads and writes only what concerns its item; everything without a
+   subject lands in `core`. A separate lock file was tried and dropped: both writers lock the channel file
+   itself, which is what the dashboard already did.
+
 3. **A turn is one workflow**, `workflows/team-turn.yaml`, started by `bin/team tick` from one line of
    `deploy/tick/<role>.tasks`. The role reads the last forty messages and the open pull requests, then writes
    two files: `say.md` (one message) and `act.json` (at most one action). A shell step posts the message and
@@ -53,6 +58,11 @@ A dot may have a team, declared in `team.yaml` at the repository root (copy `tea
    This is the point of the record: a model that rarely delegates still speaks on the right item, because no
    model picked it. Measured on opencode, some models delegate freely and others almost never; the harness
    must not depend on which one runs.
+
+   **The queue drains.** A subject the team acted on is out of the agenda for `acted_window` (six hours by
+   default). Without it the team reviewed the same pull request every turn: its own review comment moved
+   `updatedAt`, so the item looked untouched, and the reason stayed "no review yet" after a review had run.
+   A person forces one back by pinning it.
 
 5. **The topic is what the channel is about now**, the subject of the last message that names one, or the
    subject pinned with `bin/team topic OWNER/REPO#N`. A turn answers the person when the last message is from
@@ -77,6 +87,8 @@ A dot may have a team, declared in `team.yaml` at the repository root (copy `tea
   no item exits on the host, before any agent runs, and the verification pass costs nothing.
 - Routing lives in the shell, so the quality of the team does not depend on how willing the model is to
   delegate. The model spends its tokens on one item, with the evidence already gathered.
+- The channel a turn cannot see is also a channel it cannot repeat: three roles in one log kept answering
+  the same subject, each one restating the previous message.
 - The agenda needs a GitHub token that can read the repositories of the roster, and one call per item per
   turn. `bin/team agenda` is the cost of knowing what to do, and it is a `gh` call, not a model call.
 - The team cannot outvote the owner. An `ask` stops the channel until the PO answers, and the PO answers

@@ -777,6 +777,8 @@ export default {
   "nav.team": "Team",
   "team.what_the_roles_said": "What the roles said to each other, oldest first. A message is data for the next role, never an order.",
   "team.which_period": "Period",
+  "team.which_channel": "Channel",
+  "team.all_channels": "All channels",
   "team.period_today": "Today",
   "team.period_24h": "Last 24 hours",
   "team.period_7d": "Last 7 days",

@@ -10,8 +10,9 @@ is a workflow, and the shell steps keep every side effect behind the publish gat
 1. `bin/tick` runs the task line `team 15m 120 bin/team tick`.
 2. `bin/team agenda` ranks the open work from facts: a red check, a review that asked for changes, a green
    pull request nobody reviewed, an open issue. The shell does this, with no model involved.
-3. `bin/team tick` checks the roster, the channel and the cadence, then starts `workflows/team-turn.yaml` on
-   the top item, for the role whose `areas` cover the files that item touches.
+3. `bin/team tick` checks the roster, the channels and the cadence, then starts
+   `workflows/team-turn.yaml` on the top item, for the role whose `areas` cover the files that item touches.
+   The turn reads and writes the channel of that item, never a shared log.
 4. The role reads the last forty messages, the open pull requests, and its item with the reason it ranks
    first. It writes `say.md` and `act.json`. A shell step posts the message, records the action, and starts
    at most one workflow the roster allows.
@@ -36,6 +37,7 @@ channel: core
 cadence: 45m       # shortest time between two turns
 hours: "8-19"      # local hours when a turn may start, empty for always
 turn_cap: 20       # messages per day, the cost leash
+acted_window: 6h   # a subject the team acted on stays quiet this long
 act: [review-pr, reply-pr, fix-issue, fix-ci]   # what any role may start
 members:
   - role: lead
@@ -72,6 +74,7 @@ The shell ranks the work, so a model that rarely delegates still speaks on the r
 
 ```bash
 bin/team agenda                 # rank, item, reason, title
+bin/team agenda --all           # including what the team already handled
 bin/team agenda --json --limit 5
 ```
 
@@ -91,8 +94,29 @@ A draft is not work yet, and an item with nothing to do is not listed. The role 
 `areas` match the files the item touches, so a dashboard pull request goes to `front` and a query change
 goes to `back`, whatever the order of the roster.
 
-The topic is what the channel is about now: the subject of the last message that names one, or the subject
-you pin.
+### One channel per subject
+
+A channel holds one conversation, and a conversation with a subject gets its own channel named after it:
+`vasilvestre/opencode-dots#114` lives in `w-vasilvestre-opencode-dots-114`. Everything without a subject
+lands in `core`. A turn reads its channel, writes its channel, and sees nothing of the others, so a
+discussion about one work item cannot be buried under another.
+
+```bash
+bin/team channel vasilvestre/opencode-dots#114   # the channel that subject uses
+bin/team channels                                # the channels with a message
+```
+
+The Team page shows a channel selector, "all channels" being the whole day.
+
+### The queue drains
+
+A subject the team acted on stays out of the agenda for `acted_window`, six hours by default. That is what
+stops the same pull request coming back every turn: the review it received moved the pull request, so
+`updatedAt` cannot tell "the team handled it" from "somebody touched it". Pin the subject, or pass
+`--all`, to see it again before the window ends.
+
+The topic is what the channel is about now: the subject of the last message that says something, or the
+subject you pin. An action or a verdict carries a subject too, and neither sets the topic.
 
 ```bash
 bin/team topic                            # what the channel is about

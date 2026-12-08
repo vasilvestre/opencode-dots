@@ -48,6 +48,9 @@ type teamRoster struct {
 
 var teamNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,20}$`)
 
+// A channel is named after its subject (w-owner-repo-n), so it is longer than a role name.
+var teamChannelRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,60}$`)
+
 // teamChat reads the channel: what the roles said, oldest first, for one period.
 func (d *dash) teamChat(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -64,7 +67,7 @@ func (d *dash) teamChat(w http.ResponseWriter, r *http.Request) {
 	if msgs == nil {
 		msgs = []teamMessage{}
 	}
-	writeJSON(w, map[string]any{"messages": msgs, "roster": d.readRoster()})
+	writeJSON(w, map[string]any{"messages": msgs, "roster": d.readRoster(), "channels": d.teamChannels()})
 }
 
 // teamSay is the owner writing into the channel as the PO, from the page. The
@@ -99,7 +102,7 @@ func (d *dash) teamSay(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Body = strings.TrimSpace(in.Body)
 	var bad []string
-	if !teamNameRE.MatchString(in.Channel) {
+	if !teamChannelRE.MatchString(in.Channel) {
 		bad = append(bad, "channel")
 	}
 	if !teamNameRE.MatchString(in.Role) {
@@ -148,6 +151,28 @@ func (d *dash) readRoster() teamRoster {
 	}
 	_ = yaml.Unmarshal(b, &r)
 	return r
+}
+
+// teamChannels lists the channels with a message, one file per subject, so the page can offer
+// them. `core` comes first: it is where a conversation without a subject lands.
+func (d *dash) teamChannels() []string {
+	out := []string{"core"}
+	entries, err := os.ReadDir(filepath.Join(d.state, "team"))
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".jsonl") {
+			continue
+		}
+		ch := strings.TrimSuffix(name, ".jsonl")
+		if ch != "core" {
+			out = append(out, ch)
+		}
+	}
+	sort.Strings(out[1:])
+	return out
 }
 
 // readTeamMessages reads the JSONL of one channel, or of every channel. A line

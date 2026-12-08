@@ -123,6 +123,28 @@ case $out in
   *) ko "tick takes the top agenda item ($out)" ;;
 esac
 
+# One subject, one channel: a turn writes where the item lives.
+[ "$(team channel acme/webapp#7)" = w-acme-webapp-7 ] && ok "a subject has its channel" \
+  || ko "a subject has its channel ($(team channel acme/webapp#7))"
+[ "$(team channel "")" = core ] && ok "no subject means core" || ko "no subject means core"
+
+# A subject the team already acted on stays quiet, so the queue drains.
+team say --channel w-acme-webapp-7 --role back --kind action --subject acme/webapp#7 --ref run-1 "started fix-ci" >/dev/null
+out=$(team agenda)
+[ -z "$out" ] && ok "an item acted on is out of the agenda" || ko "an item acted on is out of the agenda ($out)"
+out=$(team agenda --all)
+[ -n "$out" ] && ok "--all still shows it" || ko "--all still shows it"
+
+# The shell's own action line carries a subject, and is not the topic of the channel.
+out=$(TEAM_CHANNEL=w-acme-webapp-7 team topic)
+[ -z "$out" ] && ok "an action line is not the topic" || ko "an action line is not the topic ($out)"
+
+# A person can still force a handled item back, by pinning it.
+TEAM_CHANNEL=w-acme-webapp-7 team topic acme/webapp#7 >/dev/null
+out=$(team agenda)
+[ -n "$out" ] && ok "a pinned item comes back" || ko "a pinned item comes back"
+TEAM_CHANNEL=w-acme-webapp-7 team topic clear >/dev/null
+
 # A question from the human role is not a stop: the turn answers it.
 team say --channel answered --role po --kind ask "did review-pr start?" >/dev/null
 out=$(team tick answered)
