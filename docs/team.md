@@ -121,6 +121,17 @@ file is gitignored and the tree check cannot see it.
 Each role can run a different model: `bin/model team-turn/<role>` wins over `team-turn/model`, so
 `model-presets.yaml` can say the lead reasons and the back reads code.
 
+### The team can propose
+
+A role that sees a track worth taking writes it under `PROPOSE:` in its message. `record` files each
+line with `bin/team propose`, and every later turn reads the list. A proposal has no `owner/repo#n`, so
+it cannot be an agenda item: every team command keys on that subject. It is a list you read, not a queue
+that runs.
+
+```bash
+bin/team proposals              # every proposal, newest last
+```
+
 ### Does the team pull its weight
 
 `bin/team ledger` counts what each role produced, and lists every action with the verdict it earned:
@@ -136,11 +147,12 @@ it to a date.
 
 ### The queue drains
 
-A subject the team examined stays out of the agenda for `acted_window`, six hours by default. A turn
-that speaks without dispatching counts as examined. That is what
-stops the same pull request coming back every turn: the review it received moved the pull request, so
-`updatedAt` cannot tell "the team handled it" from "somebody touched it". Pin the subject, or pass
-`--all`, to see it again before the window ends.
+Only a dispatched action takes a subject out of the agenda. Talk does not: a role that writes about a
+pull request leaves it on the list, so nothing is lost because somebody mentioned it.
+
+An acted subject stays out until one of three things happens: the item moves (`updatedAt` newer than
+the action), the window `acted_window` expires (six hours by default), or you pin the subject. Without
+that window a subject nobody ever moves again would sit on the list forever.
 
 A subject you closed stays out for good: `bin/team done owner/repo#123`.
 

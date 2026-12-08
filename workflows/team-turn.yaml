@@ -88,6 +88,9 @@ states:
       if [ -r "${STATE_DIR:-/state}/team/rules.md" ]; then
         cp "${STATE_DIR:-/state}/team/rules.md" "$d/rules.md"
       fi
+      if [ -s "${STATE_DIR:-/state}/team/proposals.jsonl" ]; then
+        cp "${STATE_DIR:-/state}/team/proposals.jsonl" "$d/proposals.jsonl"
+      fi
       # Every workflow this pack offers, so a role can name one the roster does not allow yet
       # instead of guessing what exists.
       ls "${DOTS_HOME:-/work}/workflows" 2>/dev/null | sed 's/\.yaml$//' > "$d/workflows.txt" || :
@@ -165,9 +168,17 @@ states:
       fi
       kind=$(awk 'NR==1 && /^KIND:/ { sub(/^KIND:[ \t]*/, ""); print }' "$d/say.md")
       subject=$(awk 'NR<=2 && /^SUBJECT:/ { sub(/^SUBJECT:[ \t]*/, ""); print }' "$d/say.md")
-      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } { print }' "$d/say.md" > "$d/body.md"
+      awk '/^PROPOSE:/ { sub(/^PROPOSE:[ \t]*/, ""); print }' "$d/say.md" > "$d/proposals.txt"
+      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } /^PROPOSE:/ { next } { print }' \
+        "$d/say.md" > "$d/body.md"
       "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
         --kind "${kind:-say}" --subject "$subject" --file "$d/body.md"
+      while IFS= read -r track; do
+        [ -n "$track" ] || continue
+        "${DOTS_HOME:-/work}/bin/team" propose --channel "{{.inputs.channel}}" \
+          --role "{{.inputs.role}}" --subject "$subject" --body "$track" ||
+          echo "team-turn: the proposal was refused, the message stands"
+      done < "$d/proposals.txt"
       if [ -s "$d/act.json" ]; then
         "${DOTS_HOME:-/work}/bin/team" act "{{.inputs.role}}" "$d/act.json" ||
           echo "team-turn: the action was refused, the message stands"

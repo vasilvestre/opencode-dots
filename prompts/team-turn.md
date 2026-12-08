@@ -103,3 +103,7 @@ strings, without spaces.
   should do it.
 - A conclusion worth keeping, beyond this item, goes in your message under `RULE:` on its own line.
   A person records it with `bin/team remember`; nothing you write changes the roster.
+- A track the team could take next, beyond this item, goes under `PROPOSE:` on its own line: one
+  sentence, with the file or the measure that would settle it. The shell files it, and every later
+  turn reads the list at `{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/proposals.jsonl`.
+  A proposal with no evidence behind it is noise, so give the reason.
