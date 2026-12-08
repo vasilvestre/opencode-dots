@@ -76,6 +76,7 @@ your mind by writing a new one that supersedes it.
 | [0066](0066-purge-of-a-person-deletes-the-runs-that-name-them.md) | A purge of a person deletes the runs that name them | proposed | 2026-12-03 |
 | [0067](0067-a-pull-request-i-authored-is-mine.md) | A pull request I authored is mine to push to | proposed | 2026-12-08 |
 | [0068](0068-a-dot-has-a-team-of-roles-that-talk-in-one-channel.md) | A dot has a team of roles that talk in one channel | proposed | 2026-12-08 |
+| [0069](0069-a-second-team-studies-the-first.md) | A second team studies the first | proposed | 2026-12-08 |
 
 ## When to write one
 

@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# The research team (docs/team.md): a second roster that watches the main team and tries to
+# break the explanations that team gives for its own behaviour. It writes into the same channel
+# store as the main team, one channel per theory, so the Team page shows both.
+#
+#   bin/research theory ROLE TEXT   file a theory; it starts untested
+#   bin/research verdict ID STATUS [EVIDENCE]   validated, invalidated or untested
+#   bin/research theories           every theory with its latest status
+#   bin/research bundle DIR         write what a turn may read, from the team's own log
+#   bin/research due                exit 1 when the roster forbids a turn now
+#   bin/research tick               start one research turn, if one is due
+#
+# The roster is research.yaml (RESEARCH_ROSTER overrides it, copy research.example.yaml).
+# RESEARCH_DRY_RUN=1 prints what tick would start without starting it.
+# A theory is a claim plus a test that could prove it false. The store is
+# STATE_DIR/research/theories.jsonl, append-only: a verdict is a new line for the same id.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=${DOTS_HOME:-$(cd "$here/.." && pwd)}
+state=${STATE_DIR:-$root/state}
+roster=${RESEARCH_ROSTER:-$root/research.yaml}
+dir=$state/research
+store=$dir/theories.jsonl
+
+usage() { sed -n '2,18s/^# \{0,1\}//p' "$0"; }
+die() { printf 'research: %s\n' "$*" >&2; exit 2; }
+
+# The roster and the channel helpers are the main team's: one implementation, two policies.
+team() { TEAM_ROSTER=$roster "$here/team" "$@"; }
+
+roster_value() { # KEY
+  awk -v key="$1:" '$1 == key { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }' "$roster" 2>/dev/null
+}
+
+theories() { # ID<TAB>STATUS<TAB>TEXT, latest line per id
+  [ -s "$store" ] || return 0
+  # The status comes from the last line for that id; the text comes from the line that filed it,
+  # because a verdict line carries no text.
+  jq -rs 'reduce .[] as $t ({}; ($t.id | tostring) as $k
+    | .[$k] = {id: $t.id, status: $t.status, text: ($t.text // (.[$k].text // ""))})
+    | [.[]] | sort_by(.id) | .[] | "\(.id)\t\(.status)\t\(.text | gsub("\t"; " "))"' "$store" 2>/dev/null || true
+}
+
+theory_add() { # ROLE TEXT -> prints the id
+  local role=${1:?research theory: role} text=${2:?research theory: text} id
+  [[ $role =~ ^[a-z][a-z0-9-]{0,20}$ ]] || die "role is a lowercase word, not '$role'"
+  [ -n "${text//[[:space:]]/}" ] || die "empty theory"
+  mkdir -p "$dir"
+  (
+    flock -x 9
+    id=$([ -s "$store" ] && jq -rs 'map(.id) | max' "$store" || echo 0)
+    id=$((id + 1))
+    jq -cn --arg at "$(date -u +%FT%TZ)" --argjson id "$id" --arg role "$role" \
+      --arg text "$text" '{at: $at, id: $id, role: $role, text: $text, status: "untested"}' >&9
+    printf '%s\n' "$id"
+  ) 9>>"$store"
+}
+
+verdict_add() { # ID STATUS EVIDENCE
+  local id=${1:?research verdict: id} status=${2:?research verdict: status} evidence=${3-}
+  case $id in '' | *[!0-9]*) die "id is a number, not '$id'" ;; esac
+  case $status in validated | invalidated | untested) ;; *) die "status is validated, invalidated or untested" ;; esac
+  mkdir -p "$dir"
+  (
+    flock -x 9
+    jq -cn --arg at "$(date -u +%FT%TZ)" --argjson id "$id" --arg status "$status" \
+      --arg evidence "$evidence" '{at: $at, id: $id, status: $status, evidence: $evidence}' >&9
+  ) 9>>"$store"
+  printf 'theory %s %s\n' "$id" "$status"
+}
+
+bundle() { # DIR: the observation, as files a role reads without running anything
+  local d=${1:?research bundle: directory} files=() f
+  mkdir -p "$d"
+  shopt -s nullglob
+  files=("$state/team"/*.jsonl)
+  shopt -u nullglob
+  if ((${#files[@]})); then
+    # One line per message, body flattened: a role greps this file, it does not parse JSON.
+    cat "${files[@]}" | jq -Rc 'fromjson? // empty' |
+      jq -rs 'sort_by(.at) | .[] | "\(.at)\t\(.channel)\t\(.role)\t\(.kind)\t\(.subject)\t\(.body | gsub("[\\n\\t]"; " "))"' >"$d/team.tsv"
+  else
+    : >"$d/team.tsv"
+  fi
+  team ledger >"$d/ledger.txt" 2>/dev/null || :
+  [ -r "$state/team/rules.md" ] && cp "$state/team/rules.md" "$d/rules.md"
+  [ -s "$state/team/proposals.jsonl" ] && cp "$state/team/proposals.jsonl" "$d/proposals.jsonl"
+  theories >"$d/theories.tsv" 2>/dev/null || :
+  git -C "$root" log --oneline -30 >"$d/git.txt" 2>/dev/null || :
+  cp "$roster" "$d/roster.yaml" 2>/dev/null || :
+  wc -l <"$d/team.tsv" | tr -d ' '
+}
+
+last_role_in() { # CHANNEL
+  team tail --channel "$1" --last 1 --json 2>/dev/null | jq -r '.[-1].role // ""' 2>/dev/null || true
+}
+
+# Same gate as a main-team turn: the roster is a policy, not advice.
+due() {
+  [ -r "$roster" ] || die "no roster at $roster (copy research.example.yaml)"
+  team due "" || return 1
+  local cadence secs then
+  cadence=$(roster_value cadence); cadence=${cadence:-30m}
+  case $cadence in
+    *s) secs=${cadence%s} ;;
+    *m) secs=$(( ${cadence%m} * 60 )) ;;
+    *h) secs=$(( ${cadence%h} * 3600 )) ;;
+    *) secs=1800 ;;
+  esac
+  then=0
+  [ -e "$dir/last" ] && then=$(stat -c %Y "$dir/last" 2>/dev/null || echo 0)
+  if (($(date -u +%s) - then < secs)); then
+    echo "research: next turn after $cadence"
+    return 1
+  fi
+  # The day cap counts this team's own lines. `turn_cap` in this roster only feeds `bin/team due`,
+  # which counts every channel and would charge the main team's messages to this budget.
+  local cap today spent
+  cap=$(roster_value theory_cap); cap=${cap:-20}
+  today=$(date -u +%F)
+  spent=0
+  if [ -s "$store" ]; then spent=$(grep -c "\"at\":\"$today" "$store" 2>/dev/null || true); fi
+  spent=${spent:-0}
+  if ((spent >= cap)); then
+    echo "research: $spent theories filed today, the cap is $cap"
+    return 1
+  fi
+  return 0
+}
+
+tick() {
+  due || return 0
+  local theory id role channel=$1
+  theory=$(theories | awk -F'\t' '$2 == "untested" { print $1; exit }')
+  if [ -z "$theory" ]; then
+    role=observer
+  else
+    # Whoever tested it last does not judge it: the tester files evidence, the judge rules.
+    channel=${channel:-theory-$theory}
+    if [ "$(last_role_in "$channel")" = tester ]; then role=judge; else role=tester; fi
+  fi
+  [ -n "$channel" ] || channel=research
+  mkdir -p "$dir"
+  if [ "${RESEARCH_DRY_RUN:-}" = 1 ]; then
+    printf 'would run: research-turn channel=%s role=%s theory=%s\n' "$channel" "$role" "${theory:-}"
+    return 0
+  fi
+  date -u +%FT%TZ >"$dir/last"
+  "$here/run" research-turn channel="$channel" role="$role" theory="${theory:-}"
+}
+
+cmd=${1-}
+[ $# -gt 0 ] && shift
+case $cmd in
+  theory) theory_add "${1-}" "${2-}" ;;
+  verdict) verdict_add "${1-}" "${2-}" "${3-}" ;;
+  theories) theories ;;
+  bundle) bundle "${1-}" ;;
+  due) due ;;
+  tick) tick "${1-}" ;;
+  '' | -h | --help) usage ;;
+  *) die "unknown command '$cmd'" ;;
+esac

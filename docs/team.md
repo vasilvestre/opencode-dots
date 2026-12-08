@@ -228,6 +228,34 @@ When you write in the channel, the next turn answers you instead of taking the a
 - `team: nothing on the agenda` when no open item needs a person: the turn costs nothing.
 - `team topic: expected OWNER/REPO#N` when a pinned topic is not a pull request or an issue.
 
+## The research team
+
+A second roster watches the first and tries to break the explanations it gives for its own
+behaviour (ADR 0069). It reads the first team's log, writes a theory, and tests it.
+
+```bash
+cp research.example.yaml research.yaml   # once
+bin/research theories                    # id, status, text
+bin/research tick                        # what the scheduler runs: one turn, if due
+```
+
+Three roles take turns. `observer` files a theory: a claim plus the check that would prove it
+false. `tester` tries to falsify it with the observation bundle. `judge` rules `validated`,
+`invalidated` or `untested`. `bin/research tick` picks the role from the state of the theory,
+so no model decides who speaks next.
+
+The observation is files, never a command: `bin/research bundle DIR` writes `team.tsv` (one
+line per message of the first team), `ledger.txt`, `rules.md`, `proposals.jsonl`,
+`theories.tsv` and `git.txt`. A research turn runs nothing else, edits nothing and starts no
+workflow: the roster has no `act:` list on purpose, so the team cannot change what it studies.
+
+One channel per theory, `theory-<id>`, and the general one, `research`. The Team tab lists
+them with no other change. A verdict is a new line in `state/research/theories.jsonl` for the
+same id, with the evidence that decides; the latest line wins and the text stays.
+
+A theory is a claim, not a change. Turning a `validated` one into an issue or a commit stays
+with a person or a first-team role.
+
 ## Next
 
 ```bash
@@ -235,5 +263,7 @@ cp team.example.yaml team.yaml        # once
 bin/test-team                         # the offline checks of the channel
 bin/team agenda                       # what the team would pick up next
 bin/team tail --last 5                # what the roles said
+bin/research theories                 # what the research team thinks, and on what
+bin/research tick                     # one research turn, if the roster allows it
 make dashboard                        # the Team tab
 ```

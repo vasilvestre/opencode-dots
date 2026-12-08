@@ -16,3 +16,5 @@ rebase-conflicts 10m 120 bin/rebase-conflicts
 team           15m  120  bin/team tick
 team-verify    10m   90  bin/team verify
 advisory-take  30m 300 bin/advisory-take
+# The research team watches the main team and tests its own explanations (docs/team.md).
+research 30m 180 bin/research tick

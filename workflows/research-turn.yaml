@@ -1,0 +1,154 @@
+name: research-turn
+version: "1.0.0"
+
+# One turn of one role in the research team (docs/team.md). Started by `bin/research tick`
+# from a tick line, never by a person in chat.
+#
+# The role reads an observation of the main team's own log and writes one file, say.md, with a
+# theory, a test, or a verdict. A shell step records it. Nothing here touches the repository and
+# nothing here starts a workflow: this team studies, it does not act.
+inputs:
+  - name: channel
+    type: string
+    required: false
+    default: research
+    description: the channel of state/team to read and write, one per theory
+    validation:
+      pattern: '^[a-z][a-z0-9-]{0,60}$'
+  - name: role
+    type: string
+    required: true
+    description: the member of research.yaml whose turn this is
+    validation:
+      pattern: '^[a-z][a-z0-9-]{0,20}$'
+  - name: theory
+    type: string
+    required: false
+    default: ""
+    description: the theory under test, its id in state/research/theories.jsonl; empty looks for one
+    validation:
+      pattern: '^([0-9]+)?$'
+  - name: model
+    type: string
+    required: false
+    default: ""
+    description: model for the agent step; empty takes the preset of model-presets.yaml (bin/model)
+    validation:
+      pattern: '^([A-Za-z0-9][A-Za-z0-9._+-]*/[A-Za-z0-9][A-Za-z0-9._:+/@-]*(#[A-Za-z0-9][A-Za-z0-9._:+-]*)?)?$'
+
+states:
+  initial: gate
+
+  gate:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/research" due
+    timeout: 30
+    on_success: pick_model
+    on_failure: error
+
+  pick_model:
+    type: step
+    command: |
+      m='{{.inputs.model}}'
+      printf '%s' "${m:-$("${DOTS_HOME:-/work}/bin/model" "research-turn/{{.inputs.role}}" light || "${DOTS_HOME:-/work}/bin/model" team-turn/model light)}"
+    timeout: 10
+    on_success: collect
+    on_failure: error
+
+  # The observation, as files. A role greps them; it runs no command of its own.
+  collect:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/research/{{.inputs.channel}}/{{.inputs.role}}
+      rm -rf "$d"
+      mkdir -p "$d"
+      "${DOTS_HOME:-/work}/bin/research" bundle "$d" >/dev/null
+      if [ -r "${DOTS_HOME:-/work}/research.yaml" ]; then
+        sha256sum "${DOTS_HOME:-/work}/research.yaml" | cut -d' ' -f1 > "$d/roster.sha"
+      fi
+      if git -C "${DOTS_HOME:-/work}" rev-parse --git-dir >/dev/null 2>&1; then
+        git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.before"
+      fi
+      printf 'THEORY UNDER TEST: %s\nROLE: %s\n' "{{.inputs.theory}}" "{{.inputs.role}}" > "$d/turn.txt"
+    timeout: 120
+    on_success: speak
+    on_failure: error
+
+  speak:
+    type: agent
+    provider: opencode
+    options:
+      allowed_tools: "Read,Grep,Glob,Write"
+      model: "{{.states.pick_model.Output}}"
+    prompt_file: "{{.awf.prompts_dir}}/research-turn.md"
+    timeout: 900
+    on_success: evidence_speak
+    on_failure: error
+
+  evidence_speak:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "" research-turn "speak / {{.inputs.role}}" "{{.states.pick_model.Output}}" opencode "{{.awf.prompts_dir}}/research-turn.md"
+    timeout: 30
+    on_success: record
+    on_failure: record
+
+  # The only writer of the research store. Every field comes from the input or from say.md.
+  record:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/research/{{.inputs.channel}}/{{.inputs.role}}
+      [ -s "$d/say.md" ] || { echo "research-turn: the role wrote no say.md"; exit 1; }
+      if [ -s "$d/roster.sha" ]; then
+        now=$(sha256sum "${DOTS_HOME:-/work}/research.yaml" 2>/dev/null | cut -d' ' -f1)
+        if [ "$now" != "$(cat "$d/roster.sha")" ]; then
+          echo "research-turn: research.yaml changed during the turn" >&2
+          exit 1
+        fi
+      fi
+      if [ -f "$d/tree.before" ]; then
+        git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.after" 2>/dev/null || true
+        if ! diff -q "$d/tree.before" "$d/tree.after" >/dev/null 2>&1; then
+          echo "research-turn: the checkout changed during the turn:" >&2
+          diff "$d/tree.before" "$d/tree.after" >&2 || true
+          exit 1
+        fi
+      fi
+      field() { awk -v k="$1:" '$1 == k { sub(/^[^:]*:[ \t]*/, ""); print; exit }' "$d/say.md"; }
+      theory=$(field THEORY)
+      check=$(field TEST)
+      verdict=$(field VERDICT)
+      awk '/^EVIDENCE:/ { sub(/^EVIDENCE:[ \t]*/, ""); print }' "$d/say.md" > "$d/evidence.txt"
+      awk '/^(THEORY|TEST|VERDICT|EVIDENCE|KIND|SUBJECT):/ { next } { print }' "$d/say.md" > "$d/body.md"
+      kind=say
+      subject=''
+      if [ -n "{{.inputs.theory}}" ]; then
+        kind=verdict
+        subject="theory#{{.inputs.theory}}"
+      fi
+      "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
+        --kind "$kind" --subject "$subject" --file "$d/body.md"
+      if [ -n "$theory" ]; then
+        # The test travels with the claim: a theory nobody can falsify is not a theory.
+        id=$("${DOTS_HOME:-/work}/bin/research" theory "{{.inputs.role}}" "$theory (test: $check)")
+        echo "research-turn: filed theory $id"
+      elif [ -n "$verdict" ] && [ -n "{{.inputs.theory}}" ]; then
+        "${DOTS_HOME:-/work}/bin/research" verdict "{{.inputs.theory}}" "$verdict" \
+          "$(paste -sd ';' "$d/evidence.txt" 2>/dev/null || true)"
+      elif [ -n "{{.inputs.theory}}" ]; then
+        echo "research-turn: no verdict, the theory stays as it was"
+      fi
+    timeout: 120
+    on_success: done
+    on_failure: error
+
+  done:
+    type: terminal
+    status: success
+
+  error:
+    type: terminal
+    status: failure
