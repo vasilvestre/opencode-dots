@@ -290,10 +290,12 @@ say() {
   line=$(jq -cn --arg at "$(date -u +%FT%T.%3NZ)" --arg channel "$channel" --arg role "$role" \
     --arg kind "$kind" --arg subject "$subject" --arg ref "$ref" --arg body "$body" \
     '{at: $at, channel: $channel, role: $role, kind: $kind, subject: $subject, ref: $ref, body: $body}')
+  # One lock for the channel: the dashboard appends to this same file under this same lock
+  # (cmd/dashboard/teamchat.go), so a PO message and a role message cannot interleave.
   (
     flock -x 9
-    printf '%s\n' "$line" >>"$dir/$channel.jsonl"
-  ) 9>"$dir/$channel.lock"
+    printf '%s\n' "$line" >&9
+  ) 9>>"$dir/$channel.jsonl"
   printf '%s %s %s\n' "$channel" "$role" "$kind"
 }
 

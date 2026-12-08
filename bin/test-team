@@ -60,6 +60,19 @@ lines=$(wc -l <"$STATE_DIR/team/core.jsonl")
 bad=$(jq -c . "$STATE_DIR/team/core.jsonl" >/dev/null 2>&1; echo $?)
 [ "$bad" = 0 ] && ok "concurrent lines are JSON" || ko "concurrent lines are JSON"
 
+# The dashboard locks the channel file itself (cmd/dashboard/teamchat.go), so both writers meet
+# on one lock. Hold it, and a message must wait.
+exec 8>>"$STATE_DIR/team/shared.jsonl"
+flock -x 8
+# 8>&- so the child does not inherit the held lock and wait on itself.
+team say --channel shared --role lead --kind say "held" >/dev/null 2>&1 8>&- &
+holder=$!
+sleep 0.5
+[ -s "$STATE_DIR/team/shared.jsonl" ] && ko "say waits for the channel lock" || ok "say waits for the channel lock"
+exec 8>&-
+wait "$holder"
+[ -s "$STATE_DIR/team/shared.jsonl" ] && ok "say writes once the lock is free" || ko "say writes once the lock is free"
+
 # A role may start only what the roster lists.
 team may-act back fix-ci >/dev/null && ok "may-act allows fix-ci" || ko "may-act allows fix-ci"
 if team may-act back review-pr >/dev/null 2>&1; then ko "may-act refuses review-pr"; else ok "may-act refuses review-pr"; fi
