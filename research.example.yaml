@@ -1,0 +1,22 @@
+# The research team: it watches the main team and tries to break the explanations that team
+# gives for its own behaviour. Copy to research.yaml; both files are read by bin/research.
+#
+# Same shape as team.yaml, one difference: it has no `act:` list and no `repos:`. A research
+# turn writes a message and a verdict, never a workflow, so it cannot change the repository it
+# studies. Its evidence is the main team's own log.
+version: 1
+team: research
+channel: research
+cadence: 30m
+hours: "8-19"
+# `turn_cap` bounds what `bin/team due` counts, and that count spans every channel; it stays
+# high so the main team's messages never stop this one. `theory_cap` is this team's own budget.
+turn_cap: 200
+theory_cap: 20
+members:
+  - role: observer
+    duties: [facts, anomaly, theory]
+  - role: tester
+    duties: [falsify, measure, reproduce]
+  - role: judge
+    duties: [validate, invalidate, decide]

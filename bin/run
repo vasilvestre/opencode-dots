@@ -34,7 +34,7 @@ for pair in "${args[@]:1}"; do
   [[ $pair == *=* ]] || { echo "run: not key=value: $pair" >&2; exit 2; }
   key=${pair%%=*}
   case "$key" in
-    repo|pr|issue|sha|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|upstream|advisory|provider|channel|role|item|why) ;;
+    repo|pr|issue|sha|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|upstream|advisory|provider|channel|role|item|why|theory) ;;
     *) echo "run: unknown input: $key (see docs/workflows.md)" >&2; exit 2 ;;
   esac
   # An agent that reads a workflow's documentation can mistake prose for an input and post it.
@@ -106,8 +106,39 @@ if [ "$(printf '%s' "$inputs" | jq -r '.sha // ""')" = "" ]; then
   fi
 fi
 
-body=$(jq -nc --argjson in "$inputs" '{inputs: $in}')
+# A workflow needs its repository, and the operator is usually standing in the
+# checkout it means. gh answers for that directory, so `bin/run fix-ci pr=19`
+# works without typing repo. Best effort: publish-held takes no repo at all.
+if [ "$(printf '%s' "$inputs" | jq -r '.repo // ""')" = "" ]; then
+  root=$(cd "$start_dir" && git rev-parse --show-toplevel 2>/dev/null || true)
+  if [ -n "$root" ]; then
+    guess=$(cd "$root" && gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null | tail -n 1 || true)
+    if [[ $guess =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+      inputs=$(printf '%s' "$inputs" | jq -c --arg r "$guess" '.repo //= $r')
+      echo "run: repo=$guess, read from $start_dir" >&2
+    fi
+  fi
+fi
 
+# The watcher and bin/tend read repos.yaml; this script does not. Without this, a
+# manual run sent no ceiling, so a repository set to `observe` could still push and
+# merge. tend.list is generated from repos.yaml, so take what it already holds.
+if [ -f tend.list ]; then
+  repo=$(printf '%s' "$inputs" | jq -r '.repo // ""')
+  list_line=$(awk -v r="$repo" 'r != "" && $1 == r { print; exit }' tend.list 2>/dev/null || true)
+  for field in $list_line; do
+    case "$field" in
+      autonomy=*|identity=*)
+        key=${field%%=*}
+        inputs=$(printf '%s' "$inputs" | jq -c --arg k "$key" --arg v "${field#*=}" \
+          'if (.[$k] // "") == "" then .[$k] = $v else . end')
+        echo "run: $key=${field#*=} from tend.list" >&2
+        ;;
+    esac
+  done
+fi
+
+body=$(jq -nc --argjson in "$inputs" '{inputs: $in}')
 # awf is the authority on where a workflow lives: a local one sits under global, an installed
 # pack under the pack's scope. Asking it also names an unknown workflow before spending a run.
 scope=$(curl -sf "$api/api/workflows" | jq -r --arg w "$wf" '[.body.workflows[]? | select(.name == $w)][0].scope // empty' 2>/dev/null || true)

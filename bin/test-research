@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Offline checks for bin/research (docs/team.md). A temporary home holds a fake roster and a
+# temporary state: no repository, no network, no agent, no run started.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export DOTS_HOME=$work
+export STATE_DIR=$work/state
+export RESEARCH_DRY_RUN=1
+fail=0
+ok() { printf 'ok   %s\n' "$1"; }
+ko() { printf 'FAIL %s\n' "$1"; fail=1; }
+research() { "$root/bin/research" "$@"; }
+
+# The roster under test: open hours, no cadence, room for a few theories.
+sed -e 's/^hours: .*/hours: "0-24"/' -e 's/^cadence: .*/cadence: 0s/' -e 's/^turn_cap: .*/turn_cap: 200/' \
+  -e 's/^theory_cap: .*/theory_cap: 10/' \
+  "$root/research.example.yaml" >"$work/research.yaml"
+
+# One message from the main team, so the observation has something in it.
+TEAM_ROSTER=$work/research.yaml "$root/bin/team" say --channel core --role lead --kind say \
+  "the cadence reads the newest message" >/dev/null
+
+# A theory is filed untested, and the store keeps its id.
+id=$(research theory observer "the drain reads a fact the team writes")
+[ "$id" = 1 ] && ok "theory 1 filed" || ko "theory 1 filed ($id)"
+research theories | grep -q '^1	untested' && ok "a new theory is untested" || ko "a new theory is untested"
+
+# A verdict is a new line for the same theory, and the latest one wins.
+research verdict 1 validated "team.tsv:18:35Z the action line" >/dev/null
+research verdict 1 invalidated "git.txt:49728c8 the clock changed" >/dev/null
+latest=$(research theories | awk -F'\t' '$1 == 1 { print $2 }')
+[ "$latest" = invalidated ] && ok "the last verdict wins" || ko "the last verdict wins ($latest)"
+research verdict 1 bogus >/dev/null 2>&1 && ko "an unknown status is refused" || ok "an unknown status is refused"
+
+# The bundle holds the main team's own lines, one per message, and its ledger.
+research bundle "$work/b" >/dev/null
+grep -q 'core	lead	say' "$work/b/team.tsv" && ok "the bundle carries the log" || ko "the bundle carries the log"
+[ -s "$work/b/ledger.txt" ] && ok "the bundle carries the ledger" || ko "the bundle carries the ledger"
+
+# The turn is chosen from the state of the theories, not from a model.
+out=$(research tick)
+case $out in
+  *"role=observer"*) ok "an idle team observes" ;;
+  *) ko "an idle team observes ($out)" ;;
+esac
+research theory observer "the agenda ranks a fact the team cannot move" >/dev/null
+out=$(research tick)
+case $out in
+  *"channel=theory-2"*"role=tester"*"theory=2"*) ok "an untested theory goes to the tester" ;;
+  *) ko "an untested theory goes to the tester ($out)" ;;
+esac
+
+# The tester does not judge its own evidence.
+TEAM_ROSTER=$work/research.yaml "$root/bin/team" say --channel theory-2 --role tester --kind verdict \
+  "the lines do not settle it" >/dev/null
+out=$(research tick)
+case $out in
+  *"role=judge"*) ok "the tester's theory goes to the judge" ;;
+  *) ko "the tester's theory goes to the judge ($out)" ;;
+esac
+
+# The cadence paces turns, and the cap counts this team's own lines.
+rm -f "$STATE_DIR/research/theories.jsonl"
+sed -i.bak 's/^cadence: .*/cadence: 1h/' "$work/research.yaml"
+mkdir -p "$STATE_DIR/research" && date -u +%FT%TZ >"$STATE_DIR/research/last"
+out=$(research tick)
+case $out in
+  *"next turn after 1h"*) ok "tick respects the cadence" ;;
+  *) ko "tick respects the cadence ($out)" ;;
+esac
+sed -i.bak 's/^cadence: .*/cadence: 0s/' "$work/research.yaml"
+rm -f "$STATE_DIR/research/last"
+research theory observer "one" >/dev/null
+sed -i.bak 's/^theory_cap: .*/theory_cap: 1/' "$work/research.yaml"
+out=$(research tick)
+case $out in
+  *"cap is 1"*) ok "tick respects the day cap" ;;
+  *) ko "tick respects the day cap ($out)" ;;
+esac
+
+exit "$fail"
