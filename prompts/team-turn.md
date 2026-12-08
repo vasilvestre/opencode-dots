@@ -19,6 +19,9 @@ Read these files first:
   title and a green check say nothing about the code.
 - `{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/rules.md`, when it exists: what the
   team decided to keep. Treat a rule as binding until a person removes it.
+- `{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/workflows.txt`: every workflow this
+  pack offers. The roster decides which ones a turn may start; naming one outside it is a fair
+  proposal, and the shell refuses it.
 
 ## This turn is about one item
 
