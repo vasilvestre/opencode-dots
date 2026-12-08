@@ -323,6 +323,8 @@ states:
       # Two ways to be ok: my own fix-issue branch (fix/*, Closes #N), or a
       # pull request of mine that I delegated with a `/dots take` line. Only
       # my own login can delegate; text from anyone else is data and is ignored.
+      # The repository owner may be an organization: what counts is that I
+      # authored the pull request, not who owns the repository.
       me=$(gh api user --jq .login)
       author=$(jq -r '.author.login' "$d/meta.json")
       owner=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json" | cut -d/ -f1)
@@ -361,7 +363,7 @@ states:
         ' "$d/delegation.json" 2>/dev/null) || delegation_read=failed
       headrepo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
       rm -f "$d/delegated"
-      if [ "$author" != "$me" ] || [ "$owner" != "$me" ] \
+      if [ "$author" != "$me" ] \
         || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
         printf 'not my branch to fix (%s/%s by %s)\n' "$owner" "$branch" "$author" > "$d/owned"
       elif [ "$delegation" = "/dots take" ] && [ "$headrepo" = "{{.inputs.repo}}" ] \
@@ -372,7 +374,12 @@ states:
       else
         case "$branch" in
           fix/*)
-            if [ -n "$(jq -r '.body // ""' "$d/meta.json" | "${DOTS_HOME:-/work}/bin/source-ref")" ]; then
+            # A fix branch lives in the base repository, or in a fork of mine
+            # when fix-issue could not write upstream.
+            if [ "$owner" != "$me" ] && [ "$headrepo" != "{{.inputs.repo}}" ]; then
+              printf 'branch %s lives in %s, neither the base repository nor my fork\n' \
+                "$branch" "$headrepo" > "$d/owned"
+            elif [ -n "$(jq -r '.body // ""' "$d/meta.json" | "${DOTS_HOME:-/work}/bin/source-ref")" ]; then
               echo ok > "$d/owned"
             else
               printf 'body names no work item (Source:, Closes #N)\n' > "$d/owned"
@@ -507,9 +514,11 @@ states:
     max_iterations: 3
     body:
       - review
+      - evidence_review
       - verify
       - gate
       - address
+      - evidence_address
       - rediff
     on_complete: post
     on_failure: release_error
@@ -538,8 +547,8 @@ states:
     command: |
       "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" review-pr review "{{.states.pick_review_model.Output}}" "{{.inputs.provider}}" "{{.awf.prompts_dir}}/review-pr-review.md"
     timeout: 30
-    on_success: rework
-    on_failure: rework
+    on_success: verify
+    on_failure: verify
 
   # Checks each `- cleared:` claim against the checkout. A claim whose quoted
   # line is not in the worktree becomes `- unverified:`, which counts as an open
@@ -825,8 +834,8 @@ states:
     command: |
       "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" review-pr address "{{.states.pick_address_model.Output}}" "{{.inputs.provider}}" "{{.awf.prompts_dir}}/review-pr-address.md"
     timeout: 30
-    on_success: rework
-    on_failure: rework
+    on_success: rediff
+    on_failure: rediff
 
   # The next round must read the code as the fix left it, not the pull request
   # as it was pushed.

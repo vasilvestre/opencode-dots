@@ -181,7 +181,7 @@ func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 		"/": true, "/auth/device/start": true, "/auth/device/poll": true, "/auth/logout": true,
 		"/api/session": true, "/api/context": true, "/api/artifacts": true, "/api/file": true, "/api/log": true,
 		"/api/stream": true, "/api/cost": true, "/api/home": true, "/api/usage": true,
-		"/api/run": true, "/api/sessions": true, "/api/logs": true, "/api/remote-runs": true,
+		"/api/run": true, "/api/sessions": true, "/api/transcript": true, "/api/logs": true, "/api/remote-runs": true,
 		"/api/repos": true, "/api/repos/names": true, "/api/replay": true, "/api/thread": true,
 		"/api/memory": true, "/api/claims": true, "/api/audit": true, "/api/links": true,
 		"/api/autonomy": true, "/api/autonomy/artifact": true, "/api/hub-token": true,

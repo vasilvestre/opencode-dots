@@ -27,8 +27,12 @@ It shows:
   author) with the runs whose target is `owner/repo#N`; a click unfolds its
   runs, the review, the reply and the diff. The state of a pull request is
   refreshed from GitHub every ten minutes by `bin/pr-states` (a `pr-state` file
-  beside the artifact), so a merge shows without another run. The same task
-  describes every pull request and issue the runs touched in `state/items/`
+  beside the artifact), so a merge shows without another run. The item also
+  carries `checks`: failing, pending, passing, or empty when no check ran. An unfinished item
+  carries a quick button that starts the workflow that fits it with no dialog:
+  Fix on an issue, Review again and Reply on a pull request. The target comes
+  from the item, the other inputs from the last run of that workflow. The same
+  task describes every pull request and issue the runs touched in `state/items/`
   (kind, state, title, author), which gives the real state to an item no review
   or reply describes; one `gh` cannot see is left alone for a day. The full run table stays below as
   "All runs"
@@ -116,6 +120,18 @@ way).
 ```bash
 ./bin/dashboard -state ~/elsewhere/state -awf http://127.0.0.1:2511
 ```
+
+## Transcript
+
+Each agent step of a run maps to one opencode session (see `cmd/dashboard/sessions.go`). A transcript button, wired elsewhere, calls `openTranscriptModal({ session, title })` from `ui/transcript.js`. The modal lists one block per message: the role and a relative time in a header, the message text as plain text, and the tool calls as a list of name and title.
+
+The endpoint is `GET /api/transcript?session=<opencode session id>`. It answers:
+
+```json
+{"session":"ses_abc12345","messages":[{"role":"assistant","time":1796723488449,"text":"…","tools":[{"name":"read","title":"Read x","status":"completed"}]}]}
+```
+
+A bad id answers 400; an unknown id or an unreadable database answers an empty list, never a 500. The payload is capped at 400 messages and 2000 characters per message, and the top-level `truncated` flag is true when anything was cut. The database is read-only, through `internal/opencodelog`.
 
 ## Language
 
