@@ -110,7 +110,7 @@ func TestTranscriptBadID(t *testing.T) {
 
 func TestTranscriptTruncated(t *testing.T) {
 	db, d := transcriptDB(t)
-	for i := 0; i < transcriptMaxMessages+1; i++ {
+	for i := range transcriptMaxMessages + 1 {
 		data := fmt.Sprintf(`{"time":{"created":%d}}`, 1000+i)
 		if i == 0 {
 			data = fmt.Sprintf(`{"text":%q,"time":{"created":%d}}`, strings.Repeat("x", transcriptMaxText+500), 1000+i)
