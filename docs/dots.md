@@ -60,8 +60,9 @@ not talk, ADR 0045). In this order:
 
 1. On the old dot: `bin/repo-move export OWNER/REPO` writes an archive of `tend/<repo>` and `fix/<repo>`,
    without the checkouts, and of the review and reply folders that belong to the repository: a `repo` file
-   names it, and a folder without one counts when its pull request number sits in held work of the
-   repository.
+   names it. A folder without one counts when its metadata names the repository and its pull request number
+   sits in held work of the repository (live or released), or its head branch `fix/<issue>-*` names an issue
+   with a fix folder `fix/OWNER/REPO/issue-<issue>`.
 2. On both dots: set `dot:` and run `make repos`.
 3. Copy the archive to the new dot and run `bin/repo-move import FILE`. It refuses to overwrite an existing
    folder, and refuses an archive with a member outside the repository.
@@ -69,5 +70,7 @@ not talk, ADR 0045). In this order:
    `repos.map` still lists the repository, or while held work names it.
 
 `review-pr` and `reply-pr` write a `repo` file into each run folder they create. A folder made before that
-has none: it moves and is forgotten only when its pull request number sits in held work of the
-repository. Any other folder stays on the old dot and ages out through `bin/prune-state`.
+has none: it moves and is forgotten only when its metadata names the repository and its pull request number
+sits in held work of the repository (live or released), or its head branch `fix/<issue>-*` names an issue
+with a fix folder `fix/OWNER/REPO/issue-<issue>`. Any other folder stays on the old dot and ages out through
+`bin/prune-state`.
