@@ -327,7 +327,6 @@ states:
       # authored the pull request, not who owns the repository.
       me=$(gh api user --jq .login)
       author=$(jq -r '.author.login' "$d/meta.json")
-      owner=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json" | cut -d/ -f1)
       branch=$(jq -r '.headRefName' "$d/meta.json")
       delegation_read=ok
       gh pr view {{.inputs.pr}} --repo {{.inputs.repo}} \
@@ -362,10 +361,11 @@ states:
         [(.comments // [])[] | select(.author.login != $me) | (.body // "" | cmd)] | add // 0
         ' "$d/delegation.json" 2>/dev/null) || delegation_read=failed
       headrepo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
+      orc=0
+      reason=$("${DOTS_HOME:-/work}/bin/owns" "$d/meta.json" {{.inputs.repo}} "$me") || orc=$?
       rm -f "$d/delegated"
-      if [ "$author" != "$me" ] \
-        || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
-        printf 'not my branch to fix (%s/%s by %s)\n' "$owner" "$branch" "$author" > "$d/owned"
+      if [ "$orc" != 0 ]; then
+        printf 'not my branch to fix (%s by %s: %s)\n' "$branch" "$author" "$reason" > "$d/owned"
       elif [ "$delegation" = "/dots take" ] && [ "$headrepo" = "{{.inputs.repo}}" ] \
         && [ "${branch#tend/}" = "$branch" ]; then
         echo ok > "$d/owned"
@@ -374,12 +374,9 @@ states:
       else
         case "$branch" in
           fix/*)
-            # A fix branch lives in the base repository, or in a fork of mine
-            # when fix-issue could not write upstream.
-            if [ "$owner" != "$me" ] && [ "$headrepo" != "{{.inputs.repo}}" ]; then
-              printf 'branch %s lives in %s, neither the base repository nor my fork\n' \
-                "$branch" "$headrepo" > "$d/owned"
-            elif [ -n "$(jq -r '.body // ""' "$d/meta.json" | "${DOTS_HOME:-/work}/bin/source-ref")" ]; then
+            # Ownership is settled above: a head repository that is neither the
+            # base repository nor a fork of mine already refused the branch.
+            if [ -n "$(jq -r '.body // ""' "$d/meta.json" | "${DOTS_HOME:-/work}/bin/source-ref")" ]; then
               echo ok > "$d/owned"
             else
               printf 'body names no work item (Source:, Closes #N)\n' > "$d/owned"

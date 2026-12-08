@@ -86,6 +86,12 @@ rules for editing them.
 
 ## WHAT IS GATED OUTSIDE THE PROMPT
 
+- Ownership is one rule, in `bin/owns`: the author is me, the branch is not
+  `main`/`master`, and the head repository is the base repository or a fork of
+  mine. An organization's branch is mine when I authored it. No workflow compares
+  `headRepositoryOwner` itself. Exit 0 mine, 3 not mine, 5 the meta does not say;
+  a 5 is a refusal, never a grant. ADR 0015.
+
 - `tend-repo`: `findings.json` holds at most one object and needs
   `"confidence": "high"` plus an evidence line. `raised.txt` records every filed
   or skipped subject so it never returns. An open `tend/` PR blocks a new one.

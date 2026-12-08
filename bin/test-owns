@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Tests bin/owns, the one rule that decides whether a pull request branch is
+# mine to write to (ADR 0015). A meta.json stands in for `gh pr view` output, so
+# no network is needed.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+check() { # check <description> <command...>
+  local d=$1
+  shift
+  if "$@" >/dev/null 2>&1; then echo "ok    $d"; else echo "FAIL  $d"; fail=1; fi
+}
+meta() { # meta <file> <author> <head owner/name> <branch>
+  printf '{"author":{"login":"%s"},"headRefName":"%s","headRepository":{"nameWithOwner":"%s"}}\n' \
+    "$2" "$4" "$3" > "$tmp/$1.json"
+  echo "$tmp/$1.json"
+}
+
+me=vasilvestre
+org=$(meta org "$me" akawaka/la-procure feat/book-offers)
+check "an organization's branch I authored is mine" bin/owns "$org" akawaka/la-procure "$me"
+fork=$(meta fork "$me" "$me"/demo feat/x)
+check "my fork of an upstream repository is mine" bin/owns "$fork" acme/demo "$me"
+base=$(meta base "$me" acme/demo fix/7-20261208-1010)
+check "the base repository itself is mine" bin/owns "$base" acme/demo "$me"
+stranger=$(meta stranger somebody acme/demo feat/x)
+check "someone else's branch is refused" test "$(bin/owns "$stranger" acme/demo "$me" >/dev/null 2>&1; echo $?)" = 3
+main=$(meta main "$me" acme/demo main)
+check "main is refused" test "$(bin/owns "$main" acme/demo "$me" >/dev/null 2>&1; echo $?)" = 3
+# Mine, but living outside the base repository and outside my forks.
+elsewhere=$(meta elsewhere "$me" other/demo feat/x)
+check "a branch outside the base repository and my forks is refused" \
+  test "$(bin/owns "$elsewhere" acme/demo "$me" >/dev/null 2>&1; echo $?)" = 3
+out=$(bin/owns "$elsewhere" acme/demo "$me" 2>/dev/null)
+case $out in *"lives in other/demo"*) ;; *) echo "FAIL  the refusal names the head repository"; fail=1 ;; esac
+empty=$tmp/empty.json
+echo '{}' > "$empty"
+check "a meta that names nothing is unknown, not mine" test "$(bin/owns "$empty" acme/demo "$me" >/dev/null 2>&1; echo $?)" = 5
+check "a missing file is unknown, not mine" test "$(bin/owns "$tmp/nope.json" acme/demo "$me" >/dev/null 2>&1; echo $?)" = 5
+
+# The reason is printed on stdout, so a caller can quote it in its own message.
+out=$(bin/owns "$stranger" acme/demo "$me" 2>/dev/null)
+case $out in *"author is somebody"*) echo "ok    the refusal names the author" ;; *)
+  echo "FAIL  the refusal names the author"; echo "      got: $out" >&2; fail=1 ;; esac
+
+exit "$fail"

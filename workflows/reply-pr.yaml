@@ -213,16 +213,14 @@ states:
       fi
       work="$d/work"
       branch=$(jq -r '.headRefName' "$d/pr.json")
-      owner=$(jq -r '.headRepositoryOwner.login' "$d/pr.json")
       me=$(gh api user --jq .login)
-      if [ "$owner" != "$me" ]; then
-        echo "branch $branch belongs to $owner, not $me: no push"
-        exit 0
-      fi
-      if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
-        echo "refusing to push to $branch"
-        exit 0
-      fi
+      orc=0
+      reason=$("${DOTS_HOME:-/work}/bin/owns" "$d/pr.json" {{.inputs.repo}} "$me") || orc=$?
+      case $orc in
+        0) ;;
+        3) echo "not my branch: $reason; no push"; exit 0 ;;
+        *) echo "ownership unknown ($reason): no push"; exit 0 ;;
+      esac
       # A human claim is a veto on this branch (ADR 0026). stuck.md then keeps
       # post and notify from acting on a branch I do not write.
       if [ -x "${DOTS_HOME:-/work}/bin/held" ]; then
