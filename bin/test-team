@@ -41,7 +41,7 @@ JSON
 export TEAM_AGENDA_FIXTURE=$work/agenda.json
 
 # A message is stored once, as valid JSON, and read back in order.
-team say --role lead --kind say --subject acme/webapp#7 "the queue has no dependency field" >/dev/null \
+team say --role lead --kind say "the queue has no dependency field" >/dev/null \
   && ok "say writes" || ko "say writes"
 team say --role back --kind verdict "not worth a new field" >/dev/null
 lines=$(wc -l <"$STATE_DIR/team/core.jsonl")

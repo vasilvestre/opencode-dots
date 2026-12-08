@@ -75,6 +75,8 @@ The shell ranks the work, so a model that rarely delegates still speaks on the r
 ```bash
 bin/team agenda                 # rank, item, reason, title
 bin/team agenda --all           # including what the team already handled
+bin/team done owner/repo#123    # close a subject for good
+bin/team remember "a rule"      # a rule every turn reads
 bin/team agenda --json --limit 5
 ```
 
@@ -108,12 +110,26 @@ bin/team channels                                # the channels with a message
 
 The Team page shows a channel selector, "all channels" being the whole day.
 
+### What a turn reads
+
+Besides its channel, a turn reads the roster, and, when the item is a pull request, its diff
+(`gh pr diff`) and the list of files it touches. It reads `state/team/rules.md` when that file exists:
+the rules the team decided to keep, written by `bin/team remember "a rule"`. A turn cannot change the
+roster: `collect` hashes `team.yaml` and `record` refuses a message when the hash moved, because the
+file is gitignored and the tree check cannot see it.
+
+Each role can run a different model: `bin/model team-turn/<role>` wins over `team-turn/model`, so
+`model-presets.yaml` can say the lead reasons and the back reads code.
+
 ### The queue drains
 
-A subject the team acted on stays out of the agenda for `acted_window`, six hours by default. That is what
+A subject the team examined stays out of the agenda for `acted_window`, six hours by default. A turn
+that speaks without dispatching counts as examined. That is what
 stops the same pull request coming back every turn: the review it received moved the pull request, so
 `updatedAt` cannot tell "the team handled it" from "somebody touched it". Pin the subject, or pass
 `--all`, to see it again before the window ends.
+
+A subject you closed stays out for good: `bin/team done owner/repo#123`.
 
 The topic is what the channel is about now: the subject of the last message that says something, or the
 subject you pin. An action or a verdict carries a subject too, and neither sets the topic.
