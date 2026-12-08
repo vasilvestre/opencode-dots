@@ -27,7 +27,8 @@ export async function showContext() {
 }
 
 // countsOf says how much work a server has, never what it is: three reviews wait, two run, one failed.
-// A server that is down is reported from its last answer, and the tooltip says when that was.
+// A server that is down, or that answers only some endpoints, is reported from its last answer,
+// and the tooltip says when that was. A failed count cut at the peer's history limit is "50+".
 function countsOf(p) {
   const s = p.summary;
   if (!s) return "";
@@ -37,7 +38,7 @@ function countsOf(p) {
   if (s.problems) parts.push(`${s.problems} problems`);
   if (s.notes) parts.push(`${s.notes} notes`);
   if (s.running) parts.push(`${s.running} running`);
-  if (s.failed) parts.push(`${s.failed} failed`);
+  if (s.failed) parts.push(`${s.failed}${s.failedCapped ? "+" : ""} failed`);
   if (!parts.length) parts.push(`${s.runs7d} runs 7d`);
   return parts.join(" · ");
 }

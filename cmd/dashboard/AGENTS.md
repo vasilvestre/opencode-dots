@@ -217,10 +217,11 @@ request there is a visitor whatever its address, `Host` or headers. Never infer 
   not add a webhook test endpoint: saving the config sends nothing.
 - The page never runs git. The backup file is the safety net for the private
   files; for tracked files, git is.
-- Apart from files written through the editors, the only other write is
-  `state/logs/`: the watcher goroutine records a running execution's event
-  stream, because awf forgets it once the run leaves its session registry. It
-  prunes logs older than 30 days.
+- Apart from files written through the editors, the only other writes are
+  `state/logs/` and `state/contexts/`. The watcher goroutine records a running
+  execution's event stream, because awf forgets it once the run leaves its
+  session registry. It prunes logs older than 30 days. `/api/peers` keeps each
+  peer's last counts in `state/contexts/<name>.json`.
 - `/api/stream` prefers awf's per-run transcript (`<data dir>/awf/transcripts/<id>.jsonl`),
   which also holds the agent messages the event stream omits. The recorder's
   file stays the fallback and the source of the terminal state, because the
