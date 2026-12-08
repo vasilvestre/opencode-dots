@@ -29,12 +29,14 @@ Write two files and nothing else. Do not edit any other file, and do not run any
 KIND: say
 SUBJECT: owner/repo#123
 
-Your message, one paragraph.
+Two or three short paragraphs, one idea each.
 ```
 
 - Line 1 is `KIND: say`, `KIND: verdict` or `KIND: ask`.
 - Line 2 is optional: `SUBJECT: owner/repo#123` when the message is about one pull request or issue.
 - Then one blank line, then the message. Keep it under 1200 characters.
+- Write two or three short paragraphs separated by a blank line, one idea each. Use a bullet list
+  when you compare options or list findings. Put identifiers in backticks and full URLs as they are.
 
 What each kind means:
 

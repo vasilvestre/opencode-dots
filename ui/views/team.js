@@ -2,6 +2,15 @@ import { h, mount } from "../dom.js";
 import { getJSON, postJSON } from "../api.js";
 import { failed, skeleton } from "../state.js";
 import { t } from "../i18n.js";
+import { renderMarkdown } from "../markdown.js";
+
+// The channel's own subject is always owner/repo#N, so it points at the pull request.
+function subjectLink(subject) {
+  const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(subject);
+  if (!m) return h("span", { class: "mono muted" }, subject);
+  return h("a", { class: "mono muted", href: `https://github.com/${m[1]}/issues/${m[2]}`, target: "_blank", rel: "noopener noreferrer" }, subject);
+}
+
 
 // The team channel (docs/team.md): the history for one period, and the owner
 // writing as the PO. Nothing here starts a run.
@@ -93,9 +102,9 @@ export function mountTeam(el) {
         h("div", { class: "row" },
           h("span", { class: `badge ${member && member.human ? "ok" : ""}` }, m.role),
           h("span", { class: "badge muted" }, t(`team.kind_${m.kind}`) || m.kind),
-          m.subject ? h("span", { class: "mono muted" }, m.subject) : null,
+          m.subject ? subjectLink(m.subject) : null,
           h("span", { class: "muted", style: { marginLeft: "auto" } }, m.at.slice(11, 16))),
-        h("p", { style: { whiteSpace: "pre-wrap" } }, m.body)),
+        renderMarkdown(m.body)),
       );
     }
     mount(out, h("div", { class: "stack" }, blocks));
