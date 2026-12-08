@@ -79,7 +79,7 @@ bundle() { # DIR: the observation, as files a role reads without running anythin
   if ((${#files[@]})); then
     # One line per message, body flattened: a role greps this file, it does not parse JSON.
     cat "${files[@]}" | jq -Rc 'fromjson? // empty' |
-      jq -rs 'sort_by(.at) | .[] | "\(.at)\t\(.channel)\t\(.role)\t\(.kind)\t\(.subject)\t\(.body | gsub("[\\n\\t]"; " "))"' >"$d/team.tsv"
+      jq -rs 'sort_by(.at) | .[] | "\(.at)\t\(.channel)\t\(.role)\t\(.kind)\t\(.subject)\t\(.body // "" | gsub("[\\n\\t]"; " "))"' >"$d/team.tsv"
   else
     : >"$d/team.tsv"
   fi
@@ -100,20 +100,6 @@ last_role_in() { # CHANNEL
 due() {
   [ -r "$roster" ] || die "no roster at $roster (copy research.example.yaml)"
   team due "" || return 1
-  local cadence secs then
-  cadence=$(roster_value cadence); cadence=${cadence:-30m}
-  case $cadence in
-    *s) secs=${cadence%s} ;;
-    *m) secs=$(( ${cadence%m} * 60 )) ;;
-    *h) secs=$(( ${cadence%h} * 3600 )) ;;
-    *) secs=1800 ;;
-  esac
-  then=0
-  [ -e "$dir/last" ] && then=$(stat -c %Y "$dir/last" 2>/dev/null || echo 0)
-  if (($(date -u +%s) - then < secs)); then
-    echo "research: next turn after $cadence"
-    return 1
-  fi
   # The day cap counts this team's own lines. `turn_cap` in this roster only feeds `bin/team due`,
   # which counts every channel and would charge the main team's messages to this budget.
   local cap today spent
@@ -131,6 +117,20 @@ due() {
 
 tick() {
   due || return 0
+  local cadence secs then
+  cadence=$(roster_value cadence); cadence=${cadence:-30m}
+  case $cadence in
+    *s) secs=${cadence%s} ;;
+    *m) secs=$(( ${cadence%m} * 60 )) ;;
+    *h) secs=$(( ${cadence%h} * 3600 )) ;;
+    *) secs=1800 ;;
+  esac
+  then=0
+  [ -e "$dir/last" ] && then=$(stat -c %Y "$dir/last" 2>/dev/null || echo 0)
+  if (($(date -u +%s) - then < secs)); then
+    echo "research: next turn after $cadence"
+    return 1
+  fi
   local theory id role channel=$1
   theory=$(theories | awk -F'\t' '$2 == "untested" { print $1; exit }')
   if [ -z "$theory" ]; then
