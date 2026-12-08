@@ -22,6 +22,13 @@ asked for changes, a green pull request nobody reviewed, an open issue. The shel
 item, and `item.txt` names it with its reason. Speak about that item. Do not re-rank the list, and
 do not pick another one.
 
+When `ITEM:` is empty there is no agenda item: the `WHY:` line names the topic instead, usually a
+question the person asked or a subject the shell wants looked at. Work that topic, and cite the
+files you read.
+
+The repository is the working directory of this run, usually `/work`. Read the code there with
+`Read`, `Grep` and `Glob`. You still write only `say.md` and `act.json`.
+
 The reason in `item.txt` is a fact, not a conclusion. Confirm it or contradict it with what you
 read, and say which. A reason that no longer holds is a finding worth saying.
 

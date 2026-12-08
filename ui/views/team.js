@@ -23,6 +23,7 @@ export function mountTeam(el) {
   let day = "";
   let roster = { members: [], team: "", channel: "core" };
   let timer = null;
+  let stopped = false;
 
   const periodSel = h("select", {
     "aria-label": t("team.which_period"),
@@ -77,7 +78,7 @@ export function mountTeam(el) {
       .then((r) => {
         roster = r.roster && r.roster.members ? r.roster : roster;
         paint(r.messages || []);
-        if (period !== "day") timer = setInterval(() => getJSON(`/api/team?limit=2000${range()}`)
+        if (!stopped && period !== "day") timer = setInterval(() => getJSON(`/api/team?limit=2000${range()}`)
           .then((n) => paint(n.messages || [])).catch(() => {}), 10000);
       })
       .catch((err) => mount(out, failed(t("team.cannot_read_the_channel", [err.message]), load)));
@@ -120,5 +121,6 @@ export function mountTeam(el) {
       .finally(() => { send.disabled = false; });
   }
 
-  return { destroy() { clearInterval(timer); } };
+  // A fetch that lands after the page is left must not arm a poll on a detached node.
+  return { destroy() { stopped = true; clearInterval(timer); } };
 }

@@ -89,6 +89,11 @@ states:
       else
         echo '[]' > "$d/repo.json"
       fi
+      # The tree must come back unchanged: the role writes two files under its turn directory,
+      # and a pull request title it read is untrusted text, so a modified checkout is a failure.
+      if git -C "${DOTS_HOME:-/work}" rev-parse --git-dir >/dev/null 2>&1; then
+        git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.before"
+      fi
       # The item and its reason, written as a file: the prompt reads them, the shell never
       # interpolates free text from GitHub into a command.
       {
@@ -103,7 +108,7 @@ states:
     type: agent
     provider: opencode
     options:
-      allowed_tools: "Read,Grep,Glob,Write,Edit"
+      allowed_tools: "Read,Grep,Glob,Write"
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/team-turn.md"
     timeout: 900
@@ -126,6 +131,14 @@ states:
       set -eu
       d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
       [ -s "$d/say.md" ] || { echo "team-turn: the role wrote no say.md"; exit 1; }
+      if [ -f "$d/tree.before" ]; then
+        git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.after" 2>/dev/null || true
+        if ! diff -q "$d/tree.before" "$d/tree.after" >/dev/null 2>&1; then
+          echo "team-turn: the checkout changed during the turn:" >&2
+          diff "$d/tree.before" "$d/tree.after" >&2 || true
+          exit 1
+        fi
+      fi
       kind=$(awk 'NR==1 && /^KIND:/ { sub(/^KIND:[ \t]*/, ""); print }' "$d/say.md")
       subject=$(awk 'NR<=2 && /^SUBJECT:/ { sub(/^SUBJECT:[ \t]*/, ""); print }' "$d/say.md")
       awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } { print }' "$d/say.md" > "$d/body.md"
