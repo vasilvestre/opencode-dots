@@ -169,8 +169,12 @@ states:
       fi
       owner=$(jq -r '.headRepositoryOwner.login' "$d/meta.json")
       branch=$(jq -r '.headRefName' "$d/meta.json")
-      if [ "$owner" != "$me" ] || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
-        echo "SKIP: cannot push to $owner/$branch"
+      head_repo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
+      # The owner may be an organization I write to: the branch is mine when it
+      # lives in the base repository or in a fork of mine.
+      if { [ "$owner" != "$me" ] && [ "$head_repo" != "{{.inputs.repo}}" ]; } \
+        || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+        echo "SKIP: cannot push to $head_repo/$branch"
         exit 0
       fi
       # No log means no evidence. A check that is not a GitHub Actions run
@@ -248,8 +252,8 @@ states:
       branch=$(jq -r '.headRefName' "$d/meta.json")
       head_repo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
       me=$(gh api user --jq .login)
-      if [ "$owner" != "$me" ]; then
-        echo "branch $branch belongs to $owner, not $me: no push"
+      if [ "$owner" != "$me" ] && [ "$head_repo" != "{{.inputs.repo}}" ]; then
+        echo "branch $branch belongs to $head_repo, not $me: no push"
         exit 0
       fi
       if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
