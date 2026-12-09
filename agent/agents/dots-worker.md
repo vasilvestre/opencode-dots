@@ -19,6 +19,11 @@ permissions:
   - action: tower_tower_memory_forget
     resource: "*"
     effect: allow
+  # A team turn checks its own claims: it reads a file, greps a script, runs git log. The
+  # workflow grants the tool; this allows it without a prompt nobody can answer.
+  - action: bash
+    resource: "*"
+    effect: allow
 ---
 
 You run one workflow step. Do the task in the prompt and nothing else.

@@ -163,7 +163,7 @@ states:
     type: agent
     provider: opencode
     options:
-      allowed_tools: "Read,Grep,Glob,Write,tower_memory_search,tower_memory_remember,tower_memory_get,tower_tower_memory_search,tower_tower_memory_remember,tower_tower_memory_get"
+      allowed_tools: "Read,Grep,Glob,Write,Bash,tower_memory_search,tower_memory_remember,tower_memory_get,tower_tower_memory_search,tower_tower_memory_remember,tower_tower_memory_get"
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/team-turn.md"
     # A turn that reads the diff, the history and the memory, then writes, takes 15 minutes on a
@@ -246,7 +246,8 @@ states:
       # the owner reads beats a sentence about what should change.
       if [ -s "$d/prompt.md" ]; then
         why=$(awk 'NR<=6 && /^PROMPT:/ { sub(/^PROMPT:[ \t]*/, ""); print }' "$d/say.md")
-        "${DOTS_HOME:-/work}/bin/team" prompt add "{{.inputs.role}}" "${why:-a draft the role wrote}" "$d/prompt.md" ||
+        TEAM_PROMPT_CHANNEL="{{.inputs.channel}}" "${DOTS_HOME:-/work}/bin/team" prompt add \
+          "{{.inputs.role}}" "${why:-a draft the role wrote}" "$d/prompt.md" ||
           echo "team-turn: the prompt draft was refused, the message stands"
       fi
       awk '/^PROPOSE:/ { sub(/^PROPOSE:[ \t]*/, ""); print }' "$d/say.md" > "$d/proposals.txt"
