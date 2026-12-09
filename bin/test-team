@@ -142,7 +142,7 @@ esac
 
 # An item acted on, in a state the team cannot change, falls under a fresh track: otherwise a
 # pull request with no review decision outranks every proposal on every turn, forever.
-printf 'acme/webapp#7\tCI green, no review yet\n' >"$STATE_DIR/team/seen.tsv"
+printf 'acme/webapp#7\tCI green, no review yet@0\n' >"$STATE_DIR/team/seen.tsv"
 out=$(team tick fresh)
 case $out in
   *"item=proposal/"*) ok "an acted item drops under a fresh track" ;;
@@ -253,7 +253,7 @@ DOTS_FRAME=$work/frame2 team may-act back fix-ci >/dev/null 2>&1 && ok "a role w
 printf '# a replacement\n' > "$work/draft.md"
 id=$(team prompt add back "the rule was ambiguous" "$work/draft.md" | awk '{ print $2 }')
 [ -s "$STATE_DIR/team/prompts/$id.md" ] && ok "a prompt draft is stored" || ko "a prompt draft is stored"
-team prompt list | grep -q "back	the rule was ambiguous" && ok "a prompt draft is listed" || ko "a prompt draft is listed"
+team prompt list | grep -q "^$id	back	" && ok "a prompt draft is listed" || ko "a prompt draft is listed"
 
 mkdir -p "$work/frame/prompts" && printf 'tuned\n' > "$work/frame/prompts/team-turn.md"
 [ "$(team frame prompts/team-turn.md)" = "$work/frame/prompts/team-turn.md" ] \
