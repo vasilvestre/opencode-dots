@@ -58,12 +58,12 @@ roster_value() { # KEY
   awk -v key="$1:" '$1 == key { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }' "$roster" 2>/dev/null
 }
 
-roster_roles() { # role<TAB>areas<TAB>may_act<TAB>human<TAB>duties, one line per member, in speaking order
+roster_roles() { # role<TAB>areas<TAB>may_act<TAB>human<TAB>duties<TAB>may_act seen, one line per member
   awk '
-    function flush() { if (role != "") printf "%s\t%s\t%s\t%s\t%s\n", role, areas, act, human, duties }
-    /^[[:space:]]*-[[:space:]]*role:/ { flush(); role = $3; areas = ""; act = ""; human = ""; duties = ""; next }
+    function flush() { if (role != "") printf "%s\t%s\t%s\t%s\t%s\t%s\n", role, areas, act, human, duties, actseen }
+    /^[[:space:]]*-[[:space:]]*role:/ { flush(); role = $3; areas = ""; act = ""; human = ""; duties = ""; actseen = 0; next }
     /^[[:space:]]*areas:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); areas = v }
-    /^[[:space:]]*may_act:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); act = v }
+    /^[[:space:]]*may_act:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); act = v; actseen = 1 }
     /^[[:space:]]*duties:/ { v = $0; sub(/^[^[]*\[/, "", v); sub(/\].*/, "", v); gsub(/[[:space:]]/, "", v); duties = v }
     /^[[:space:]]*human:[[:space:]]*true/ { human = "1" }
     END { flush() }
@@ -76,9 +76,14 @@ team_act() { # workflows any role may start, from the top-level act: list
 }
 
 priorities() { # ROLE, one per line: the role's own may_act, else the team list
-  local own
-  own=$(roster_roles | awk -F'\t' -v r="$1" '$1 == r { print $3; exit }' | tr ',' '\n')
-  if [ -n "$own" ]; then printf '%s\n' "$own"; else team_act; fi
+  # A role the roster does not name starts nothing: a typo in a role name used to inherit the
+  # whole team list. An explicit `may_act: []` means the same, while an absent key inherits.
+  local line own seen
+  line=$(roster_roles | awk -F'\t' -v r="$1" '$1 == r { print; exit }')
+  [ -n "$line" ] || return 0
+  own=$(printf '%s\n' "$line" | cut -f3 | tr ',' '\n')
+  seen=$(printf '%s\n' "$line" | cut -f6)
+  if [ -n "$own" ]; then printf '%s\n' "$own"; elif [ "$seen" = 1 ]; then :; else team_act; fi
 }
 
 may_act() { # ROLE WORKFLOW

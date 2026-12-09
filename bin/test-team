@@ -226,6 +226,14 @@ rm -f "$work/frame/team.yaml"
 [ "$(team roster-path)" = "$work/team.yaml" ] && ok "no frame, the checkout roster is used" || ko "no frame, the checkout roster is used"
 team due >/dev/null 2>&1 && ok "the checkout roster is read without a frame" || ko "the checkout roster is read without a frame"
 [ -z "$(team frame prompts/team-turn.md)" ] && ok "no frame prompt, nothing to copy" || ko "no frame prompt, nothing to copy"
+# A role the roster does not name starts nothing, and an explicit `may_act: []` says the same on
+# purpose: a role name that no entry matches used to inherit the whole team list.
+team may-act nobody review-pr >/dev/null 2>&1 && ko "an unknown role starts nothing" || ok "an unknown role starts nothing"
+mkdir -p "$work/frame2" && sed 's/^  - role: front/  - role: front\n    may_act: []/' "$work/team.yaml" > "$work/frame2/team.yaml"
+DOTS_FRAME=$work/frame2 team may-act front review-pr >/dev/null 2>&1 \
+  && ko "may_act: [] starts nothing" || ok "may_act: [] starts nothing"
+DOTS_FRAME=$work/frame2 team may-act back fix-ci >/dev/null 2>&1 && ok "a role with its own list keeps it" || ko "a role with its own list keeps it"
+
 mkdir -p "$work/frame/prompts" && printf 'tuned\n' > "$work/frame/prompts/team-turn.md"
 [ "$(team frame prompts/team-turn.md)" = "$work/frame/prompts/team-turn.md" ] \
   && ok "a frame prompt is offered once written" || ko "a frame prompt is offered once written"
