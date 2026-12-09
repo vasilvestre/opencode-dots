@@ -142,7 +142,15 @@ body=$(jq -nc --argjson in "$inputs" '{inputs: $in}')
 # awf is the authority on where a workflow lives: a local one sits under global, an installed
 # pack under the pack's scope. Asking it also names an unknown workflow before spending a run.
 scope=$(curl -sf "$api/api/workflows" | jq -r --arg w "$wf" '[.body.workflows[]? | select(.name == $w)][0].scope // empty' 2>/dev/null || true)
-[ -n "$scope" ] || { echo "run: awf does not list workflow $wf: is awf serve running (curl -s $api/api/workflows)?" >&2; exit 1; }
+# awf serve runs a pack workflow but does not list it: on v0.13.1 a pack run completed while the
+# list held the global workflows only. A dispatch path that trusts the list alone would refuse the
+# pack it was told to use, so a workflow installed in the pack that `DOTS_PACK` names takes that
+# scope. The file is the proof, not the list.
+if [ -z "$scope" ] && [ -n "${DOTS_PACK:-}" ]; then
+  packs=${DOTS_PACK_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/awf/workflow-packs}
+  [ -f "$packs/$DOTS_PACK/workflows/${wf#_}.yaml" ] && scope=$DOTS_PACK
+fi
+[ -n "$scope" ] || { echo "run: awf does not list workflow $wf: is awf serve running (curl -s $api/api/workflows), or is it in the pack DOTS_PACK names?" >&2; exit 1; }
 
 if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$api/api/workflows/$scope/$wf/run" \
     -H 'Content-Type: application/json' -d "$body"); then

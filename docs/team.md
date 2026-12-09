@@ -94,10 +94,11 @@ git init && cp ~/projects/perso/opencode-dots/team.example.yaml team.yaml
 A change to the team then has a diff and a history without touching the code. A turn never writes
 there: `record` refuses a run whose checkout changed, and the frame is not in the checkout at all.
 
-Why not a pack yet: a folder with `prompts/`, `workflows/` and a `manifest.yaml` is one, and this
-frame is meant to become one, so a tuned team ships to several machines. A pack cannot run through
-the API today (`awf-project/cli#464`, `docs/pack.md`), so the frame carries the roster and the
-prompt, not the workflows.
+Why not a pack: a pack run survives the API since awf `v0.13.1` (ADR 0074), so a team can ship its
+workflows and prompts as a private pack. The frame stays a plain home folder because a pack carries
+`workflows/`, `prompts/` and a `manifest.yaml`, and this one carries a roster; the team's workflows
+are in this repository, so a pack would hold nothing the checkout does not already have. Turn the
+frame into a pack the day the roster and the tuned workflows have to reach another machine.
 
 ## What the team works on
 
