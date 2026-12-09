@@ -204,7 +204,9 @@ export function mountTeam(el) {
       const key = `${m.channel}|${m.role}`;
       const to = m.reply_to ? (byID.has(m.reply_to) ? byID.get(m.reply_to) : -1) : -1;
       const at = Date.parse(m.at);
-      const first = key !== lastKey || at - lastAt > 6e5;
+      // A message that names an addressee or a parent opens its own block: hiding its header would
+      // hide who it was for.
+      const first = key !== lastKey || at - lastAt > 6e5 || !!(m.to || m.reply_to);
       lastKey = key;
       lastAt = at;
       blocks.push(bubble(m, i, to >= 0 && msgs[to].channel === m.channel ? to : -1, first, !!channel));
