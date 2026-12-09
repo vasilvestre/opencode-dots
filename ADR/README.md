@@ -79,6 +79,7 @@ your mind by writing a new one that supersedes it.
 | [0069](0069-a-second-team-studies-the-first.md) | A second team studies the first | proposed | 2026-12-08 |
 | [0070](0070-the-teams-frame-lives-outside-the-checkout.md) | The team's frame lives outside the checkout | proposed | 2026-12-09 |
 | [0071](0071-a-message-names-its-addressee.md) | A message names its addressee | accepted | 2026-12-09 |
+| [0072](0072-the-team-keeps-its-facts-in-tower.md) | The team keeps its facts in tower | proposed | 2026-12-09 |
 
 ## When to write one
 

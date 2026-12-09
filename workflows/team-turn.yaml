@@ -157,7 +157,7 @@ states:
     type: agent
     provider: opencode
     options:
-      allowed_tools: "Read,Grep,Glob,Write"
+      allowed_tools: "Read,Grep,Glob,Write,tower_memory_search,tower_memory_remember,tower_memory_get,tower_tower_memory_search,tower_tower_memory_remember,tower_tower_memory_get"
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/team-turn.md"
     timeout: 900

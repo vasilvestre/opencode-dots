@@ -11,6 +11,11 @@ After=network-online.target
 # Without it the agent keeps a tower MCP that opencode reports as
 # "failed: NotFound: ChildProcess.spawn (tower mcp)": configured, and never started.
 Environment=PATH=%h/projects/perso/opencode-dots/bin/shim:%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+# This process starts the MCP servers, so it decides which tower workspace they use. Without
+# these two lines `tower mcp` runs in $HOME, its preparation fails, and the memory tools never
+# reach a role. The checkout is where the team keeps its facts.
+Environment=TOWER_WORKSPACE=%h/projects/perso/opencode-dots
+WorkingDirectory=%h/projects/perso/opencode-dots
 ExecStart=%h/.opencode/bin/opencode serve --service
 Restart=on-failure
 RestartSec=5
