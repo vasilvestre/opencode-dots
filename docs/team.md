@@ -266,6 +266,28 @@ prepare there: the memory tools never reach the role.
 `rules.md` stays what it was: the rules you ratified with `bin/team remember`. Memory holds what no
 file says. The Team page shows the channel, not the memory.
 
+## The prompt a role would rewrite
+
+A turn runs under `prompts/team-turn.md`, and that file decides what every role does. A role that
+finds the wording wrong writes the whole replacement to its turn directory and says why in one
+line:
+
+```
+PROMPT: the rule on the diff made me read a file I do not have
+```
+
+`record` files it. The Team page then shows a card with the diff against the prompt in force, and
+a button. Applying the draft writes it to `<frame>/prompts/team-turn.md` and keeps the previous
+text beside it as `team-turn.md.bak-<timestamp>`. The frame wins over the checkout, so an accepted
+draft is in effect at the next turn, with no merge.
+
+The diff compares against the prompt in force: the frame copy when there is one, else the
+checkout's. Reading `docs/team.md` shows what the role was told; the card shows what it wants
+said instead.
+
+A role can propose and cannot install. That is deliberate: the prompt is what keeps a role inside
+its roster, and a prompt a role can rewrite is a guard that answers to its subject (ADR 0073).
+
 ## Watch a day of work
 
 Open the dashboard, then the **Team** tab. The period selector has four choices: today, the last 24 hours,

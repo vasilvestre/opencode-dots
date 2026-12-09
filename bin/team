@@ -15,6 +15,8 @@
 #   bin/team tick [CHANNEL]         start one turn on the top agenda item, if one is due
 #   bin/team propose --role R [--subject S] --file F | --body TEXT   a track the team could take
 #   bin/team proposals              every proposal, newest last
+#   bin/team prompt add ROLE WHY F  a draft of the team prompt; the page shows its diff
+#   bin/team prompt list            every draft, newest last
 #   bin/team ledger [--since ISO]   what the team produced, per role and per action
 #   bin/team channels               list the channels with a message
 #   bin/team roster-path            the roster in force: the frame one, else the checkout one
@@ -137,6 +139,43 @@ propose_() { # a track worth taking, beyond the item of this turn
     printf '%s\n' "$line" >&9
   ) 9>>"$pfile"
   printf 'propose: %s\n' "$text"
+}
+
+prompt_() { # a draft of the team prompt, for the owner to read and apply
+  local sub=${1:-list}
+  shift || true
+  local pdir=$dir/prompts idx=$dir/prompts/index.jsonl
+  case $sub in
+    add)
+      local role=${1:?team prompt add: needs a role}
+      local why=${2-}
+      local file=${3:?team prompt add: needs a file}
+      [[ $role =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "team prompt: $role is not a role" >&2; exit 2; }
+      [ -s "$file" ] || { echo "team prompt: $file is empty or missing" >&2; exit 2; }
+      # The id names the file the page reads, and it carries the role so a person knows who wrote it.
+      local id
+      id="$(date -u +%FT%T.%3NZ)-$role"
+      mkdir -p "$pdir"
+      cp "$file" "$pdir/$id.md"
+      local line
+      line=$(jq -nc --arg id "$id" --arg at "$(date -u +%FT%T.%3NZ)" --arg role "$role" \
+        --arg channel "${TEAM_CHANNEL:-}" --arg why "$why" \
+        '{id: $id, at: $at, role: $role, channel: $channel, why: $why, file: ($id + ".md")}')
+      (
+        flock -x 9
+        printf '%s\n' "$line" >&9
+      ) 9>>"$idx"
+      printf 'prompt: %s\n' "$id"
+      ;;
+    list)
+      [ -s "$idx" ] || { echo "team prompt: no draft"; return 0; }
+      jq -Rr 'fromjson? // empty | [.at, .role, .why] | @tsv' "$idx"
+      ;;
+    *)
+      echo "team prompt: add ROLE WHY FILE, or list" >&2
+      exit 2
+      ;;
+  esac
 }
 
 proposals() {
@@ -691,6 +730,14 @@ tick() {
     files=("$dir"/*.jsonl)
     shopt -u nullglob
   fi
+  # The research team writes its channels in this same directory. A theory update is not work of
+  # the dev team: it must not pace it, and it must not sit on top of a question waiting here.
+  local dev=() f
+  for f in ${files[@]+"${files[@]}"}; do
+    case ${f##*/} in research.jsonl|theory-*.jsonl) continue ;; esac
+    dev+=("$f")
+  done
+  if ((${#dev[@]})); then files=("${dev[@]}"); fi
   local last_at= last_role= last_kind= last_channel= last_to=
   if ((${#files[@]})); then
     IFS=$'\t' read -r last_at last_role last_kind last_channel last_to < <(
@@ -700,6 +747,21 @@ tick() {
   local human_roles from_human=0
   human_roles=$(roster_roles | awk -F'\t' '$4 == "1" { print $1 }')
   if [ -n "$last_role" ] && printf '%s\n' "$human_roles" | grep -qx -- "$last_role"; then from_human=1; fi
+  # A role answering in another channel used to bury the question: the pace followed the newest
+  # message anywhere. A channel whose newest message is the person's is a question nobody answered,
+  # and it outranks the agenda and the cadence.
+  if [ "$from_human" = 0 ] && [ -n "$human_roles" ] && ((${#files[@]})); then
+    local hrj waiting
+    hrj=$(printf '%s\n' "$human_roles" | jq -R . | jq -sc .)
+    waiting=$(cat "${files[@]}" | jq -Rc 'fromjson? // empty' | jq -rs --argjson h "$hrj" '
+      group_by(.channel) | map(sort_by(.at) | last)
+      | map(select(.role as $r | ($h | index($r)) != null))
+      | sort_by(.at) | last // empty | [.at, .role, .kind, .channel, (.to // "")] | @tsv')
+    if [ -n "$waiting" ]; then
+      IFS=$'\t' read -r last_at last_role last_kind last_channel last_to <<<"$waiting"
+      from_human=1
+    fi
+  fi
   local channel=$forced item='' subject= kind= repo= number= why= role=
   if [ "$from_human" = 0 ]; then
     # The agenda, not the model, decides what the turn is about: facts rank the items, and the
@@ -858,6 +920,7 @@ case $cmd in
   ledger) ledger_ "$@" ;;
   propose) propose_ "$@" ;;
   proposals) proposals ;;
+  prompt) prompt_ "$@" ;;
   ''|-h|--help|help) usage ;;
   *) echo "team: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
 esac

@@ -803,5 +803,9 @@ export default {
   "team.cannot_write_in_the_channel": "Écriture dans le canal impossible : {0}",
   "team.reply": "Répondre à ce message",
   "team.replying_to": "Réponse à {0}",
+  "team.prompt_drafts": "Brouillons de prompt",
+  "team.prompt_drafts_help": "Un rôle a écrit un remplacement du prompt qui le pilote. L'appliquer écrase {0} et garde le texte précédent à côté.",
+  "team.apply_prompt": "Appliquer",
+  "team.apply_prompt_confirm": "Remplacer le prompt de l'équipe par le brouillon de {0} ?", 
   "team.cancel_reply": "Annuler",
 };

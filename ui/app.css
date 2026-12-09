@@ -883,11 +883,19 @@ details.help[open] > summary { margin-bottom: 8px; }
 .tc-to { color: hsl(var(--hue) 55% 45%); }
 .tc-answer { all: unset; cursor: pointer; color: var(--muted); font-size: 12px; padding: 0 4px; }
 .tc-answer:hover { color: var(--accent); }
-.tc-replying { flex-basis: 100%; display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.tc-drafts { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 12px; }
+.tc-drafts h2 { font-size: 13px; margin: 8px 0 0; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+.tc-draft { border: 1px solid var(--line, #333); border-radius: 8px; padding: 10px; }
+.tc-draft-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+.tc-draft-head .muted { flex: 1; font-size: 12px; }
+.tc-diff { max-height: 320px; overflow: auto; margin: 0; padding: 8px; font-size: 12px; line-height: 1.4;
+  background: rgba(0,0,0,.18); border-radius: 6px; white-space: pre; }
+.tc-replying { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
 .tc-body-text p { margin: 4px 0; }
 .tc-body-text.clamp { max-height: 9.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
 .tc-more { all: unset; cursor: pointer; margin-top: 4px; font-size: 12px; color: var(--accent); }
 .tc-compose { border-top: 1px solid var(--border); padding: 10px 12px; display: flex; gap: 8px; align-items: flex-end; }
-.tc-compose textarea { flex: 1; resize: vertical; }
-.tc-compose-bar { display: flex; flex-direction: column; gap: 6px; }
+.tc-compose-input { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.tc-compose textarea { flex: 1 1 0; width: 100%; min-width: 0; min-height: 64px; max-height: 40vh; resize: vertical; }
+.tc-compose-bar { flex: none; display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 760px) { .tc-body { grid-template-columns: 1fr; } .tc-side { flex-direction: row; overflow-x: auto; } .tc-group { display: none; } .tc { height: auto; } .tc-feed { max-height: 60vh; } }

@@ -40,6 +40,9 @@ export function mountTeam(el) {
   const out = h("div", { class: "tc-feed" });
   const side = h("nav", { class: "tc-side", "aria-label": t("team.which_channel") });
   const people = h("div", { class: "tc-people" });
+  // The drafts a role wrote for the prompt that drives it. The owner reads the diff here and
+  // decides: a role never rewrites what governs it without a person saying yes.
+  const drafts = h("section", { class: "tc-drafts" });
   let period = "today";
   let day = "";
   let roster = { members: [], team: "", channel: "core" };
@@ -72,9 +75,10 @@ export function mountTeam(el) {
       h("div", {}, h("h1", {}, t("common.team")), h("p", { class: "muted" }, t("team.what_the_roles_said"))),
       h("div", { class: "row" }, periodSel, dayPick)),
     people,
+    drafts,
     h("div", { class: "tc-body" }, side,
       h("section", { class: "tc-main" }, out,
-        h("div", { class: "tc-compose" }, replyChip, text, h("div", { class: "tc-compose-bar" }, kindSel, send))))));
+        h("div", { class: "tc-compose" }, h("div", { class: "tc-compose-input" }, replyChip, text), h("div", { class: "tc-compose-bar" }, kindSel, send))))));
 
   function range() {
     if (period === "day" && day) return `&from=${day}&to=${day}`;
@@ -101,10 +105,34 @@ export function mountTeam(el) {
   function load() {
     clearInterval(timer);
     mount(out, skeleton());
+    paintDrafts();
     getJSON(url()).then((r) => {
       ingest(r);
       if (!stopped && period !== "day") timer = setInterval(() => getJSON(url()).then((n) => ingest(n)).catch(() => {}), 10000);
     }).catch((err) => mount(out, failed(t("team.cannot_read_the_channel", [err.message]), load)));
+  }
+
+  function paintDrafts() {
+    getJSON("/api/team/prompts").then((r) => {
+      const list = r.proposals || [];
+      if (!list.length) { mount(drafts); return; }
+      mount(drafts,
+        h("h2", {}, t("team.prompt_drafts")),
+        h("p", { class: "muted" }, t("team.prompt_drafts_help", [r.target || ""])),
+        list.map((p) => h("article", { class: "tc-draft" },
+          h("div", { class: "tc-draft-head" },
+            h("b", {}, p.role),
+            h("span", { class: "muted" }, p.why || ""),
+            h("button", { class: "primary", onclick: () => applyDraft(p) }, t("team.apply_prompt"))),
+          h("pre", { class: "tc-diff" }, p.diff || ""))));
+    }).catch(() => mount(drafts));
+  }
+
+  function applyDraft(p) {
+    if (!confirm(t("team.apply_prompt_confirm", [p.role]))) return;
+    postJSON("/api/team/prompts/apply", { id: p.id })
+      .then(() => paintDrafts())
+      .catch((err) => mount(drafts, failed(err.message, paintDrafts)));
   }
 
   function paintPeople() {
