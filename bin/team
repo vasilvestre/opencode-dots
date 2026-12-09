@@ -16,6 +16,8 @@
 #   bin/team proposals              every proposal, newest last
 #   bin/team ledger [--since ISO]   what the team produced, per role and per action
 #   bin/team channels               list the channels with a message
+#   bin/team roster-path            the roster in force: the frame one, else the checkout one
+#   bin/team frame [REL]            the frame directory, or the file REL in it when it exists
 #
 # TEAM_DRY_RUN=1 prints what tick and act would start, without starting it.
 # Exit codes: 0 done, 1 refused, 2 usage.
@@ -25,7 +27,14 @@ root=${DOTS_HOME:-$(cd "$(dirname "$0")/.." && pwd)}
 state=${STATE_DIR:-$root/state}
 # TEAM_ROSTER names another roster with the same shape: the research team reads research.yaml
 # through the same commands, so say, due and the channel store are not duplicated.
-roster=${TEAM_ROSTER:-$root/team.yaml}
+#
+# The frame is the team's own copy of its roster and prompts, outside the checkout
+# (docs/team.md): a machine with ~/.config/dots/frame edits its team without dirtying the
+# repository, and the folder has the shape of a workflow pack already.
+frame=${DOTS_FRAME:-${XDG_CONFIG_HOME:-$HOME/.config}/dots/frame}
+roster=$root/team.yaml
+[ -f "$frame/team.yaml" ] && roster=$frame/team.yaml
+roster=${TEAM_ROSTER:-$roster}
 case $roster in /*) ;; *) roster=$root/$roster ;; esac
 dir=$state/team
 
@@ -34,6 +43,16 @@ usage() {
 }
 
 default_channel() { awk '/^channel:/{print $2; exit}' "$roster" 2>/dev/null; }
+
+roster_path() { printf '%s\n' "$roster"; }
+
+# The frame is optional in every way: no REL prints the directory whether or not it exists,
+# and a REL prints nothing when the file is absent, so a caller can copy what it gets.
+frame_path() {
+  if [ -z "${1:-}" ]; then printf '%s\n' "$frame"; return 0; fi
+  [ -r "$frame/$1" ] || return 0
+  printf '%s\n' "$frame/$1"
+}
 
 roster_value() { # KEY
   awk -v key="$1:" '$1 == key { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }' "$roster" 2>/dev/null
@@ -577,7 +596,7 @@ due() { # CHANNEL: exit 1 with the reason when a turn may not start now
   # The gates used to sit inside tick, so a run started by hand or by a script skipped them:
   # outside hours, above the day cap, unpaused. Every way into a turn calls this.
   local channel=${1:-}
-  [ -r "$roster" ] || { echo "team: no team.yaml, nothing to do"; return 1; }
+  [ -r "$roster" ] || { echo "team: no roster at $roster, nothing to do"; return 1; }
   if [ -e "$state/pause/all.json" ]; then echo "team: paused"; return 1; fi
   local hours from to h
   hours=$(roster_value hours)
@@ -781,6 +800,8 @@ case $cmd in
   due) due "${1:-}" ;;
   tick) tick "$@" ;;
   channels) channels ;;
+  roster-path) roster_path ;;
+  frame) frame_path "${1:-}" ;;
   ledger) ledger_ "$@" ;;
   propose) propose_ "$@" ;;
   proposals) proposals ;;

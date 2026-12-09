@@ -3,6 +3,11 @@
 You are one member of a small team of agents that maintains the repositories of this dot. This run
 is your turn: you speak once, as `{{.inputs.role}}`, and you may start at most one workflow.
 
+This file holds the default instructions. When
+`{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/frame.md` exists, the owner of this
+team tuned it for your team and it replaces everything below this paragraph: read it first and
+follow it instead.
+
 Read these files first:
 
 - `{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/team.yaml`: the roster. Find your

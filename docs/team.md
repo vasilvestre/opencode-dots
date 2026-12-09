@@ -24,10 +24,11 @@ The agent of a turn never commits, pushes or comments. The workflow it starts do
 
 ## The roster
 
-Copy the example once, then edit it. `team.yaml` is local and gitignored.
+Copy the example once, then edit it. The roster is local and gitignored; put it in the frame
+(next section), so a turn cannot reach it and a change has a history.
 
 ```bash
-cp team.example.yaml team.yaml
+cp team.example.yaml ~/.config/dots/frame/team.yaml
 ```
 
 ```yaml
@@ -67,6 +68,36 @@ members:
 
 The roster order is the fallback order, not the routing rule: which dev takes a problem depends on the
 problem, and `areas` decides that.
+
+## A local frame
+
+The roster and a role's prompt can live outside the checkout, in a frame:
+
+```
+~/.config/dots/frame/
+  team.yaml             # the roster in force on this machine
+  prompts/team-turn.md  # optional: replaces prompts/team-turn.md for every turn
+```
+
+`DOTS_FRAME` names another directory. When `team.yaml` exists there, `bin/team`, the turn and the
+Team page read it instead of the checkout's, and `bin/team roster-path` prints the file in force.
+The prompt works the same way: `collect` copies `prompts/team-turn.md` from the frame into the
+turn directory as `frame.md`, and the pack's own prompt hands over to it.
+
+Make the frame a git repository of its own:
+
+```bash
+mkdir -p ~/.config/dots/frame && cd ~/.config/dots/frame
+git init && cp ~/projects/perso/opencode-dots/team.example.yaml team.yaml
+```
+
+A change to the team then has a diff and a history without touching the code. A turn never writes
+there: `record` refuses a run whose checkout changed, and the frame is not in the checkout at all.
+
+Why not a pack yet: a folder with `prompts/`, `workflows/` and a `manifest.yaml` is one, and this
+frame is meant to become one, so a tuned team ships to several machines. A pack cannot run through
+the API today (`awf-project/cli#464`, `docs/pack.md`), so the frame carries the roster and the
+prompt, not the workflows.
 
 ## What the team works on
 
@@ -259,7 +290,7 @@ with a person or a first-team role.
 ## Next
 
 ```bash
-cp team.example.yaml team.yaml        # once
+cp team.example.yaml ~/.config/dots/frame/team.yaml   # once
 bin/test-team                         # the offline checks of the channel
 bin/team agenda                       # what the team would pick up next
 bin/team tail --last 5                # what the roles said

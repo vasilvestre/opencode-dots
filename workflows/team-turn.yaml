@@ -90,11 +90,16 @@ states:
       rm -rf "$d"
       mkdir -p "$d"
       "${DOTS_HOME:-/work}/bin/team" tail --channel "{{.inputs.channel}}" --last 40 --json > "$d/history.jsonl"
-      if [ -r "${DOTS_HOME:-/work}/team.yaml" ]; then
-        cp "${DOTS_HOME:-/work}/team.yaml" "$d/team.yaml"
+      # The roster in force: the frame one when the machine has a frame, else the checkout's.
+      rp=$("${DOTS_HOME:-/work}/bin/team" roster-path 2>/dev/null) || rp=''
+      if [ -n "$rp" ] && [ -r "$rp" ]; then
+        cp "$rp" "$d/team.yaml"
         # The roster is gitignored, so the tree check cannot see it change: hash it here.
-        sha256sum "${DOTS_HOME:-/work}/team.yaml" | cut -d' ' -f1 > "$d/roster.sha"
+        sha256sum "$rp" | cut -d' ' -f1 > "$d/roster.sha"
       fi
+      # A frame prompt replaces the pack's default: the owner tunes its team without a merge.
+      fp=$("${DOTS_HOME:-/work}/bin/team" frame prompts/team-turn.md 2>/dev/null) || fp=''
+      if [ -n "$fp" ]; then cp "$fp" "$d/frame.md"; fi
       if [ -r "${STATE_DIR:-/state}/team/rules.md" ]; then
         cp "${STATE_DIR:-/state}/team/rules.md" "$d/rules.md"
       fi
@@ -162,9 +167,10 @@ states:
       d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
       [ -s "$d/say.md" ] || { echo "team-turn: the role wrote no say.md"; exit 1; }
       if [ -s "$d/roster.sha" ]; then
-        now=$(sha256sum "${DOTS_HOME:-/work}/team.yaml" 2>/dev/null | cut -d' ' -f1)
+        rp=$("${DOTS_HOME:-/work}/bin/team" roster-path 2>/dev/null) || rp=''
+        now=$(sha256sum "$rp" 2>/dev/null | cut -d' ' -f1)
         if [ "$now" != "$(cat "$d/roster.sha")" ]; then
-          echo "team-turn: team.yaml changed during the turn" >&2
+          echo "team-turn: the roster changed during the turn" >&2
           exit 1
         fi
       fi

@@ -1,4 +1,5 @@
-# The team of this dot (docs/team.md). Copy it to team.yaml, which git ignores, and edit it by hand.
+# The team of this dot (docs/team.md). Copy it to ~/.config/dots/frame/team.yaml, the frame that
+# holds this machine's roster, or to team.yaml at the root; the frame wins when both exist.
 #
 # `bin/team agenda` ranks the work from facts: a red check, a review that asked for changes, a green
 # pull request nobody reviewed, an open issue. `bin/team tick` then starts one turn on the top item.
