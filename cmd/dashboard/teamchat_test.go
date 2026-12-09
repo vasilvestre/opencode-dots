@@ -15,9 +15,13 @@ func TestTeamChannelKeepsWhatWasSaid(t *testing.T) {
 		{"lead", "say", "first"},
 		{"back", "verdict", "second"},
 	} {
-		if err := d.appendTeamMessage("core", m.role, m.kind, "", m.body); err != nil {
+		if err := d.appendTeamMessage("core", m.role, m.kind, "", "", "", m.body); err != nil {
 			t.Fatalf("append %s: %v", m.role, err)
 		}
+	}
+	// The page writes the same shape as bin/team: an id, the member aimed at, the message answered.
+	if err := d.appendTeamMessage("core", "front", "say", "owner/repo#7", "back", "x-1", "third"); err != nil {
+		t.Fatal(err)
 	}
 	f, err := os.OpenFile(filepath.Join(d.state, "team", "core.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -29,11 +33,14 @@ func TestTeamChannelKeepsWhatWasSaid(t *testing.T) {
 	f.Close()
 
 	got := d.readTeamMessages("core", time.Time{}, time.Time{})
-	if len(got) != 2 {
-		t.Fatalf("read %d messages, want 2: %+v", len(got), got)
+	if len(got) != 3 {
+		t.Fatalf("read %d messages, want 3: %+v", len(got), got)
 	}
 	if got[0].Body != "first" || got[1].Role != "back" {
 		t.Fatalf("order or content lost: %+v", got)
+	}
+	if got[2].ID == "" || got[2].To != "back" || got[2].ReplyTo != "x-1" {
+		t.Fatalf("the address was lost: %+v", got[2])
 	}
 	if n := len(d.readTeamMessages("other", time.Time{}, time.Time{})); n != 0 {
 		t.Fatalf("a channel filter returned %d messages", n)

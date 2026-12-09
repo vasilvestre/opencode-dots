@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,15 +17,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// teamMessage is one line of state/team/<channel>.jsonl, appended by bin/team from
-// any run. A message is one role's observation, never an order for the next role.
+// teamMessage is one line of state/team/<channel>.jsonl, appended by bin/team or by the page.
+// A message is one role's observation, never an order for the next role. `to` names the member
+// it is aimed at and `reply_to` the message it answers: both are written, never guessed.
 type teamMessage struct {
 	At      string `json:"at"`
+	ID      string `json:"id"`
 	Channel string `json:"channel"`
 	Role    string `json:"role"`
 	Kind    string `json:"kind"`
-	Subject string `json:"subject,omitempty"`
-	Ref     string `json:"ref,omitempty"`
+	Subject string `json:"subject"`
+	Ref     string `json:"ref"`
+	To      string `json:"to"`
+	ReplyTo string `json:"reply_to"`
 	Body    string `json:"body"`
 }
 
@@ -50,6 +56,9 @@ var teamNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,20}$`)
 
 // A channel is named after its subject (w-owner-repo-n), so it is longer than a role name.
 var teamChannelRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,60}$`)
+
+// A message id is its timestamp plus four hex digits: bin/team and the page build it the same way.
+var teamIDRE = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{10,20}Z-[0-9a-f]{4}$`)
 
 // teamChat reads the channel: what the roles said, oldest first, for one period.
 func (d *dash) teamChat(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +90,8 @@ func (d *dash) teamSay(w http.ResponseWriter, r *http.Request) {
 		Role    string `json:"role"`
 		Kind    string `json:"kind"`
 		Subject string `json:"subject"`
+		To      string `json:"to"`
+		ReplyTo string `json:"reply_to"`
 		Body    string `json:"body"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<17)).Decode(&in); err != nil {
@@ -108,6 +119,12 @@ func (d *dash) teamSay(w http.ResponseWriter, r *http.Request) {
 	if !teamNameRE.MatchString(in.Role) {
 		bad = append(bad, "role")
 	}
+	if in.To != "" && !teamNameRE.MatchString(in.To) {
+		bad = append(bad, "to")
+	}
+	if in.ReplyTo != "" && !teamIDRE.MatchString(in.ReplyTo) {
+		bad = append(bad, "reply_to")
+	}
 	switch in.Kind {
 	case "say", "ask", "verdict", "action", "note":
 	default:
@@ -127,7 +144,7 @@ func (d *dash) teamSay(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, 422, map[string]string{"error": "unknown role: " + in.Role})
 		return
 	}
-	if err := d.appendTeamMessage(in.Channel, in.Role, in.Kind, in.Subject, in.Body); err != nil {
+	if err := d.appendTeamMessage(in.Channel, in.Role, in.Kind, in.Subject, in.To, in.ReplyTo, in.Body); err != nil {
 		writeJSONStatus(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
@@ -249,8 +266,10 @@ func (d *dash) readTeamMessages(channel string, from, to time.Time) []teamMessag
 	return out
 }
 
-// appendTeamMessage takes the same lock bin/team takes on <channel>.lock.
-func (d *dash) appendTeamMessage(channel, role, kind, subject, body string) error {
+// appendTeamMessage takes the same lock bin/team takes on the channel file, and writes the same
+// shape: every key, an id, `at` in milliseconds. A person's message and a role's message must be
+// indistinguishable to every reader.
+func (d *dash) appendTeamMessage(channel, role, kind, subject, to, replyTo, body string) error {
 	dir := filepath.Join(d.state, "team")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -264,12 +283,16 @@ func (d *dash) appendTeamMessage(channel, role, kind, subject, body string) erro
 		return err
 	}
 	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	at := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	line, err := json.Marshal(teamMessage{
-		At:      time.Now().UTC().Format(time.RFC3339Nano),
+		At:      at,
+		ID:      at + "-" + fmt.Sprintf("%04x", rand.Uint32()&0xffff),
 		Channel: channel,
 		Role:    role,
 		Kind:    kind,
 		Subject: subject,
+		To:      to,
+		ReplyTo: replyTo,
 		Body:    body,
 	})
 	if err != nil {

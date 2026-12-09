@@ -182,6 +182,15 @@ case $out in
   *) ko "tick answers the PO ($out)" ;;
 esac
 
+# A person who names a member gets that member, even when the item would route elsewhere.
+team say --channel answered --role po --kind ask --to front "is the team page right?" >/dev/null
+out=$(team tick answered)
+case $out in
+  *"role=front"*) ok "a named member takes the turn" ;;
+  *) ko "a named member takes the turn ($out)" ;;
+esac
+team say --channel answered --role po --kind ask "thanks" >/dev/null
+
 # With nothing from GitHub, the team takes one of its own proposals: a named track is work.
 echo '[]' >"$work/empty.json"
 out=$(TEAM_AGENDA_FIXTURE=$work/empty.json team tick quiet)
@@ -190,7 +199,7 @@ case $out in
   *) ko "an idle team takes its own proposal ($out)" ;;
 esac
 # With no proposal either, the agenda is empty and the turn does not start.
-rm -f "$STATE_DIR/team/proposals.jsonl"
+rm -f "$STATE_DIR/team/proposals/proposals.jsonl"
 out=$(TEAM_AGENDA_FIXTURE=$work/empty.json team tick quiet)
 case $out in
   *"nothing on the agenda"*) ok "an empty agenda starts no turn" ;;

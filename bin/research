@@ -9,6 +9,7 @@
 #   bin/research bundle DIR         write what a turn may read, from the team's own log
 #   bin/research due                exit 1 when the roster forbids a turn now
 #   bin/research tick               start one research turn, if one is due
+#   bin/research roster-path        the roster in force, for a workflow that must hash it
 #
 # The roster is research.yaml (RESEARCH_ROSTER overrides it, copy research.example.yaml).
 # RESEARCH_DRY_RUN=1 prints what tick would start without starting it.
@@ -23,7 +24,7 @@ roster=${RESEARCH_ROSTER:-$root/research.yaml}
 dir=$state/research
 store=$dir/theories.jsonl
 
-usage() { sed -n '2,18s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '2,19s/^# \{0,1\}//p' "$0"; }
 die() { printf 'research: %s\n' "$*" >&2; exit 2; }
 
 # The roster and the channel helpers are the main team's: one implementation, two policies.
@@ -37,9 +38,10 @@ theories() { # ID<TAB>STATUS<TAB>TEXT, latest line per id
   [ -s "$store" ] || return 0
   # The status comes from the last line for that id; the text comes from the line that filed it,
   # because a verdict line carries no text.
-  jq -rs 'reduce .[] as $t ({}; ($t.id | tostring) as $k
+  jq -Rc 'fromjson? // empty' "$store" 2>/dev/null |
+    jq -rs 'reduce .[] as $t ({}; ($t.id | tostring) as $k
     | .[$k] = {id: $t.id, status: $t.status, text: ($t.text // (.[$k].text // ""))})
-    | [.[]] | sort_by(.id) | .[] | "\(.id)\t\(.status)\t\(.text | gsub("\t"; " "))"' "$store" 2>/dev/null || true
+    | [.[]] | sort_by(.id) | .[] | "\(.id)\t\(.status)\t\(.text | gsub("\t"; " "))"' 2>/dev/null || true
 }
 
 theory_add() { # ROLE TEXT -> prints the id
@@ -49,9 +51,9 @@ theory_add() { # ROLE TEXT -> prints the id
   mkdir -p "$dir"
   (
     flock -x 9
-    id=$([ -s "$store" ] && jq -rs 'map(.id) | max' "$store" || echo 0)
+    id=$([ -s "$store" ] && jq -Rc 'fromjson? // empty' "$store" | jq -rs 'map(.id) | max // 0' || echo 0)
     id=$((id + 1))
-    jq -cn --arg at "$(date -u +%FT%TZ)" --argjson id "$id" --arg role "$role" \
+    jq -cn --arg at "$(date -u +%FT%T.%3NZ)" --argjson id "$id" --arg role "$role" \
       --arg text "$text" '{at: $at, id: $id, role: $role, text: $text, status: "untested"}' >&9
     printf '%s\n' "$id"
   ) 9>>"$store"
@@ -64,7 +66,7 @@ verdict_add() { # ID STATUS EVIDENCE
   mkdir -p "$dir"
   (
     flock -x 9
-    jq -cn --arg at "$(date -u +%FT%TZ)" --argjson id "$id" --arg status "$status" \
+    jq -cn --arg at "$(date -u +%FT%T.%3NZ)" --argjson id "$id" --arg status "$status" \
       --arg evidence "$evidence" '{at: $at, id: $id, status: $status, evidence: $evidence}' >&9
   ) 9>>"$store"
   printf 'theory %s %s\n' "$id" "$status"
@@ -85,7 +87,7 @@ bundle() { # DIR: the observation, as files a role reads without running anythin
   fi
   team ledger >"$d/ledger.txt" 2>/dev/null || :
   [ -r "$state/team/rules.md" ] && cp "$state/team/rules.md" "$d/rules.md"
-  [ -s "$state/team/proposals.jsonl" ] && cp "$state/team/proposals.jsonl" "$d/proposals.jsonl"
+  [ -s "$state/team/proposals/proposals.jsonl" ] && cp "$state/team/proposals/proposals.jsonl" "$d/proposals.jsonl"
   theories >"$d/theories.tsv" 2>/dev/null || :
   git -C "$root" log --oneline -30 >"$d/git.txt" 2>/dev/null || :
   cp "$roster" "$d/roster.yaml" 2>/dev/null || :
@@ -158,6 +160,7 @@ case $cmd in
   theories) theories ;;
   bundle) bundle "${1-}" ;;
   due) due ;;
+  roster-path) printf '%s\n' "$roster" ;;
   tick) tick "${1-}" ;;
   '' | -h | --help) usage ;;
   *) die "unknown command '$cmd'" ;;
