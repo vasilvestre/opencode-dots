@@ -12,6 +12,7 @@ rules for editing them.
 | `fix-issue.yaml` | `awf-gh`: issue-labeled | yes, one branch; on my fork when I cannot write upstream |
 | `fix-ci.yaml` | `awf-gh`: checks-failed | yes, on your own PR branch |
 | `rebase-pr.yaml` | `bin/rebase-conflicts` (tick) | yes, force-with-lease on your own PR branch |
+| `squash-pr.yaml` | by hand (`bin/run squash-pr repo=… pr=…`) | yes, force-with-lease on your own PR branch; shell only, no agent step |
 | `ask-pr.yaml` | the dashboard's Ask button, one per message | no |
 | `fix-advisory.yaml` | `bin/advisory-take`, one per open advisory work item | yes, on a branch of the default branch |
 

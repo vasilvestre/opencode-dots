@@ -133,6 +133,24 @@ export function openRunModal({ scope, name, inputs, prefill = {}, note = "", que
   sync();
 }
 
+// openWorkflowByName resolves a workflow's scope and inputs from awf, then opens
+// the run dialog with the given inputs filled in. Nothing starts until the
+// operator presses Run now.
+export async function openWorkflowByName(name, prefill = {}, note = "") {
+  try {
+    const list = await getJSON("/awf/api/workflows");
+    const wf = (list.body?.workflows || []).find((w) => w.name === name);
+    if (!wf) {
+      toast(t("run.awf_has_no_workflow_named", [name]), { tone: "err" });
+      return;
+    }
+    const detail = await getJSON(`/awf/api/workflows/${encodeURIComponent(wf.scope)}/${encodeURIComponent(wf.name)}`);
+    openRunModal({ scope: wf.scope, name: wf.name, inputs: detail.body?.Inputs || [], prefill, note });
+  } catch (err) {
+    toast(t("run.cannot_open", [name, err.message]), { tone: "err" });
+  }
+}
+
 // startRun posts the run and returns its execution id. It throws what the server refused.
 export async function startRun({ scope, name, inputs, queue = false }) {
   const runPath = `/api/workflows/${encodeURIComponent(scope)}/${encodeURIComponent(name)}/run`;

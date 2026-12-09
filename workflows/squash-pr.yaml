@@ -1,0 +1,197 @@
+# Squash the commits of one of my own pull requests into a single commit, and
+# push it back.
+#
+# Deterministic: shell does everything, there is no agent step and therefore no
+# model input. Run it by hand, or from the dashboard's Run dialog:
+#   bin/run squash-pr repo=awf-project/cli pr=467
+# The subject is the pull request title and the body is its body, so the squash
+# keeps the summary a reviewer already read. A pull request that already has one
+# commit is skipped, so running it twice pushes nothing.
+name: squash-pr
+version: "1.0.0"
+inputs:
+  - name: repo
+    type: string
+    required: true
+  - name: pr
+    type: string
+    required: true
+  - name: autonomy
+    type: string
+    required: false
+    default: ""
+    description: ceiling from the repository (observe, propose, act, auto); empty means no ceiling, ADR 0040
+    validation:
+      pattern: '^(observe|propose|act|auto)?$'
+  - name: sandbox
+    type: string
+    required: false
+    default: ""
+    description: base64 of the repository's sandbox block (patch guard and container test before a push); empty means no check, ADR 0032
+
+states:
+  initial: fetch
+
+  fetch:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      d=${STATE_DIR:-/state}/squash-pr/$repo/pr{{.inputs.pr}}
+      rm -rf "$d"; mkdir -p "$d"
+      gh pr view {{.inputs.pr}} --repo "$repo" \
+        --json title,body,url,state,author,baseRefName,headRefName,headRefOid,mergeable,headRepository,headRepositoryOwner \
+        > "$d/meta.json"
+      head_repo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
+      baseref=$(jq -r '.baseRefName' "$d/meta.json")
+      work_root=${WORK_ROOT:-${STATE_DIR:-/state}/work}
+      mkdir -p "$work_root"
+      src=$("${DOTS_HOME:-/work}/bin/where" "$head_repo" 2>/dev/null || true)
+      if [ -z "$src" ] || [ ! -d "$src/.git" ]; then
+        src="$work_root/$head_repo"
+        [ -d "$src/.git" ] || git clone --quiet --filter=blob:none --no-checkout "https://github.com/$head_repo.git" "$src"
+      fi
+      gh auth setup-git
+      # The pull ref lives on the base repository and points at the head commit,
+      # fork or not. Private refs, deleted on every exit: the clone is shared.
+      ref="refs/dots/fetch/squash-pr-{{.inputs.pr}}-$$"
+      bref="refs/dots/fetch/squash-base-{{.inputs.pr}}-$$"
+      trap 'git -C "$src" update-ref -d "$ref" 2>/dev/null || true; git -C "$src" update-ref -d "$bref" 2>/dev/null || true' EXIT
+      git -C "$src" fetch --quiet "https://github.com/$repo.git" "+refs/pull/{{.inputs.pr}}/head:$ref"
+      git -C "$src" fetch --quiet "https://github.com/$repo.git" "+refs/heads/$baseref:$bref"
+      git -C "$src" worktree prune
+      git -C "$src" worktree add --quiet --detach "$d/work" "$ref"
+      # The base is kept as a sha: the refs above are deleted on exit.
+      git -C "$src" rev-parse "$bref" > "$d/base.sha"
+    timeout: 300
+    on_success: guard
+    on_failure: error
+
+  guard:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/squash-pr/{{.inputs.repo}}/pr{{.inputs.pr}}
+      w=$d/work
+      [ "$(jq -r '.state // "OPEN"' "$d/meta.json")" = OPEN ] || { echo "SKIP: pull request is not open"; exit 0; }
+      me=$(gh api user --jq .login)
+      branch=$(jq -r '.headRefName' "$d/meta.json")
+      orc=0
+      reason=$("${DOTS_HOME:-/work}/bin/owns" "$d/meta.json" {{.inputs.repo}} "$me") || orc=$?
+      case $orc in
+        0) ;;
+        *) echo "SKIP: not mine to squash: $reason"; exit 0 ;;
+      esac
+      # A human claim is a veto on this branch (ADR 0026).
+      if [ -x "${DOTS_HOME:-/work}/bin/held" ]; then
+        rc=0; "${DOTS_HOME:-/work}/bin/held" "{{.inputs.repo}}" "$branch" || rc=$?
+        [ "$rc" != 3 ] || { echo "SKIP: a human holds $branch"; exit 0; }
+      fi
+      # The lease would refuse this push anyway; say why instead of failing.
+      [ "$(git -C "$w" rev-parse HEAD)" = "$(jq -r '.headRefOid' "$d/meta.json")" ] \
+        || { echo "SKIP: the branch moved while this run read it"; exit 0; }
+      mb=$(git -C "$w" merge-base HEAD "$(cat "$d/base.sha")")
+      n=$(git -C "$w" rev-list --count "$mb..HEAD")
+      [ "$n" -gt 1 ] || { echo "SKIP: already a single commit"; exit 0; }
+      echo "$mb" > "$d/merge-base.sha"
+      echo "SQUASH $n commits"
+    timeout: 60
+    transitions:
+      - when: 'states.guard.Output contains "SKIP:"'
+        goto: notify
+    on_success: squash
+    on_failure: error
+
+  squash:
+    type: step
+    command: |
+      set -eu
+      export LC_ALL=C
+      d=${STATE_DIR:-/state}/squash-pr/{{.inputs.repo}}/pr{{.inputs.pr}}
+      w=$d/work
+      git -C "$w" config user.name "$(gh api user --jq .login)"
+      git -C "$w" config user.email "$(gh api user --jq .id)+$(gh api user --jq .login)@users.noreply.github.com"
+      old=$(jq -r '.headRefOid' "$d/meta.json")
+      git -C "$w" reset --soft "$(cat "$d/merge-base.sha")"
+      title=$(jq -r '.title' "$d/meta.json")
+      body=$(jq -r '.body // ""' "$d/meta.json")
+      if [ -n "$body" ]; then
+        git -C "$w" commit --quiet -m "$title" -m "$body"
+      else
+        git -C "$w" commit --quiet -m "$title"
+      fi
+      # A squash rewrites history, never content: the tree must equal the head's.
+      if ! git -C "$w" diff --quiet "$old" HEAD; then
+        printf 'the squash changed the tree, refusing to push\n' > "$d/stuck.md"
+        echo "STUCK"; exit 0
+      fi
+      echo "SQUASHED $(git -C "$w" rev-parse --short HEAD)"
+    timeout: 120
+    transitions:
+      - when: 'states.squash.Output contains "STUCK"'
+        goto: notify
+    on_success: push
+    on_failure: error
+
+  push:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      d=${STATE_DIR:-/state}/squash-pr/$repo/pr{{.inputs.pr}}
+      w=$d/work
+      branch=$(jq -r '.headRefName' "$d/meta.json")
+      old=$(jq -r '.headRefOid' "$d/meta.json")
+      head_repo=$(jq -r '(.headRepository.nameWithOwner // (.headRepositoryOwner.login + "/" + .headRepository.name))' "$d/meta.json")
+      if [ -n "{{.inputs.autonomy}}" ] || [ -n "{{.inputs.sandbox}}" ]; then
+        grc=0
+        git -C "$w" diff "$old" HEAD > "$d/held.patch"
+        AUTONOMY="{{.inputs.autonomy}}" GATE_REF="$repo#{{.inputs.pr}}" GATE_ARTIFACT="$d/held.patch" \
+        GATE_REPO="$repo" GATE_BRANCH="$branch" GATE_PUSH_REPO="$head_repo" GATE_TITLE="$(jq -r .title "$d/meta.json")" \
+        GATE_SANDBOX="{{.inputs.sandbox}}" GATE_WORKDIR="$w" \
+          "${DOTS_HOME:-/work}/bin/publish-gate" push || grc=$?
+        [ "$grc" = 0 ] || { echo "autonomy: squash not pushed (gate $grc)"; exit 0; }
+      fi
+      # The lease names the commit the squash started from: a push made since is never overwritten.
+      git -C "$w" push --quiet --force-with-lease="$branch:$old" "https://github.com/$head_repo.git" "HEAD:$branch"
+      git -C "$w" rev-parse --short HEAD | tee "$d/pushed.sha"
+    timeout: 300
+    on_success: notify
+    on_failure: error
+
+  # Best effort: a dead webhook must never fail a run that already pushed.
+  notify:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      d=${STATE_DIR:-/state}/squash-pr/$repo/pr{{.inputs.pr}}
+      url="https://github.com/$repo/pull/{{.inputs.pr}}"
+      if [ -s "$d/pushed.sha" ]; then
+        msg="Squash poussé sur $repo#{{.inputs.pr}} : $(cat "$d/pushed.sha")
+      <$url>"
+      elif [ -s "$d/stuck.md" ]; then
+        msg="Squash impossible sur $repo#{{.inputs.pr}} :
+      $(cat "$d/stuck.md")
+      <$url>"
+      else
+        echo "nothing pushed and not stuck, no notification"; rm -rf "$d/work"; exit 0
+      fi
+      rm -rf "$d/work"
+      echo "$msg"
+      if [ -n "${DISCORD_WEBHOOK:-}" ]; then
+        jq -n --arg c "$msg" '{content: $c}' \
+          | curl -fsS -o /dev/null -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK" \
+          || echo "discord notification failed"
+      fi
+    timeout: 30
+    on_success: done
+    on_failure: done
+
+  done:
+    type: terminal
+    status: success
+
+  error:
+    type: terminal
+    status: failure
