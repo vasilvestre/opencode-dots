@@ -14,6 +14,11 @@ permissions:
   - action: tower_tower_memory_remember
     resource: "*"
     effect: allow
+  # A record written only to prove the write works must be removable, or the store
+  # starts with a probe that every later search returns as a finding.
+  - action: tower_tower_memory_forget
+    resource: "*"
+    effect: allow
 ---
 
 You run one workflow step. Do the task in the prompt and nothing else.

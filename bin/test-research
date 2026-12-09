@@ -80,4 +80,8 @@ case $out in
   *) ko "tick respects the day cap ($out)" ;;
 esac
 
+# A research turn that cannot reach the memory tools wastes the turn it was given.
+grep -q 'tower_memory_remember' "$root/workflows/research-turn.yaml" && ok "a research turn receives the memory tools" || ko "a research turn receives the memory tools"
+grep -q 'tower_memory_remember' "$root/prompts/research-turn.md" && ok "the research prompt tells a role to keep what it settles" || ko "the research prompt tells a role to keep what it settles"
+
 exit "$fail"

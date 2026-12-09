@@ -329,6 +329,11 @@ false. `tester` tries to falsify it with the observation bundle. `judge` rules `
 `invalidated` or `untested`. `bin/research tick` picks the role from the state of the theory,
 so no model decides who speaks next.
 
+The research team reads the same tower memory and writes to it (ADR 0072), because its cost is
+rechecking a theory it already settled. A settled theory becomes a `decision` record with the line
+that decided it, an `observation` holds a durable fact about the first team, and the theory text
+stays in `theories.tsv` alone.
+
 The observation is files, never a command: `bin/research bundle DIR` writes `team.tsv` (one
 line per message of the first team), `ledger.txt`, `rules.md`, `proposals.jsonl`,
 `theories.tsv` and `git.txt`. A research turn runs nothing else, edits nothing and starts no

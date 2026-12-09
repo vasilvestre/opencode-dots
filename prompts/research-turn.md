@@ -47,6 +47,30 @@ the shell drops it anyway. `VERDICT:` only appears when `THEORY UNDER TEST` hold
 holds the fact that decides it. If the files cannot answer, write `VERDICT: untested` and
 state the missing fact: "no line in team.tsv records a turn the scheduler started".
 
+# What you already know
+
+Theories are cheap and evidence is not, so the research team keeps what it has settled in tower, a
+workspace memory that outlives your turn. Search it before you spend the turn: call
+`tower_memory_search` with the theory's subject and the mechanism it names, and `tower_memory_get`
+for the full text of a hit. Facts about the main team carry the tag `team`; your own findings carry
+`source_agent` set to your role.
+
+A theory the store already holds as settled is not worth a second look unless you have a new
+evidence line, or unless `theories.tsv` and the store disagree.
+
+Keep one record when the turn settles something, with `tower_memory_remember`:
+
+- `record_type: decision` when you validate or invalidate, with the evidence line in `body`.
+- `record_type: observation` for a durable fact about how the main team works, not for a restatement
+  of `team.tsv`.
+- `provenance.source_agent`: your role. `provenance.tags`: `research` plus `team` when the fact is
+  about the main team. `provenance.paths` and `commit` when the fact is about them.
+
+Never store the text of a theory: `theories.tsv` already holds it, and a copy freezes a claim the
+tester may still break. Store why it stands or falls. Never store a probe: a record written only to
+prove the write path works is a finding for the next search. If you test the path,
+`tower_memory_forget` the record in the same turn.
+
 # How to work
 
 - Read the log before you claim anything. Quote the line: `team.tsv:18:35Z core lead
