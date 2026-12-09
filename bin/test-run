@@ -56,4 +56,17 @@ out=$("$root/bin/run" rebase-pr repo=akawaka/la-procure pr=hint: 2>&1)
 check "a typed pr must be a number" test "$?" = 2
 contains "a typed pr names the value" "pr must be a number, got 'hint:'" "$out"
 
+# A pack workflow runs through the API but awf serve does not list it: on v0.13.1 a pack run
+# completed while /api/workflows held the global workflows only. bin/run trusts the installed file
+# then, or a pack would leave every dispatch path refusing the workflows it was switched on for.
+mkdir -p "$tmp/packs/acme/workflows"
+printf 'name: rebase-pr\n' >"$tmp/packs/acme/workflows/rebase-pr.yaml"
+out=$( ( cd "$repo" && AWF_URL=http://127.0.0.1:1 DOTS_PACK=acme DOTS_PACK_DIR="$tmp/packs" \
+  PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr repo=acme/demo pr=12 ) 2>&1 )
+contains "a pack workflow is dispatched without being listed" "cannot reach awf" "$out"
+# The file is the proof: a pack that does not hold the workflow still names the miss.
+out=$( ( cd "$repo" && AWF_URL=http://127.0.0.1:1 DOTS_PACK=acme DOTS_PACK_DIR="$tmp/packs" \
+  PATH="$tmp/bin:$PATH" "$root/bin/run" fix-ci repo=acme/demo ) 2>&1 )
+contains "a workflow missing from the pack is still named" "does not list workflow fix-ci" "$out"
+
 exit "$fail"
