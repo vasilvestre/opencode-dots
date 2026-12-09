@@ -8,6 +8,8 @@ trap 'rm -rf "$work"' EXIT
 export DOTS_HOME=$work
 export STATE_DIR=$work/state
 export TEAM_DRY_RUN=1
+# The frame is a home directory, so the suite pins it: no test reads the real ~/.config/dots/frame.
+export DOTS_FRAME=$work/frame
 fail=0
 ok() { printf 'ok   %s\n' "$1"; }
 ko() { printf 'FAIL %s\n' "$1"; fail=1; }
@@ -213,5 +215,19 @@ if team due >/dev/null 2>&1; then ko "due refuses above the cap"; else ok "due r
 mv "$work/team.yaml.bak" "$work/team.yaml"
 team due >/dev/null 2>&1 && ok "due allows under the cap" || ko "due allows under the cap"
 grep -q 'team" due' "$root/workflows/team-turn.yaml" && ok "the turn runs the gate first" || ko "the turn runs the gate first"
+
+# The frame is the team's own roster and prompts, outside the checkout (docs/team.md).
+mkdir -p "$work/frame"
+sed 's/^turn_cap: 100/turn_cap: 0/' "$work/team.yaml" > "$work/frame/team.yaml"
+[ "$(team roster-path)" = "$work/frame/team.yaml" ] \
+  && ok "the frame roster wins over the checkout" || ko "the frame roster wins over the checkout"
+if team due >/dev/null 2>&1; then ko "the frame roster is the one read"; else ok "the frame roster is the one read"; fi
+rm -f "$work/frame/team.yaml"
+[ "$(team roster-path)" = "$work/team.yaml" ] && ok "no frame, the checkout roster is used" || ko "no frame, the checkout roster is used"
+team due >/dev/null 2>&1 && ok "the checkout roster is read without a frame" || ko "the checkout roster is read without a frame"
+[ -z "$(team frame prompts/team-turn.md)" ] && ok "no frame prompt, nothing to copy" || ko "no frame prompt, nothing to copy"
+mkdir -p "$work/frame/prompts" && printf 'tuned\n' > "$work/frame/prompts/team-turn.md"
+[ "$(team frame prompts/team-turn.md)" = "$work/frame/prompts/team-turn.md" ] \
+  && ok "a frame prompt is offered once written" || ko "a frame prompt is offered once written"
 
 exit "$fail"

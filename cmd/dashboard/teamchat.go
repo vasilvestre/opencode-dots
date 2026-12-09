@@ -143,9 +143,28 @@ func rosterHasRole(r teamRoster, role string) bool {
 	return false
 }
 
+// rosterPath is the roster in force: the frame's when the machine has one, else the checkout's
+// (docs/team.md, "A local frame"). bin/team resolves it the same way.
+func (d *dash) rosterPath() string {
+	frame := os.Getenv("DOTS_FRAME")
+	if frame == "" {
+		cfg, err := os.UserConfigDir()
+		if err == nil {
+			frame = filepath.Join(cfg, "dots", "frame")
+		}
+	}
+	if frame != "" {
+		p := filepath.Join(frame, "team.yaml")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return filepath.Join(d.root, "team.yaml")
+}
+
 func (d *dash) readRoster() teamRoster {
 	var r teamRoster
-	b, err := os.ReadFile(filepath.Join(d.root, "team.yaml"))
+	b, err := os.ReadFile(d.rosterPath())
 	if err != nil {
 		return r
 	}

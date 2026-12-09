@@ -39,3 +39,24 @@ func TestTeamChannelKeepsWhatWasSaid(t *testing.T) {
 		t.Fatalf("a channel filter returned %d messages", n)
 	}
 }
+
+// The frame is a home directory holding the roster and prompts the owner tunes (docs/team.md).
+// The page must show the roster in force, and fall back to the checkout when there is none.
+func TestTeamRosterComesFromTheFrame(t *testing.T) {
+	root, frame := t.TempDir(), t.TempDir()
+	write := func(path, body string) {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, "team.yaml"), "channel: core\n")
+	d := &dash{root: root}
+	t.Setenv("DOTS_FRAME", frame)
+	if got := d.readRoster().Channel; got != "core" {
+		t.Fatalf("without a frame the channel is %q, want the checkout's core", got)
+	}
+	write(filepath.Join(frame, "team.yaml"), "channel: tuned\n")
+	if got := d.readRoster().Channel; got != "tuned" {
+		t.Fatalf("with a frame the channel is %q, want the frame's tuned", got)
+	}
+}
