@@ -224,6 +224,11 @@ if team due >/dev/null 2>&1; then ko "due refuses above the cap"; else ok "due r
 mv "$work/team.yaml.bak" "$work/team.yaml"
 team due >/dev/null 2>&1 && ok "due allows under the cap" || ko "due allows under the cap"
 grep -q 'team" due' "$root/workflows/team-turn.yaml" && ok "the turn runs the gate first" || ko "the turn runs the gate first"
+# Memory is useless if the tools never reach the turn: the workflow must grant them and the
+# agent must allow them, since a run nobody watches cannot answer a permission prompt.
+grep -q 'tower_memory_remember' "$root/workflows/team-turn.yaml" && ok "a turn receives the memory tools" || ko "a turn receives the memory tools"
+grep -q 'tower_tower_memory_remember' "$root/agent/agents/dots-worker.md" && ok "the agent may write memory without a prompt" || ko "the agent may write memory without a prompt"
+grep -q 'tower_memory_remember' "$root/prompts/team-turn.md" && ok "the prompt tells a role to keep facts" || ko "the prompt tells a role to keep facts"
 
 # The frame is the team's own roster and prompts, outside the checkout (docs/team.md).
 mkdir -p "$work/frame"

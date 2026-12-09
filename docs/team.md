@@ -237,6 +237,35 @@ After a turn that starts a workflow, `bin/team verify` reads the run state and t
 bin/team verify --dry-run
 ```
 
+## What a turn remembers
+
+The channel is the trace, not the memory. A role that needs a fact from three turns ago searches
+tower, a memory the daemon keeps for one workspace. Facts share one store and split on two fields:
+`provenance.source_agent` names the member who kept it, the tag `team` marks what the whole team
+should know. A role reads both before it judges, and writes what a later turn cannot rederive from
+the checkout: a rule, a defect proved and closed, a decision you made.
+
+```bash
+tower status    # the daemon, its workspace, how many files it indexed
+```
+
+Three settings make it work, all tracked in this repository:
+
+- `workflows/team-turn.yaml` lists the memory tools in `allowed_tools`, or the turn never receives
+  them.
+- `agent/agents/dots-worker.md` allows them in `permissions`. A run with nobody in front of it
+  cannot answer a permission prompt, so without that block every write comes back
+  `permission.rejected`.
+- `systemd/dots-awf.service` and `systemd/dots-opencode.service` pin `TOWER_WORKSPACE` to the
+  checkout, so every role and both teams read one store.
+
+`.env` holds `DOTS_OPENCODE_STANDALONE=1`. Without it the run borrows the shared opencode server,
+which keeps the workspace of the shell it started from, usually `$HOME`, and tower refuses to
+prepare there: the memory tools never reach the role.
+
+`rules.md` stays what it was: the rules you ratified with `bin/team remember`. Memory holds what no
+file says. The Team page shows the channel, not the memory.
+
 ## Watch a day of work
 
 Open the dashboard, then the **Team** tab. The period selector has four choices: today, the last 24 hours,

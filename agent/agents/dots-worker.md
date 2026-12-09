@@ -2,6 +2,18 @@
 description: Single-task worker for the dots workflows (review, fix, reply)
 mode: primary
 steps: 60
+permissions:
+  # A team turn keeps facts in tower. Writes need an explicit allow: a run with no
+  # person in front of it cannot answer a permission prompt, so the prompt is refused.
+  - action: tower_tower_memory_search
+    resource: "*"
+    effect: allow
+  - action: tower_tower_memory_get
+    resource: "*"
+    effect: allow
+  - action: tower_tower_memory_remember
+    resource: "*"
+    effect: allow
 ---
 
 You run one workflow step. Do the task in the prompt and nothing else.
