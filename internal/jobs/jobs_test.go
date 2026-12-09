@@ -213,6 +213,26 @@ func TestEnqueueNeedsARepo(t *testing.T) {
 	}
 }
 
+func TestOnePostTwiceIsOneJob(t *testing.T) {
+	q := Open("")
+	first, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	again, err := q.Enqueue("local", "review-pr", run("org/app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != first.ID {
+		t.Fatalf("the same work got a second job: %s and %s", first.ID, again.ID)
+	}
+	if n := len(q.All()); n != 1 {
+		t.Fatalf("%d jobs, want 1", n)
+	}
+	other := run("org/app")
+	other["pr"] = 9
+	if j, _ := q.Enqueue("local", "review-pr", other); j.ID == first.ID {
+		t.Fatal("another pull request was taken for the same work")
+	}
+}
+
 func TestQueueSurvivesARestartInAPrivateFile(t *testing.T) {
 	dir := t.TempDir()
 	q := Open(dir)

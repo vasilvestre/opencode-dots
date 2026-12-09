@@ -110,6 +110,9 @@ states:
     type: step
     command: |
       set -eu
+      # The lease dies with this step: a refused message used to leave one behind for half an
+      # hour, and the next turn of the same role then refused to start.
+      trap 'rm -f "${STATE_DIR:-/state}/research/.run/{{.inputs.channel}}.{{.inputs.role}}"' EXIT
       d=${STATE_DIR:-/state}/research/{{.inputs.channel}}/{{.inputs.role}}
       [ -s "$d/say.md" ] || { echo "research-turn: the role wrote no say.md"; exit 1; }
       if [ -s "$d/roster.sha" ]; then
