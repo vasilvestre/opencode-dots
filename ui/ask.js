@@ -2,8 +2,7 @@ import { h, richText } from "./dom.js";
 import { getJSON, postJSON } from "./api.js";
 import { when } from "./format.js";
 import { openModal } from "./modal.js";
-import { openRunModal } from "./run.js";
-import { toast } from "./toast.js";
+import { openWorkflowByName } from "./run.js";
 import { t } from "./i18n.js";
 
 // One conversation per pull request: the operator writes, the ask-pr workflow
@@ -68,27 +67,10 @@ export async function openAskModal({ repo, pr, title, question = "" }) {
     return rows.length ? h("div", {}, rows) : null;
   }
 
-  // runSuggested resolves the workflow's scope from awf, then reuses the run
-  // dialog: nothing starts without the operator pressing Run now.
+  // runSuggested opens the normal run dialog with the pull request filled in;
+  // the operator still confirms the inputs.
   async function runSuggested(sg) {
-    try {
-      const list = await getJSON("/awf/api/workflows");
-      const wf = (list.body?.workflows || []).find((w) => w.name === sg.workflow);
-      if (!wf) {
-        toast(t("ask.awf_has_no_workflow_named", [sg.workflow]), { tone: "err" });
-        return;
-      }
-      const detail = await getJSON(`/awf/api/workflows/${encodeURIComponent(wf.scope)}/${encodeURIComponent(wf.name)}`);
-      openRunModal({
-        scope: wf.scope,
-        name: wf.name,
-        inputs: detail.body?.Inputs || [],
-        prefill: { repo, pr, ...(sg.inputs || {}) },
-        note: t("ask.suggested_by_the_agent_from"),
-      });
-    } catch (err) {
-      toast(t("ask.cannot_open", [sg.workflow, err.message]), { tone: "err" });
-    }
+    await openWorkflowByName(sg.workflow, { repo, pr, ...(sg.inputs || {}) }, t("ask.suggested_by_the_agent_from"));
   }
 
   function busyState(on, text) {

@@ -1385,7 +1385,55 @@ section_verify() {
   case_done
 }
 
+# ------------------------------------------------------------------- squash --
+# squash-pr is shell only: three commits on a branch must reach the remote as
+# one, same tree, and a second run must push nothing.
+set_pr_head() { # SHA: the canned pull request follows the branch
+  jq --arg s "$1" '.headRefOid = $s' "$T/fake/gh/pr-7.json" > "$T/fake/gh/.pr-7.json"
+  mv "$T/fake/gh/.pr-7.json" "$T/fake/gh/pr-7.json"
+  git -C "$T/remotes/tester/demo.git" update-ref refs/pull/7/head "$1"
+}
+
+section_squash() {
+  say "== squash-pr: three commits become one =="
+  case_new "squash three commits"
+  seed_pr 7 feat/squash tester
+  git_seed checkout -q feat/squash
+  printf 'line3\n' >> "$T/seed/src.txt"; git_seed commit -q -am "second commit"
+  printf 'line4\n' >> "$T/seed/src.txt"; git_seed commit -q -am "third commit"
+  git_seed push -q origin feat/squash
+  local old tree
+  old=$(git_seed rev-parse HEAD)
+  tree=$(git_seed rev-parse 'HEAD^{tree}')
+  git_seed checkout -q main
+  set_pr_head "$old"
+  run_wf squash-pr repo=$REPO pr=7
+  check "squash: the run succeeds" test "$RC" = 0
+  check "squash: the branch now holds one commit" test \
+    "$(git -C "$T/remotes/tester/demo.git" rev-list --count main..feat/squash)" = 1
+  check "squash: the tree is unchanged" test \
+    "$(git -C "$T/remotes/tester/demo.git" rev-parse 'feat/squash^{tree}')" = "$tree"
+  check "squash: the subject is the pull request title" test \
+    "$(git -C "$T/remotes/tester/demo.git" log -1 --format=%s feat/squash)" = "Fix the crash"
+  check "squash: the body is kept" bash -c \
+    "git -C $T/remotes/tester/demo.git log -1 --format=%B feat/squash | grep -q 'Fixes the crash.'"
+  case_done
+
+  case_new "squash one commit, twice"
+  seed_pr 7 feat/squash tester
+  local head
+  head=$(git -C "$T/remotes/tester/demo.git" rev-parse feat/squash)
+  run_wf squash-pr repo=$REPO pr=7
+  check "already one commit: the run succeeds" test "$RC" = 0
+  check "already one commit: it says so" grep -q "SKIP: already a single commit" "$T/out.log"
+  check "already one commit: origin did not move" test \
+    "$(git -C "$T/remotes/tester/demo.git" rev-parse feat/squash)" = "$head"
+  check "already one commit: nothing was pushed" test ! -e "$T/state/squash-pr/$REPO/pr7/pushed.sha"
+  case_done
+}
+
 want fix-issue && section_fix_issue
+want squash && section_squash
 want race && section_race
 want classify && section_classify
 want review && section_review

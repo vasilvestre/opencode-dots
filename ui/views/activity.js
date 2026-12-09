@@ -3,7 +3,7 @@ import { awf, getJSON, getText } from "../api.js";
 import { ago, dur, elapsed, eventLine, formatLog, isHelper, when } from "../format.js";
 import { toast } from "../toast.js";
 import { confirmDialog, openModal } from "../modal.js";
-import { openRunModal, recalledRun, startRun } from "../run.js";
+import { openRunModal, openWorkflowByName, recalledRun, startRun } from "../run.js";
 import { openAskModal } from "../ask.js";
 import { openTranscriptModal } from "../transcript.js";
 import { stepLabel, trailText } from "../steps.js";
@@ -906,9 +906,11 @@ export function mountActivity(el) {
       art(it.review || it.reply, it.review ? "reviews" : "replies", "diff.patch"));
   }
 
-  // askButton opens the conversation for this pull request. The repository is
-  // unknown for artifacts written before workflows/ review-pr started recording
-  // it, so those cards get no button instead of a wrong one.
+  // askButton opens the conversation for this pull request, and next to it the
+  // squash button starts the deterministic squash-pr run with repo and pr filled
+  // in. The repository is unknown for artifacts written before workflows/
+  // review-pr started recording it, so those cards get no button instead of a
+  // wrong one.
   function askButton(item) {
     if (!item.repo || !item.pr) return null;
     return h("div", { class: "meta" },
@@ -916,7 +918,12 @@ export function mountActivity(el) {
         class: "btn sm",
         title: t("activity.ask_the_agent_about", [item.repo, item.pr]),
         onclick: () => openAskModal({ repo: item.repo, pr: item.pr, title: item.title }),
-      }, t("activity.ask")));
+      }, t("activity.ask")),
+      h("button", {
+        class: "btn ghost sm",
+        title: t("activity.squash_the_commits_of", [item.repo, item.pr]),
+        onclick: () => openWorkflowByName("squash-pr", { repo: item.repo, pr: item.pr }),
+      }, t("activity.squash")));
   }
 
   function artifactDetails(path, label) {

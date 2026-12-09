@@ -14,6 +14,7 @@ Long agent prompts live in `prompts/`; a step loads one with `prompt_file: "{{.a
 | `fix-issue` | `awf-gh`, on `issue-labeled` | yes, one per issue | yes, one branch per issue |
 | `fix-ci` | `awf-gh`, on `checks-failed` | yes, one per red commit | yes, on your own pull request branch |
 | `rebase-pr` | `bin/rebase-conflicts` (tick, 10 min) | yes, one per conflicting head | yes, force-with-lease on your own pull request branch |
+| `squash-pr` | by hand, `bin/run squash-pr repo=owner/repo pr=123` | no | yes, force-with-lease on your own pull request branch |
 | `fix-advisory` | `bin/advisory-take` (tick, 30 min) | yes, one per open advisory | yes, one branch and one pull request per advisory ([advisories.md](advisories.md)) |
 | `ask-pr` | the Ask button on a pull request card | yes, one per message | no |
 | `publish-held` | the Release button, or by hand | no | what the held record says, once a person releases it ([publish-held.md](publish-held.md)) |
@@ -670,3 +671,20 @@ Shell runs the rebase; the agent is spent only on a stop with conflict markers a
 Shell then continues the rebase (at most 10 stops), refuses leftover markers, and pushes behind
 `bin/publish-gate push`. A conflict that needs a product decision writes `stuck.md` and a Discord notice. Skips: not
 open, not your branch, `main`/`master`, no conflict, a human claim (ADR 0026). Role `rebase-pr/model` is a `light` preset.
+
+## squash-pr
+
+Squashes the commits of one of your own pull requests into a single commit, and pushes it back with
+`--force-with-lease`. Shell does everything: there is no agent step, so the run is deterministic and spends no model
+pass.
+
+```bash
+bin/run squash-pr repo=awf-project/cli pr=467
+```
+
+The commit subject is the pull request title and its body is the pull request body, so the squash keeps the summary a
+reviewer already read. The tree must equal the head's tree: a squash rewrites history, never content, and a tree that
+moved writes `stuck.md` instead of pushing. The push goes behind `bin/publish-gate push`.
+
+Skips, and pushes nothing: not open, not your branch, `main`/`master`, a human claim (ADR 0026), a branch that already
+holds one commit, and a branch that moved while the run read it (the lease would refuse anyway).
