@@ -4,139 +4,231 @@ import { failed, skeleton } from "../state.js";
 import { t } from "../i18n.js";
 import { renderMarkdown } from "../markdown.js";
 
-// The channel's own subject is always owner/repo#N, so it points at the pull request.
-function subjectLink(subject) {
-  const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(subject);
-  if (!m) return h("span", { class: "mono muted" }, subject);
-  return h("a", { class: "mono muted", href: `https://github.com/${m[1]}/issues/${m[2]}`, target: "_blank", rel: "noopener noreferrer" }, subject);
-}
-
-
-// The team channel (docs/team.md): the history for one period, and the owner
-// writing as the PO. Nothing here starts a run.
+// The team channel (docs/team.md) as a chat: who said what, to whom, and what the
+// researchers observed. Nothing here starts a run.
 const PERIODS = ["today", "24h", "7d", "all"];
 const KINDS = ["say", "verdict", "ask", "note", "action"];
+const LAB_ROLES = new Set(["observer", "tester", "judge"]);
 
+// A role keeps its colour everywhere: the hue comes from its name.
+function hue(role) {
+  let n = 0;
+  for (const c of role) n = (n * 31 + c.charCodeAt(0)) % 360;
+  return n;
+}
+const tint = (role) => `--hue:${hue(role)}`;
+
+function avatar(role, human) {
+  return h("span", { class: `tc-av${human ? " human" : ""}`, style: tint(role), "aria-hidden": "true" }, role.slice(0, 2));
+}
+
+function groupOf(ch) {
+  if (ch.startsWith("research") || ch.startsWith("theory-")) return "lab";
+  if (ch.startsWith("w-")) return "work";
+  return "team";
+}
+
+function subjectLink(subject) {
+  const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(subject);
+  if (!m) return h("span", { class: "tc-chip mono" }, subject);
+  return h("a", { class: "tc-chip mono", href: `https://github.com/${m[1]}/issues/${m[2]}`, target: "_blank", rel: "noopener noreferrer" }, subject);
+}
+
+// A message carries its own address (`to`, `reply_to`) since id/to/reply_to exist on every line,
+// so the page links what the shell wrote instead of guessing from the text.
 export function mountTeam(el) {
-  const out = h("div", {});
+  const out = h("div", { class: "tc-feed" });
+  const side = h("nav", { class: "tc-side", "aria-label": t("team.which_channel") });
+  const people = h("div", { class: "tc-people" });
   let period = "today";
   let day = "";
   let roster = { members: [], team: "", channel: "core" };
-  // One channel per subject: the work item is the channel name. Empty means every channel.
-  let channel = "";
-  let channels = ["core"];
+  let channel = ""; // empty: every channel
+  let channels = [];
+  let counts = {};
   let timer = null;
   let stopped = false;
+  let msgs = [];
 
-  const periodSel = h("select", {
-    "aria-label": t("team.which_period"),
-    onchange: () => { period = periodSel.value; day = ""; dayPick.value = ""; load(); },
-  }, PERIODS.map((p) => h("option", { value: p }, t(`team.period_${p}`))));
+  const periodSel = h("select", { "aria-label": t("team.which_period"), onchange: () => { period = periodSel.value; day = ""; dayPick.value = ""; load(); } },
+    PERIODS.map((p) => h("option", { value: p }, t(`team.period_${p}`))));
+  const dayPick = h("input", { type: "date", "aria-label": t("team.one_working_day"), onchange: () => {
+    day = dayPick.value;
+    if (day) { period = "day"; periodSel.value = "today"; }
+    load();
+  } });
 
-  const dayPick = h("input", {
-    type: "date",
-    "aria-label": t("team.one_working_day"),
-    onchange: () => {
-      day = dayPick.value;
-      if (day) { period = "day"; periodSel.value = "today"; }
-      load();
-    },
-  });
-
-  const channelSel = h("select", {
-    "aria-label": t("team.which_channel"),
-    onchange: () => { channel = channelSel.value; load(); },
-  });
-
-  const text = h("textarea", { rows: "3", placeholder: t("team.write_as_the_po"), "aria-label": t("team.write_as_the_po") });
-  const kindSel = h("select", { "aria-label": t("team.the_kind_of_the_message") },
-    KINDS.map((k) => h("option", { value: k }, t(`team.kind_${k}`))));
+  const text = h("textarea", { rows: "2", placeholder: t("team.write_as_the_po"), "aria-label": t("team.write_as_the_po"),
+    onkeydown: (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) say(); } });
+  const kindSel = h("select", { "aria-label": t("team.the_kind_of_the_message") }, KINDS.map((k) => h("option", { value: k }, t(`team.kind_${k}`))));
   const send = h("button", { class: "primary", onclick: () => say() }, t("team.send"));
 
-  mount(el, h("div", { class: "stack" },
-    h("div", { class: "row between" },
-      h("div", {},
-        h("h1", {}, t("common.team")),
-        h("p", { class: "muted" }, t("team.what_the_roles_said"))),
-      h("div", { class: "row" }, channelSel, periodSel, dayPick)),
-    out,
-    h("div", { class: "stack" },
-      h("div", { class: "row" }, kindSel, send),
-      text),
-  ));
-  load();
+  // What the compose box answers: set by the reply button on a message, cleared once sent.
+  let reply = null; // {id, role}
+  const replyChip = h("div", { class: "tc-replying" });
+
+  mount(el, h("div", { class: "tc" },
+    h("div", { class: "tc-head" },
+      h("div", {}, h("h1", {}, t("common.team")), h("p", { class: "muted" }, t("team.what_the_roles_said"))),
+      h("div", { class: "row" }, periodSel, dayPick)),
+    people,
+    h("div", { class: "tc-body" }, side,
+      h("section", { class: "tc-main" }, out,
+        h("div", { class: "tc-compose" }, replyChip, text, h("div", { class: "tc-compose-bar" }, kindSel, send))))));
 
   function range() {
     if (period === "day" && day) return `&from=${day}&to=${day}`;
     const now = Date.now();
     if (period === "24h") return `&from=${new Date(now - 864e5).toISOString()}`;
     if (period === "7d") return `&from=${new Date(now - 7 * 864e5).toISOString()}`;
-    if (period === "today") {
-      const d = new Date();
-      d.setHours(0, 0, 0, 0);
-      return `&from=${d.toISOString()}`;
-    }
+    if (period === "today") { const d = new Date(); d.setHours(0, 0, 0, 0); return `&from=${d.toISOString()}`; }
     return "";
+  }
+  // The channel filter is client-side: one fetch feeds the sidebar counts and the feed.
+  const url = () => `/api/team?limit=2000${range()}`;
+
+  function ingest(r) {
+    roster = r.roster && r.roster.members ? r.roster : roster;
+    msgs = (r.messages || []).filter((m) => m.body && m.body.trim());
+    channels = r.channels || [];
+    counts = {};
+    for (const m of msgs) counts[m.channel] = (counts[m.channel] || 0) + 1;
+    paintPeople();
+    paintSide();
+    paint(true);
   }
 
   function load() {
     clearInterval(timer);
     mount(out, skeleton());
-    getJSON(`/api/team?limit=2000&channel=${encodeURIComponent(channel)}${range()}`)
-      .then((r) => {
-        roster = r.roster && r.roster.members ? r.roster : roster;
-        paintChannels(r.channels || []);
-        paint(r.messages || []);
-        if (!stopped && period !== "day") timer = setInterval(() => getJSON(`/api/team?limit=2000&channel=${encodeURIComponent(channel)}${range()}`)
-          .then((n) => paint(n.messages || [])).catch(() => {}), 10000);
-      })
-      .catch((err) => mount(out, failed(t("team.cannot_read_the_channel", [err.message]), load)));
+    getJSON(url()).then((r) => {
+      ingest(r);
+      if (!stopped && period !== "day") timer = setInterval(() => getJSON(url()).then((n) => ingest(n)).catch(() => {}), 10000);
+    }).catch((err) => mount(out, failed(t("team.cannot_read_the_channel", [err.message]), load)));
   }
 
-  function paintChannels(list) {
-    const next = ["", ...list];
-    if (next.join("\u0000") === channels.join("\u0000")) return;
-    channels = next;
-    mount(channelSel, channels.map((c) =>
-      h("option", { value: c, selected: c === channel }, c === "" ? t("team.all_channels") : c)));
+  function paintPeople() {
+    const seen = new Map();
+    for (const m of roster.members || []) seen.set(m.role, { human: m.human, duties: m.duties || [] });
+    for (const m of msgs) if (!seen.has(m.role)) seen.set(m.role, { lab: true, duties: [] });
+    const lastAt = new Map();
+    for (const m of msgs) lastAt.set(m.role, m.at);
+    mount(people, [...seen].map(([role, i]) =>
+      h("span", { class: `tc-person${lastAt.has(role) ? "" : " idle"}`, title: (i.duties || []).join(", ") },
+        avatar(role, i.human), h("b", {}, role),
+        i.lab || LAB_ROLES.has(role) ? h("em", {}, t("team.lab")) : null)));
   }
 
-  function paint(messages) {
-    if (!messages.length) {
-      mount(out, h("div", { class: "empty" }, t("team.nothing_said_yet")));
-      return;
+  function paintSide() {
+    const all = new Set([...channels, ...Object.keys(counts)]);
+    const groups = { team: [], work: [], lab: [] };
+    for (const c of all) groups[groupOf(c)].push(c);
+    const item = (c, label) => h("button", { class: `tc-chan${channel === c ? " on" : ""}`, onclick: () => { channel = c; paintSide(); paint(true); } },
+      h("span", { class: "tc-chan-name" }, label || c),
+      counts[c] || c === "" ? h("span", { class: "tc-count" }, c === "" ? msgs.length : counts[c]) : null);
+    const sect = (key, list) => list.length ? [h("div", { class: "tc-group" }, t(`team.group_${key}`)), list.sort().map((c) => item(c, c.replace(/^w-[a-z0-9]+-/, "")))] : [];
+    mount(side, [item("", t("team.all_channels")), sect("team", groups.team), sect("work", groups.work), sect("lab", groups.lab)]);
+  }
+
+  function paintReply() {
+    if (!reply) { mount(replyChip); return; }
+    mount(replyChip,
+      h("span", {}, t("team.replying_to", [reply.role])),
+      h("button", { class: "link", onclick: () => { reply = null; paintReply(); } }, t("team.cancel_reply")));
+  }
+
+  function startReply(i) {
+    const m = msgs[i];
+    if (!m || !m.id) return;
+    reply = { id: m.id, role: m.role };
+    paintReply();
+    text.focus();
+  }
+
+  function bubble(m, i, to, first, sameChannelView) {
+    const member = (roster.members || []).find((x) => x.role === m.role);
+    const human = member && member.human;
+    const lab = LAB_ROLES.has(m.role) || groupOf(m.channel) === "lab";
+    const mine = human && m.role === "po";
+    const body = h("div", { class: "tc-body-text" }, renderMarkdown(m.body));
+    const long = m.body.length > 700;
+    const card = h("div", { class: `tc-bubble kind-${m.kind || "say"}${lab ? " lab" : ""}`, style: tint(m.role) },
+      first ? h("div", { class: "tc-meta" },
+        h("b", { class: "tc-name" }, m.role),
+        h("span", { class: "tc-kind" }, t(`team.kind_${m.kind}`) || m.kind),
+        !sameChannelView ? h("span", { class: "tc-chip" }, `# ${m.channel}`) : null,
+        m.to ? h("span", { class: "tc-chip tc-to" }, `→ ${m.to}`) : null,
+        m.subject ? subjectLink(m.subject) : null,
+        h("time", {}, m.at.slice(11, 16))) : null,
+      to >= 0 ? h("button", { class: "tc-reply", style: tint(msgs[to].role), onclick: () => jump(to) },
+        h("b", {}, `↳ ${msgs[to].role}`), h("span", {}, msgs[to].body.replace(/\s+/g, " ").slice(0, 110))) : null,
+      body,
+      // Every message can be answered, including one that continues a speaker's own block.
+      m.id ? h("button", { class: "link tc-answer", title: t("team.reply"), onclick: () => startReply(i) }, "↩") : null);
+    if (long) {
+      body.classList.add("clamp");
+      card.appendChild(h("button", { class: "tc-more", onclick: (e) => {
+        const open = body.classList.toggle("clamp");
+        e.target.textContent = open ? t("team.show_more") : t("team.show_less");
+      } }, t("team.show_more")));
     }
-    const roles = new Map((roster.members || []).map((m) => [m.role, m]));
+    return h("div", { class: `tc-row${mine ? " mine" : ""}${first ? " first" : ""}`, id: `tc-${i}` }, first ? avatar(m.role, human) : h("span", { class: "tc-av-gap" }), card);
+  }
+
+  function jump(i) {
+    const n = document.getElementById(`tc-${i}`);
+    if (!n) return;
+    n.scrollIntoView({ block: "center", behavior: "smooth" });
+    n.classList.add("flash");
+    setTimeout(() => n.classList.remove("flash"), 1400);
+  }
+
+  function paint(forceBottom) {
+    const near = out.scrollHeight - out.scrollTop - out.clientHeight < 80;
+    const keep = out.scrollTop;
+    const view = msgs.map((m, i) => [m, i]).filter(([m]) => !channel || m.channel === channel);
+    if (!view.length) { mount(out, h("div", { class: "empty" }, t("team.nothing_said_yet"))); return; }
+    // A message names its parent by id; an id that is not in the window stays unanswered.
+    const byID = new Map();
+    msgs.forEach((m, i) => { if (m.id) byID.set(m.id, i); });
     let lastDay = "";
+    let lastKey = "";
+    let lastAt = 0;
     const blocks = [];
-    for (const m of messages) {
+    for (const [m, i] of view) {
       const d = m.at.slice(0, 10);
       if (d !== lastDay) {
-        lastDay = d;
-        blocks.push(h("div", { class: "row" }, h("h2", {}, new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }))));
+        lastDay = d; lastKey = "";
+        blocks.push(h("div", { class: "tc-day" }, h("span", {}, new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }))));
       }
-      const member = roles.get(m.role);
-      blocks.push(h("div", { class: "card" },
-        h("div", { class: "row" },
-          h("span", { class: `badge ${member && member.human ? "ok" : ""}` }, m.role),
-          h("span", { class: "badge muted" }, t(`team.kind_${m.kind}`) || m.kind),
-          m.subject ? subjectLink(m.subject) : null,
-          h("span", { class: "muted", style: { marginLeft: "auto" } }, m.at.slice(11, 16))),
-        renderMarkdown(m.body)),
-      );
+      const key = `${m.channel}|${m.role}`;
+      const to = m.reply_to ? (byID.has(m.reply_to) ? byID.get(m.reply_to) : -1) : -1;
+      const at = Date.parse(m.at);
+      const first = key !== lastKey || at - lastAt > 6e5;
+      lastKey = key;
+      lastAt = at;
+      blocks.push(bubble(m, i, to >= 0 && msgs[to].channel === m.channel ? to : -1, first, !!channel));
     }
-    mount(out, h("div", { class: "stack" }, blocks));
+    mount(out, blocks);
+    out.scrollTop = forceBottom || near ? out.scrollHeight : keep;
   }
 
   function say() {
     const body = text.value.trim();
     if (!body) return;
     send.disabled = true;
-    postJSON("/api/team/say", { channel: channel || roster.channel || "core", role: "po", kind: kindSel.value, body })
-      .then(() => { text.value = ""; load(); })
+    // The box writes where the conversation is being read: the filter, else the newest message's
+    // channel, else the roster's. A reply also names the message it answers.
+    const target = channel || (msgs.length ? msgs[msgs.length - 1].channel : "") || roster.channel || "core";
+    const payload = { channel: target, role: "po", kind: kindSel.value, body };
+    if (reply) { payload.to = reply.role; payload.reply_to = reply.id; }
+    postJSON("/api/team/say", payload)
+      .then(() => { text.value = ""; reply = null; paintReply(); return getJSON(url()).then(ingest); })
       .catch((err) => mount(out, failed(t("team.cannot_write_in_the_channel", [err.message]), load)))
       .finally(() => { send.disabled = false; });
   }
+
+  load();
 
   // A fetch that lands after the page is left must not arm a poll on a detached node.
   return { destroy() { stopped = true; clearInterval(timer); } };

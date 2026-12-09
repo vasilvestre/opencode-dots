@@ -62,11 +62,21 @@ states:
     command: |
       set -eu
       d=${STATE_DIR:-/state}/research/{{.inputs.channel}}/{{.inputs.role}}
+      # Same lease as a main-team turn: a second turn of one role must not wipe this one's say.md.
+      lease="${STATE_DIR:-/state}/research/.run/{{.inputs.channel}}.{{.inputs.role}}"
+      mkdir -p "${STATE_DIR:-/state}/research/.run"
+      if [ -e "$lease" ] && [ -n "$(find "$lease" -mmin -30 -print -quit 2>/dev/null)" ]; then
+        echo "research-turn: another turn of {{.inputs.role}} in {{.inputs.channel}} is running" >&2
+        exit 1
+      fi
+      : > "$lease"
       rm -rf "$d"
       mkdir -p "$d"
       "${DOTS_HOME:-/work}/bin/research" bundle "$d" >/dev/null
-      if [ -r "${DOTS_HOME:-/work}/research.yaml" ]; then
-        sha256sum "${DOTS_HOME:-/work}/research.yaml" | cut -d' ' -f1 > "$d/roster.sha"
+      # The roster in force, resolved once so collect and record cannot disagree on the path.
+      rp=$("${DOTS_HOME:-/work}/bin/research" roster-path 2>/dev/null) || rp=''
+      if [ -n "$rp" ] && [ -r "$rp" ]; then
+        sha256sum "$rp" | cut -d' ' -f1 > "$d/roster.sha"
       fi
       if git -C "${DOTS_HOME:-/work}" rev-parse --git-dir >/dev/null 2>&1; then
         git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.before"
@@ -103,9 +113,10 @@ states:
       d=${STATE_DIR:-/state}/research/{{.inputs.channel}}/{{.inputs.role}}
       [ -s "$d/say.md" ] || { echo "research-turn: the role wrote no say.md"; exit 1; }
       if [ -s "$d/roster.sha" ]; then
-        now=$(sha256sum "${DOTS_HOME:-/work}/research.yaml" 2>/dev/null | cut -d' ' -f1)
+        rp=$("${DOTS_HOME:-/work}/bin/research" roster-path 2>/dev/null) || rp=''
+        now=$(sha256sum "$rp" 2>/dev/null | cut -d' ' -f1)
         if [ "$now" != "$(cat "$d/roster.sha")" ]; then
-          echo "research-turn: research.yaml changed during the turn" >&2
+          echo "research-turn: the roster changed during the turn" >&2
           exit 1
         fi
       fi
@@ -120,7 +131,14 @@ states:
       field() { awk -v k="$1:" '$1 == k { sub(/^[^:]*:[ \t]*/, ""); print; exit }' "$d/say.md"; }
       theory=$(field THEORY)
       check=$(field TEST)
-      verdict=$(field VERDICT)
+      # A free-text verdict used to kill the turn: bin/research refuses a status it does not know.
+      verdict=$(field VERDICT | tr 'A-Z' 'a-z' | awk 'NR==1 { print $1 }')
+      case $verdict in
+        validated|invalidated|untested) ;;
+        '') ;;
+        *) echo "research-turn: verdict '$verdict' is not validated, invalidated or untested, dropped" >&2
+           verdict='' ;;
+      esac
       awk '/^EVIDENCE:/ { sub(/^EVIDENCE:[ \t]*/, ""); print }' "$d/say.md" > "$d/evidence.txt"
       awk '/^(THEORY|TEST|VERDICT|EVIDENCE|KIND|SUBJECT):/ { next } { print }' "$d/say.md" > "$d/body.md"
       kind=say
@@ -145,6 +163,7 @@ states:
         id=$("${DOTS_HOME:-/work}/bin/research" theory "{{.inputs.role}}" "$theory (test: $check)")
         echo "research-turn: filed theory $id"
       fi
+      rm -f "${STATE_DIR:-/state}/research/.run/{{.inputs.channel}}.{{.inputs.role}}"
     timeout: 120
     on_success: done
     on_failure: error

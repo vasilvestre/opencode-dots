@@ -269,6 +269,7 @@ func (w *worker) execute(ctx context.Context, j job) {
 	defer hb.Stop()
 	poll := time.NewTicker(w.awfPoll)
 	defer poll.Stop()
+	hbFails := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -278,6 +279,21 @@ func (w *worker) execute(ctx context.Context, j job) {
 		case <-hb.C:
 			var r struct{ Cancelled bool }
 			code, err := w.call(ctx, http.MethodPost, "/api/jobs/"+url.PathEscape(j.ID)+"/heartbeat", nil, &r)
+			if err != nil || code >= 500 {
+				// The lease is two minutes and a heartbeat comes every thirty. Three misses mean
+				// another worker may claim this job at any moment, so stop this run before it does:
+				// two live runs of one job publish twice.
+				hbFails++
+				w.log.Printf("%s heartbeat failed %d/3: %v (status %d)", j.ID, hbFails, err, code)
+				if hbFails >= 3 {
+					w.cancelRun(ctx, id)
+					released = true
+					note = "the server stopped answering, the claim goes back"
+					return
+				}
+				break
+			}
+			hbFails = 0
 			if err == nil && (code == http.StatusConflict || code == http.StatusNotFound) {
 				w.cancelRun(ctx, id) // the server gave the job to someone else
 				note, status = "the claim was lost", "failed"

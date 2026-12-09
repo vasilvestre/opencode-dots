@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +30,8 @@ type fakeServer struct {
 	repos map[string]bool
 	hub   *httptest.Server
 	nudge chan struct{}
+	// hbFail answers the next heartbeats with 500, standing in for a server that stops answering.
+	hbFail atomic.Int32
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -58,6 +61,11 @@ func newFakeServer(t *testing.T) *fakeServer {
 		json.NewEncoder(w).Encode(j)
 	}))
 	mux.HandleFunc("POST /api/jobs/{id}/heartbeat", auth(func(w http.ResponseWriter, r *http.Request) {
+		if f.hbFail.Load() > 0 {
+			f.hbFail.Add(-1)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		j, err := f.q.Claim(r.PathValue("id"), r.Header.Get("X-Worker-Instance"), f.repos)
 		if err != nil {
 			w.WriteHeader(http.StatusConflict)
@@ -157,6 +165,12 @@ func newFakeAWF(t *testing.T, statuses ...string) *fakeAWF {
 	a.Server = httptest.NewServer(mux)
 	t.Cleanup(a.Close)
 	return a
+}
+
+func (a *fakeAWF) cancelled() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cancels
 }
 
 func fast(w *worker) *worker {
@@ -566,5 +580,25 @@ func TestAnOpenJobTakesTheAgentOfThisMachinesOwnRepos(t *testing.T) {
 	w.agents, w.reposFile = []string{"opencode", "claude"}, filepath.Join(t.TempDir(), "none.yaml")
 	if got := w.withAgent(open)["provider"]; got != "opencode" {
 		t.Errorf("no repos.yaml -> %v, want the first of the list as before", got)
+	}
+}
+
+// A server that stops answering must not leave this run alive: the lease runs out and another
+// worker starts the same job, so two runs of one job publish twice.
+func TestWorkerStopsARunWhenTheServerStopsAnswering(t *testing.T) {
+	srv, awf := newFakeServer(t), newFakeAWF(t, "running")
+	srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
+	srv.hbFail.Store(1000)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); fast(newWorker(srv.URL, tok, awf.URL)).drain(ctx) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for awf.cancelled() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if awf.cancelled() == 0 {
+		t.Fatal("the run kept going while the server was down")
 	}
 }

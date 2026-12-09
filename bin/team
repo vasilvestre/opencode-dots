@@ -3,7 +3,8 @@
 # channel under STATE_DIR/team. Every writer appends under flock, so a turn in a container and the
 # dashboard never interleave a line. A message is data for the next role, never an order.
 #
-#   bin/team say --role R --kind K [--subject OWNER/REPO#N] [--ref RUN] --file F | --body TEXT
+#   bin/team say --role R --kind K [--subject OWNER/REPO#N] [--ref RUN] [--to ROLE]
+#                [--reply-to ID] --file F | --body TEXT
 #   bin/team tail [--channel C] [--last N] [--from ISO] [--to ISO] [--json]
 #   bin/team agenda [--json] [--limit N]  the ranked work items, from facts, with no model
 #   bin/team topic [SUBJECT]        what the channel is about now; a subject pins it
@@ -37,9 +38,13 @@ roster=$root/team.yaml
 roster=${TEAM_ROSTER:-$roster}
 case $roster in /*) ;; *) roster=$root/$roster ;; esac
 dir=$state/team
+# Proposals live in their own folder. state/team/*.jsonl is the channel glob, so a file named
+# proposals.jsonl beside the channels read as one: every reader listed a fake channel, and `due`
+# took its timestamp for the last message the team wrote.
+pfile=$dir/proposals/proposals.jsonl
 
 usage() {
-  sed -n '2,19s/^# \{0,1\}//p' "$0"
+  sed -n '2,20s/^# \{0,1\}//p' "$0"
 }
 
 default_channel() { awk '/^channel:/{print $2; exit}' "$roster" 2>/dev/null; }
@@ -123,19 +128,19 @@ propose_() { # a track worth taking, beyond the item of this turn
   [ -n "$text" ] || { echo "team propose: empty proposal" >&2; exit 2; }
   # A proposal has no OWNER/REPO#N, so it cannot be an agenda item: every team command keys on
   # a subject. It is listed instead, and every turn reads the list (collect copies the file).
-  mkdir -p "$dir"
-  line=$(jq -nc --arg at "$(date -u +%FT%TZ)" --arg channel "$channel" --arg role "$role" \
+  mkdir -p "$dir/proposals"
+  line=$(jq -nc --arg at "$(date -u +%FT%T.%3NZ)" --arg channel "$channel" --arg role "$role" \
     --arg subject "$subject" --arg text "$text" \
     '{at: $at, channel: $channel, role: $role, subject: $subject, text: $text}')
   (
     flock -x 9
     printf '%s\n' "$line" >&9
-  ) 9>>"$dir/proposals.jsonl"
+  ) 9>>"$pfile"
   printf 'propose: %s\n' "$text"
 }
 
 proposals() {
-  local f=$dir/proposals.jsonl
+  local f=$pfile
   [ -s "$f" ] || { echo "team: no proposal yet"; return 0; }
   jq -r '[.at, .role, .subject, .text] | @tsv' "$f"
 }
@@ -151,7 +156,7 @@ done_() { # SUBJECT: close it, so the agenda forgets it
   [[ $subject =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$ ]] ||
     { echo "team done: $subject is not owner/repo#n" >&2; exit 2; }
   mkdir -p "$dir"
-  printf '%s\t%s\n' "$subject" "$(date -u +%FT%TZ)" >>"$dir/done.tsv"
+  printf '%s\t%s\n' "$subject" "$(date -u +%FT%T.%3NZ)" >>"$dir/done.tsv"
   printf 'done: %s\n' "$subject"
 }
 
@@ -185,7 +190,8 @@ agenda() {
   while (($#)); do
     case $1 in
       --json) as_json=1; shift ;;
-      --limit) limit=${2:?team agenda: --limit needs a number}; shift 2 ;;
+      --limit) limit=${2:?team agenda: --limit needs a number}; shift 2
+               [[ $limit =~ ^[0-9]+$ ]] || { echo "team agenda: --limit needs a number, not '$limit'" >&2; exit 2; } ;;
       --all) all=1; shift ;;
       -h|--help) usage; exit 0 ;;
       *) echo "team agenda: unexpected $1" >&2; exit 2 ;;
@@ -267,7 +273,7 @@ agenda() {
     *) window=21600 ;;
   esac
   # A track the team named is work too: it gets a synthetic subject, so done, topic and act apply.
-  if [ -s "$dir/proposals.jsonl" ]; then
+  if [ -s "$pfile" ]; then
     local i=0 line
     while IFS= read -r line; do
       i=$((i + 1))
@@ -275,7 +281,7 @@ agenda() {
         {rank: 35, kind: "proposal", repo: "", number: 0, age: 0,
          subject: ("proposal/" + (.channel // $channel) + "#" + ($n | tostring)),
          title: .text, why: "the team proposed it"}' >>"$tmp" 2>/dev/null || true
-    done <"$dir/proposals.jsonl"
+    done <"$pfile"
   fi
   out=$(jq -sc --argjson limit "$limit" --argjson all "$all" --argjson acted "$acted_json" \
     --argjson now "$(date -u +%s)" --argjson window "$window" --argjson pins "$pins_json" \
@@ -446,7 +452,7 @@ topic_() { # [SUBJECT|clear]: show what the channel is about, or pin it
 }
 
 say() {
-  local role= kind=say subject= ref= file= body= channel=
+  local role= kind=say subject= ref= file= body= channel= to= replyto=
   local rest=()
   while (($#)); do
     case $1 in
@@ -454,6 +460,8 @@ say() {
       --kind) kind=${2:?team say: --kind needs a value}; shift 2 ;;
       --subject) subject=${2:-}; shift 2 ;;
       --ref) ref=${2:-}; shift 2 ;;
+      --to) to=${2:-}; shift 2 ;;
+      --reply-to) replyto=${2:-}; shift 2 ;;
       --file) file=${2:?team say: --file needs a value}; shift 2 ;;
       --body) body=${2:?team say: --body needs a value}; shift 2 ;;
       --channel) channel=${2:?team say: --channel needs a value}; shift 2 ;;
@@ -464,16 +472,25 @@ say() {
   [ -n "$body" ] || body="${rest[*]-}"
   if [ -n "$file" ]; then body=$(cat "$file"); fi
   [[ $role =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "team say: role is a lowercase word, not '$role'" >&2; exit 2; }
+  if [ -n "$to" ] && ! [[ $to =~ ^[a-z][a-z0-9-]{0,20}$ ]]; then
+    echo "team say: --to is a role name, not '$to'" >&2; exit 2
+  fi
   case $kind in say|ask|verdict|action|note) ;; *) echo "team say: kind is say, ask, verdict, action or note" >&2; exit 2 ;; esac
   channel=${channel:-${TEAM_CHANNEL:-$(default_channel)}}
   channel=${channel:-core}
   body=$(printf '%s' "$body" | sed -e '/./,$!d' | head -c 8000)
   [ -n "${body//[[:space:]]/}" ] || { echo "team say: empty message" >&2; exit 1; }
   mkdir -p "$dir"
-  local line
-  line=$(jq -cn --arg at "$(date -u +%FT%T.%3NZ)" --arg channel "$channel" --arg role "$role" \
-    --arg kind "$kind" --arg subject "$subject" --arg ref "$ref" --arg body "$body" \
-    '{at: $at, channel: $channel, role: $role, kind: $kind, subject: $subject, ref: $ref, body: $body}')
+  # `id` is what a later message names in `reply_to`. The suffix keeps two messages of one
+  # millisecond apart, which happens when a shell step posts an action and a note together.
+  local at id line
+  at=$(date -u +%FT%T.%3NZ)
+  id="$at-$(printf '%04x' "$RANDOM")"
+  line=$(jq -cn --arg id "$id" --arg at "$at" --arg channel "$channel" --arg role "$role" \
+    --arg kind "$kind" --arg subject "$subject" --arg ref "$ref" --arg to "$to" --arg reply "$replyto" \
+    --arg body "$body" \
+    '{id: $id, at: $at, channel: $channel, role: $role, kind: $kind, subject: $subject, ref: $ref,
+      to: $to, reply_to: $reply, body: $body}')
   # One lock for the channel: the dashboard appends to this same file under this same lock
   # (cmd/dashboard/teamchat.go), so a PO message and a role message cannot interleave.
   (
@@ -520,7 +537,7 @@ tail_() {
   if [ -n "$as_json" ]; then
     printf '%s\n' "$out"
   else
-    printf '%s\n' "$out" | jq -r '.[] | "\(.at)  \(.role)  \(.kind)\(if .subject != "" then "  " + .subject else "" end)  \(.body | gsub("\n"; " "))"'
+    printf '%s\n' "$out" | jq -r '.[] | "\(.at)  \(.role)\(if (.to // "") != "" then " → " + .to else "" end)  \(.kind)\(if (.subject // "") != "" then "  " + .subject else "" end)\(if (.reply_to // "") != "" then "  ↳ " + .reply_to else "" end)  \(.body | gsub("\n"; " "))"'
   fi
 }
 
@@ -528,27 +545,46 @@ act_() {
   local role=${1:?team act: needs a role} file=${2:?team act: needs a file}
   [ -r "$file" ] || { echo "team act: cannot read $file" >&2; exit 2; }
   local n
-  n=$(jq '[.actions[]?] | length' "$file" 2>/dev/null || echo 0)
+  # A file the model wrote as prose is not "nothing to do": it is a lost action.
+  n=$(jq '[.actions[]?] | length' "$file") || { echo "team act: $file is not JSON" >&2; exit 1; }
   [ "$n" -le 1 ] || { echo "team act: one action per turn, not $n" >&2; exit 1; }
   [ "$n" -eq 1 ] || { echo "team act: nothing to do"; return 0; }
-  local wf
+  local wf subject reason chan
   wf=$(jq -r '.actions[0].workflow // ""' "$file")
+  subject=$(jq -r '.actions[0].subject // ""' "$file")
+  reason=$(jq -r '.actions[0].reason // ""' "$file")
+  if [ -z "$subject" ]; then
+    subject=$(jq -r '.actions[0].inputs | [.repo // "", (.pr // .issue // "")] | if .[1] == "" then .[0] else "\(.[0])#\(.[1])" end' "$file")
+  fi
+  # The line goes to the channel of the item, not to the roster's default one.
+  chan=$(channel_for "$subject")
   [ -n "$wf" ] || { echo "team act: no workflow named" >&2; exit 1; }
-  may_act "$role" "$wf" || { echo "team act: $role may not start $wf" >&2; exit 1; }
+  if ! may_act "$role" "$wf"; then
+    say --role "$role" --kind note --channel "$chan" --subject "$subject" \
+      --body "$role may not start $wf; the roster allows: $(priorities "$role" | paste -sd, -)" >/dev/null || true
+    echo "team act: $role may not start $wf" >&2
+    exit 1
+  fi
   local args=() kv
   while IFS= read -r kv; do
     [ -n "$kv" ] || continue
     [[ $kv =~ ^[a-z_]+=[A-Za-z0-9_./#:@-]+$ ]] || { echo "team act: bad input '$kv'" >&2; exit 1; }
     args+=("$kv")
   done < <(jq -r '.actions[0].inputs // {} | to_entries[] | "\(.key)=\(.value)"' "$file")
-  local subject reason
-  subject=$(jq -r '.actions[0].subject // ""' "$file")
-  reason=$(jq -r '.actions[0].reason // ""' "$file")
-  if [ -z "$subject" ]; then
-    subject=$(jq -r '.actions[0].inputs | [.repo // "", (.pr // .issue // "")] | if .[1] == "" then .[0] else "\(.[0])#\(.[1])" end' "$file")
+  if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
+    printf 'would run: %s %s\n' "$wf" "${args[*]-}"
+    return 0
   fi
-  # What the agenda said about this subject when the team acted. A drain rule must read a fact the
+  local out id
+  out=$("$root/bin/run" "$wf" "${args[@]}") || {
+    say --role "$role" --kind note --channel "$chan" --subject "$subject" \
+      --body "$wf refused to start: $out" >/dev/null || true
+    exit 1
+  }
+  id=${out##* }
+  # What the agenda said about this subject when the run started. A drain rule must read a fact the
   # team cannot write: its own comment on a pull request moves updatedAt, but not this verdict.
+  # It is written here, not before the dispatch, so a dry run and a refusal demote nothing.
   if [ -n "$subject" ]; then
     local fp
     fp=$(agenda --json --all --limit 200 2>/dev/null |
@@ -558,18 +594,7 @@ act_() {
       printf '%s\t%s\n' "$subject" "$fp" >>"$dir/seen.tsv"
     fi
   fi
-  if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
-    printf 'would run: %s %s\n' "$wf" "${args[*]-}"
-    return 0
-  fi
-  # The action line is the ledger `bin/team verify` reconciles against the facts.
-  local out id
-  out=$("$root/bin/run" "$wf" "${args[@]}") || {
-    say --role "$role" --kind note --subject "$subject" --body "$wf refused to start: $out" >/dev/null
-    exit 1
-  }
-  id=${out##* }
-  say --role "$role" --kind action --subject "$subject" --ref "$id" \
+  say --role "$role" --kind action --channel "$chan" --subject "$subject" --ref "$id" \
     --body "started $wf${reason:+ because $reason}" >/dev/null
   printf '%s\n' "$out"
 }
@@ -629,16 +654,22 @@ due() { # CHANNEL: exit 1 with the reason when a turn may not start now
     ! printf '%s\n' "$human_roles" | grep -qx -- "$last_role"; then
     echo "team: waiting for the PO in $channel"; return 1
   fi
-  # Only a role's own message spends the cap: an action or a verdict is the shell's, and free.
-  local cap said=0
+  # Only a role's own message spends the cap: an action or a verdict is the shell's, and free,
+  # and a message from the person is not a turn the team spent. The research team writes in the
+  # same store and keeps its own budget (theory_cap), so its channels do not count here.
+  local cap said=0 humans_json
   cap=$(roster_value turn_cap); cap=${cap:-24}
+  humans_json=$(printf '%s\n' $human_roles | jq -R . | jq -sc .)
   shopt -s nullglob
   local all=("$dir"/*.jsonl)
   shopt -u nullglob
   if ((${#all[@]})); then
     said=$(cat "${all[@]}" |
-      jq -Rc --arg day "$(date -u +%F)" 'fromjson? // empty
-        | select((.kind == "say" or .kind == "ask") and (.at | startswith($day)))' |
+      jq -Rc --arg day "$(date -u +%F)" --argjson humans "$humans_json" 'fromjson? // empty
+        | select(.kind == "say" or .kind == "ask")
+        | select(.at | startswith($day))
+        | select((.channel | test("^(research|theory-)") | not))
+        | select(.role as $r | $humans | index($r) | not)' |
       grep -c '^' || true)
     said=${said:-0}
   fi
@@ -660,10 +691,10 @@ tick() {
     files=("$dir"/*.jsonl)
     shopt -u nullglob
   fi
-  local last_at= last_role= last_kind= last_channel=
+  local last_at= last_role= last_kind= last_channel= last_to=
   if ((${#files[@]})); then
-    IFS=$'\t' read -r last_at last_role last_kind last_channel < <(
-      cat "${files[@]}" | jq -Rc 'fromjson? // empty' | jq -rs 'sort_by(.at) | last | [.at, .role, .kind, .channel] | @tsv')
+    IFS=$'\t' read -r last_at last_role last_kind last_channel last_to < <(
+      cat "${files[@]}" | jq -Rc 'fromjson? // empty' | jq -rs 'sort_by(.at) | last | [.at, .role, .kind, .channel, (.to // "")] | @tsv')
   fi
   # The roster's human role answers an ask, so a message from them is not a stop.
   local human_roles from_human=0
@@ -724,6 +755,11 @@ tick() {
     ((now - then >= secs)) || { echo "team: next turn after $cadence"; return 0; }
   fi
   role=$(role_for_item "$subject" "$kind" "$repo" "${number:-0}" 2>/dev/null || true)
+  # A person who names a member gets that member. The addressee is data, so the team does not have
+  # to guess which role a question was for.
+  if [ "$from_human" = 1 ] && [ -n "$last_to" ] && roster_roles | awk -F'\t' -v r="$last_to" '$1 == r { found = 1 } END { exit !found }'; then
+    role=$last_to
+  fi
   if [ -z "$role" ]; then
     # No role's areas cover it, so take the next one in speaking order.
     local spoken
@@ -746,7 +782,19 @@ tick() {
       "$channel" "$role" "$repo" "$subject" "$why"
     return 0
   fi
-  "$root/bin/run" team-turn channel="$channel" role="$role" repo="$repo" item="$subject" why="$why"
+  # A proposal has no repository, and `bin/run` refuses an empty one: name the input only when
+  # there is something to name.
+  local a=(channel="$channel" role="$role")
+  if [ -n "$repo" ]; then a+=(repo="$repo"); fi
+  a+=(item="$subject" why="$why")
+  local out
+  out=$("$root/bin/run" team-turn "${a[@]}") || return 1
+  # The drain key the agenda reads, written once the turn started, so an item the scheduler took
+  # does not come back first every cadence, and a refused dispatch demotes nothing.
+  if [ -n "$subject" ] && [ -n "$why" ]; then
+    printf '%s\t%s\n' "$subject" "$why" >>"$dir/seen.tsv"
+  fi
+  printf '%s\n' "$out"
 }
 
 # What the team produced, from its own lines: a role that speaks and never acts is not pulling,
@@ -761,7 +809,7 @@ ledger_() {
   files=("$dir"/*.jsonl)
   shopt -u nullglob
   ((${#files[@]})) || { echo "team: no message yet"; return 0; }
-  cat "${files[@]}" | jq -rs --arg since "$since" '
+  cat "${files[@]}" | jq -Rc 'fromjson? // empty' | jq -rs --arg since "$since" '
     [ .[] | select($since == "" or .at >= $since) ] as $m
     | ($m | map(select(.kind == "action"))) as $acts
     | ($m | map(select(.kind == "verdict"))) as $vs

@@ -39,8 +39,10 @@ When `ITEM:` is empty there is no agenda item: the `WHY:` line names the topic i
 question the person asked or a subject the shell wants looked at. Work that topic, and cite the
 files you read.
 
-The repository is the working directory of this run, usually `/work`. Read the code there with
-`Read`, `Grep` and `Glob`. You still write only `say.md` and `act.json`.
+The checkout is at `/work` in the container, and at the value of `DOTS_HOME` when awf runs on the
+host. Your working directory is awf's, not the checkout, so address every file by its full path.
+Read the code with `Read`, `Grep` and `Glob`. You still write exactly two files, both under
+`{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/`: `say.md` and `act.json`.
 
 The reason in `item.txt` is a fact, not a conclusion, and the diff is the evidence. Confirm it or contradict it with what you
 read, and say which. A reason that no longer holds is a finding worth saying.
@@ -61,12 +63,20 @@ Write two files and nothing else. Do not edit any other file, and do not run any
 ```
 KIND: say
 SUBJECT: owner/repo#123
+TO: back
+RE: 2026-12-09T14:18:25.713Z-6a31
 
 Two or three short paragraphs, one idea each.
 ```
 
-- Line 1 is `KIND: say`, `KIND: verdict` or `KIND: ask`.
+- Line 1 is `KIND: say`, `KIND: verdict` or `KIND: ask`. A message that starts no run is never
+  `KIND: action`: only `act.json` starts one, and the roster decides.
 - Line 2 is optional: `SUBJECT: owner/repo#123` when the message is about one pull request or issue.
+- Line 3 is optional: `TO: role`, the member you are answering or asking. Without it a reader has to
+  guess, so name the member whenever your message is aimed at one.
+- Line 4 is optional: `RE: <id>`, the message you answer. Take the id from `history.jsonl`, where
+  every message carries one. Leave it out when the turn answers the question in `parent` (your
+  directory holds its id), which the shell records for you.
 - Then one blank line, then the message. Keep it under 1200 characters.
 - Write two or three short paragraphs separated by a blank line, one idea each. Use a bullet list
   when you compare options or list findings. Put identifiers in backticks and full URLs as they are.

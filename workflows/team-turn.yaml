@@ -87,9 +87,23 @@ states:
       set -eu
       d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
       item='{{.inputs.item}}'
+      # Two turns of one role share this directory, and a second run used to wipe the first one's
+      # say.md under it. The lease sits outside $d, expires after the agent timeout, and record
+      # clears it; a stale one costs one cadence, never a turn.
+      lease="${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"
+      mkdir -p "${STATE_DIR:-/state}/team/.run"
+      if [ -e "$lease" ] && [ -n "$(find "$lease" -mmin -30 -print -quit 2>/dev/null)" ]; then
+        echo "team-turn: another turn of {{.inputs.role}} in {{.inputs.channel}} is running" >&2
+        exit 1
+      fi
+      : > "$lease"
       rm -rf "$d"
       mkdir -p "$d"
       "${DOTS_HOME:-/work}/bin/team" tail --channel "{{.inputs.channel}}" --last 40 --json > "$d/history.jsonl"
+      # The message this turn answers. A scheduled turn answers nobody: only an open question
+      # counts, unless the role names a message itself with a RE: header.
+      jq -r 'last | select(.kind == "ask") | (.id // .at)' "$d/history.jsonl" > "$d/parent" 2>/dev/null ||
+        : > "$d/parent"
       # The roster in force: the frame one when the machine has a frame, else the checkout's.
       rp=$("${DOTS_HOME:-/work}/bin/team" roster-path 2>/dev/null) || rp=''
       if [ -n "$rp" ] && [ -r "$rp" ]; then
@@ -103,8 +117,8 @@ states:
       if [ -r "${STATE_DIR:-/state}/team/rules.md" ]; then
         cp "${STATE_DIR:-/state}/team/rules.md" "$d/rules.md"
       fi
-      if [ -s "${STATE_DIR:-/state}/team/proposals.jsonl" ]; then
-        cp "${STATE_DIR:-/state}/team/proposals.jsonl" "$d/proposals.jsonl"
+      if [ -s "${STATE_DIR:-/state}/team/proposals/proposals.jsonl" ]; then
+        cp "${STATE_DIR:-/state}/team/proposals/proposals.jsonl" "$d/proposals.jsonl"
       fi
       # Every workflow this pack offers, so a role can name one the roster does not allow yet
       # instead of guessing what exists.
@@ -184,11 +198,20 @@ states:
       fi
       kind=$(awk 'NR==1 && /^KIND:/ { sub(/^KIND:[ \t]*/, ""); print }' "$d/say.md")
       subject=$(awk 'NR<=2 && /^SUBJECT:/ { sub(/^SUBJECT:[ \t]*/, ""); print }' "$d/say.md")
+      to=$(awk 'NR<=3 && /^TO:/ { sub(/^TO:[ \t]*/, ""); print }' "$d/say.md")
+      re=$(awk 'NR<=4 && /^RE:/ { sub(/^RE:[ \t]*/, ""); print }' "$d/say.md")
+      # A message never starts a run: that is act.json's job, where the roster decides.
+      case ${kind:-say} in
+        say|ask|verdict|note) ;;
+        *) kind=say ;;
+      esac
+      parent=$(cat "$d/parent" 2>/dev/null || true)
+      if [ -n "$re" ]; then parent=$re; fi
       awk '/^PROPOSE:/ { sub(/^PROPOSE:[ \t]*/, ""); print }' "$d/say.md" > "$d/proposals.txt"
-      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } /^PROPOSE:/ { next } { print }' \
+      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } NR<=3 && /^TO:/ { next } NR<=4 && /^RE:/ { next } /^PROPOSE:/ { next } /^RULE:/ { next } { print }' \
         "$d/say.md" > "$d/body.md"
       "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
-        --kind "${kind:-say}" --subject "$subject" --file "$d/body.md"
+        --kind "$kind" --subject "$subject" --to "$to" --reply-to "$parent" --file "$d/body.md"
       while IFS= read -r track; do
         [ -n "$track" ] || continue
         "${DOTS_HOME:-/work}/bin/team" propose --channel "{{.inputs.channel}}" \
@@ -213,6 +236,7 @@ states:
             echo "team-turn: the note could not be written either"
         fi
       fi
+      rm -f "${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"
     timeout: 120
     on_success: done
     on_failure: error

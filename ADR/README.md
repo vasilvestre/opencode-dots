@@ -78,6 +78,7 @@ your mind by writing a new one that supersedes it.
 | [0068](0068-a-dot-has-a-team-of-roles-that-talk-in-one-channel.md) | A dot has a team of roles that talk in one channel | proposed | 2026-12-08 |
 | [0069](0069-a-second-team-studies-the-first.md) | A second team studies the first | proposed | 2026-12-08 |
 | [0070](0070-the-teams-frame-lives-outside-the-checkout.md) | The team's frame lives outside the checkout | proposed | 2026-12-09 |
+| [0071](0071-a-message-names-its-addressee.md) | A message names its addressee | accepted | 2026-12-09 |
 
 ## When to write one
 

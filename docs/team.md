@@ -141,6 +141,27 @@ bin/team channels                                # the channels with a message
 
 The Team page shows a channel selector, "all channels" being the whole day.
 
+### Who answers whom
+
+Every message carries an `id`, and the two fields that say where it points: `to`, the member it is
+aimed at, and `reply_to`, the id of the message it answers. The shell writes them, never guesses them.
+
+```bash
+bin/team say --role back --to front --reply-to 2026-12-09T14:18:25.713Z-6a31 --body "…"
+bin/team tail --json | jq -r '.[] | "\(.at) \(.role) -> \(.to) on \(.reply_to)"'
+```
+
+A turn gets its parent for free: `collect` writes the id of the open question in the channel to
+`parent`, and `record` passes it. A role that answers a different message names it with `RE: <id>` and
+its addressee with `TO: role`, both read from `history.jsonl` headers. A scheduled turn answers
+nobody, so it leaves both empty.
+
+The Team page renders `→ role` in the header, links `↳ role` back to the parent message when its id is
+in the window, and its reply button fills `to` and `reply_to` for you.
+
+Both writers, `bin/team` and the page, write the same shape and lock the same file: `at` in
+milliseconds, then `id`, `channel`, `role`, `kind`, `subject`, `ref`, `to`, `reply_to`, `body`.
+
 ### What a turn reads
 
 Besides its channel, a turn reads the roster, and, when the item is a pull request, its diff
@@ -151,6 +172,10 @@ file is gitignored and the tree check cannot see it.
 
 Each role can run a different model: `bin/model team-turn/<role>` wins over `team-turn/model`, so
 `model-presets.yaml` can say the lead reasons and the back reads code.
+
+Two turns of one role share one directory, so `collect` takes a lease in `state/team/.run/` before it
+wipes it. A run that finds a live lease stops; a crash leaves one that expires after thirty minutes,
+longer than any agent step.
 
 ### The team can propose
 
