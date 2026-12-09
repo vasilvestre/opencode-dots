@@ -107,7 +107,8 @@ strings, without spaces.
 - Your own duties are the ones in `team.yaml` for your role. Do not do another role's work; say who
   should do it.
 - A conclusion worth keeping, beyond this item, goes in your message under `RULE:` on its own line.
-  A person records it with `bin/team remember`; nothing you write changes the roster.
+  The shell files each one as a track, so it enters the agenda; a person records it with
+  `bin/team remember` when they agree. Nothing you write changes the roster.
 - A track the team could take next, beyond this item, goes under `PROPOSE:` on its own line: one
   sentence, with the file or the measure that would settle it. The shell files it, and every later
   turn reads the list at `{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/proposals.jsonl`.

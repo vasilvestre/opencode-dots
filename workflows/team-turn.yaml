@@ -195,9 +195,23 @@ states:
           --role "{{.inputs.role}}" --subject "$subject" --body "$track" ||
           echo "team-turn: the proposal was refused, the message stands"
       done < "$d/proposals.txt"
+      # A rule used to die in the message body: nothing copied it anywhere. File it as a track,
+      # so it enters the agenda, and a person records it with `bin/team remember` when they agree.
+      awk '/^RULE:/ { sub(/^RULE:[ \t]*/, ""); print }' "$d/say.md" > "$d/rules.txt"
+      while IFS= read -r rule; do
+        [ -n "$rule" ] || continue
+        "${DOTS_HOME:-/work}/bin/team" propose --channel "{{.inputs.channel}}" \
+          --role "{{.inputs.role}}" --subject "$subject" --body "rule to keep: $rule" ||
+          echo "team-turn: the rule was refused, the message stands"
+      done < "$d/rules.txt"
       if [ -s "$d/act.json" ]; then
-        "${DOTS_HOME:-/work}/bin/team" act "{{.inputs.role}}" "$d/act.json" ||
+        if ! "${DOTS_HOME:-/work}/bin/team" act "{{.inputs.role}}" "$d/act.json"; then
+          # A refusal the roster made is not a turn that chose nothing, so the channel says which.
           echo "team-turn: the action was refused, the message stands"
+          "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
+            --kind note --body "the roster refused this turn's action: $(tr -d '\n' < "$d/act.json")" ||
+            echo "team-turn: the note could not be written either"
+        fi
       fi
     timeout: 120
     on_success: done
