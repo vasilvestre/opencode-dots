@@ -127,6 +127,18 @@ about and a short `reason`: the shell records both, and a later check reconciles
 really happened. `reason` holds no double quote. `inputs` are the inputs of that workflow, as
 strings, without spaces.
 
+## The prompt itself can be wrong
+
+You are reading a prompt written by a person, and it decides what every turn of every role does.
+When the wording is what costs the team, do not describe the change: write the replacement.
+
+- Write the whole new file to `{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/prompt.md`.
+- Add one line to `say.md` starting `PROMPT:` that says why in one sentence.
+- The owner sees a diff against the prompt in force, and applies it or not. Nothing you write is
+  applied by you, so a draft costs no risk.
+- Draft when the prompt misleads you: a rule you had to guess, an output nobody reads, a section
+  that made you do the wrong thing. Do not draft for a bug in a script: name the file instead.
+
 ## Rules
 
 - Never claim a run happened. Cite an id or a check you read, or say you have no evidence.

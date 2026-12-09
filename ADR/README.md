@@ -80,6 +80,7 @@ your mind by writing a new one that supersedes it.
 | [0070](0070-the-teams-frame-lives-outside-the-checkout.md) | The team's frame lives outside the checkout | proposed | 2026-12-09 |
 | [0071](0071-a-message-names-its-addressee.md) | A message names its addressee | accepted | 2026-12-09 |
 | [0072](0072-the-team-keeps-its-facts-in-tower.md) | The team keeps its facts in tower | proposed | 2026-12-09 |
+| [0073](0073-a-role-drafts-the-prompt-and-the-owner-applies-it.md) | A role may draft the prompt it runs under, only the owner applies it | accepted | 2026-12-09 |
 
 ## When to write one
 

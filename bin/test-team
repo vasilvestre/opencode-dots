@@ -248,6 +248,13 @@ DOTS_FRAME=$work/frame2 team may-act front review-pr >/dev/null 2>&1 \
   && ko "may_act: [] starts nothing" || ok "may_act: [] starts nothing"
 DOTS_FRAME=$work/frame2 team may-act back fix-ci >/dev/null 2>&1 && ok "a role with its own list keeps it" || ko "a role with its own list keeps it"
 
+# A role may draft the prompt it runs under: the draft is a file, and the page is the only writer
+# that turns it into the prompt in force.
+printf '# a replacement\n' > "$work/draft.md"
+id=$(team prompt add back "the rule was ambiguous" "$work/draft.md" | awk '{ print $2 }')
+[ -s "$STATE_DIR/team/prompts/$id.md" ] && ok "a prompt draft is stored" || ko "a prompt draft is stored"
+team prompt list | grep -q "back	the rule was ambiguous" && ok "a prompt draft is listed" || ko "a prompt draft is listed"
+
 mkdir -p "$work/frame/prompts" && printf 'tuned\n' > "$work/frame/prompts/team-turn.md"
 [ "$(team frame prompts/team-turn.md)" = "$work/frame/prompts/team-turn.md" ] \
   && ok "a frame prompt is offered once written" || ko "a frame prompt is offered once written"

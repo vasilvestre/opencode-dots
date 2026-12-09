@@ -97,6 +97,12 @@ states:
         exit 1
       fi
       : > "$lease"
+      # A turn killed before record leaves its say.md behind: keep it before the wipe, so the next
+      # turn of the same role does not destroy the only copy of what it had to say.
+      if [ -s "$d/say.md" ]; then
+        mkdir -p "${STATE_DIR:-/state}/team/lost"
+        cp "$d/say.md" "${STATE_DIR:-/state}/team/lost/$(date -u +%FT%TZ).{{.inputs.channel}}.{{.inputs.role}}.md" || :
+      fi
       rm -rf "$d"
       mkdir -p "$d"
       "${DOTS_HOME:-/work}/bin/team" tail --channel "{{.inputs.channel}}" --last 40 --json > "$d/history.jsonl"
@@ -160,8 +166,34 @@ states:
       allowed_tools: "Read,Grep,Glob,Write,tower_memory_search,tower_memory_remember,tower_memory_get,tower_tower_memory_search,tower_tower_memory_remember,tower_tower_memory_get"
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/team-turn.md"
-    timeout: 900
+    # A turn that reads the diff, the history and the memory, then writes, takes 15 minutes on a
+    # slow day: at 900 the harness turn wrote its say.md exactly as the step was killed, and the
+    # message was lost. The step gets room to finish; the lease still expires after 30 minutes.
+    timeout: 1800
     on_success: evidence_speak
+    on_failure: salvage
+
+  # A killed turn used to leave nothing: the message existed in the turn directory and the next
+  # turn wiped it. It is kept, and the channel says the turn died so nobody counts silence as a
+  # role that chose nothing.
+  salvage:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
+      lost=${STATE_DIR:-/state}/team/lost
+      mkdir -p "$lost"
+      if [ -s "$d/say.md" ]; then
+        cp "$d/say.md" "$lost/$(date -u +%FT%TZ).{{.inputs.channel}}.{{.inputs.role}}.md"
+        note="this turn was killed while writing and its message was kept, not published"
+      else
+        note="this turn was killed before it wrote anything"
+      fi
+      "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
+        --kind note --body "$note" || :
+      rm -f "${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"
+    timeout: 60
+    on_success: error
     on_failure: error
 
   # ADR 0065: one row per agent step for the evidence export; it never fails the run.
@@ -191,13 +223,13 @@ states:
           exit 1
         fi
       fi
+      # A checkout that changed while the turn ran is not proof the role wrote it: this dot runs
+      # workflows on its own repository, so another run's write is the normal case. The paths are
+      # named in the message and the turn still speaks: a guard that erases the turn it guards is
+      # worse than a guard that reports what it saw.
       if [ -f "$d/tree.before" ]; then
         git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.after" 2>/dev/null || true
-        if ! diff -q "$d/tree.before" "$d/tree.after" >/dev/null 2>&1; then
-          echo "team-turn: the checkout changed during the turn:" >&2
-          diff "$d/tree.before" "$d/tree.after" >&2 || true
-          exit 1
-        fi
+        diff "$d/tree.before" "$d/tree.after" 2>/dev/null | sed -n 's/^> //p' > "$d/tree.changed" || true
       fi
       kind=$(awk 'NR==1 && /^KIND:/ { sub(/^KIND:[ \t]*/, ""); print }' "$d/say.md")
       subject=$(awk 'NR<=2 && /^SUBJECT:/ { sub(/^SUBJECT:[ \t]*/, ""); print }' "$d/say.md")
@@ -210,9 +242,22 @@ states:
       esac
       parent=$(cat "$d/parent" 2>/dev/null || true)
       if [ -n "$re" ]; then parent=$re; fi
+      # A draft of the prompt itself. The role writes the whole replacement, not a wish: a diff
+      # the owner reads beats a sentence about what should change.
+      if [ -s "$d/prompt.md" ]; then
+        why=$(awk 'NR<=6 && /^PROMPT:/ { sub(/^PROMPT:[ \t]*/, ""); print }' "$d/say.md")
+        "${DOTS_HOME:-/work}/bin/team" prompt add "{{.inputs.role}}" "${why:-a draft the role wrote}" "$d/prompt.md" ||
+          echo "team-turn: the prompt draft was refused, the message stands"
+      fi
       awk '/^PROPOSE:/ { sub(/^PROPOSE:[ \t]*/, ""); print }' "$d/say.md" > "$d/proposals.txt"
-      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } NR<=3 && /^TO:/ { next } NR<=4 && /^RE:/ { next } /^PROPOSE:/ { next } /^RULE:/ { next } { print }' \
+      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } NR<=3 && /^TO:/ { next } NR<=4 && /^RE:/ { next } /^PROPOSE:/ { next } /^RULE:/ { next } /^PROMPT:/ { next } { print }' \
         "$d/say.md" > "$d/body.md"
+      if [ -s "$d/tree.changed" ]; then
+        {
+          printf '\nThe checkout changed while this turn ran. Another writer, not necessarily this turn:\n'
+          sed 's/^/- /' "$d/tree.changed"
+        } >> "$d/body.md"
+      fi
       "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
         --kind "$kind" --subject "$subject" --to "$to" --reply-to "$parent" --file "$d/body.md"
       while IFS= read -r track; do

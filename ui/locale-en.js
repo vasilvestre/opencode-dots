@@ -803,5 +803,9 @@ export default {
   "team.cannot_write_in_the_channel": "Cannot write in the channel: {0}",
   "team.reply": "Answer this message",
   "team.replying_to": "Answering {0}",
+  "team.prompt_drafts": "Prompt drafts",
+  "team.prompt_drafts_help": "A role wrote a replacement for the prompt that drives it. Applying it overwrites {0} and keeps the previous text beside it.",
+  "team.apply_prompt": "Apply",
+  "team.apply_prompt_confirm": "Replace the team prompt with the draft written by {0}?", 
   "team.cancel_reply": "Cancel",
 };
