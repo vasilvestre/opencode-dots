@@ -111,11 +111,12 @@ states:
       jq -r 'last | select(.kind == "ask") | (.id // .at)' "$d/history.jsonl" > "$d/parent" 2>/dev/null ||
         : > "$d/parent"
       # The roster in force: the frame one when the machine has a frame, else the checkout's.
+      rs=''
       rp=$("${DOTS_HOME:-/work}/bin/team" roster-path 2>/dev/null) || rp=''
       if [ -n "$rp" ] && [ -r "$rp" ]; then
         cp "$rp" "$d/team.yaml"
         # The roster is gitignored, so the tree check cannot see it change: hash it here.
-        sha256sum "$rp" | cut -d' ' -f1 > "$d/roster.sha"
+        rs=$(sha256sum "$rp" | cut -d' ' -f1)
       fi
       # A frame prompt replaces the pack's default: the owner tunes its team without a merge.
       fp=$("${DOTS_HOME:-/work}/bin/team" frame prompts/team-turn.md 2>/dev/null) || fp=''
@@ -149,6 +150,12 @@ states:
       if git -C "${DOTS_HOME:-/work}" rev-parse --git-dir >/dev/null 2>&1; then
         git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.before"
       fi
+      # The record step compares against these digests through the run record, not through a file
+      # in $d: a role holds Write and Bash there, so a reference kept in its directory proves only
+      # that two readings of a value it can edit agree.
+      ts=''
+      if [ -f "$d/tree.before" ]; then ts=$(sha256sum "$d/tree.before" | cut -d' ' -f1); fi
+      printf 'ROSTER=%s\nTREE=%s\n' "$rs" "$ts"
       # The item and its reason, written as a file: the prompt reads them, the shell never
       # interpolates free text from GitHub into a command.
       {
@@ -215,10 +222,15 @@ states:
       trap 'rm -f "${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"' EXIT
       d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
       [ -s "$d/say.md" ] || { echo "team-turn: the role wrote no say.md"; exit 1; }
-      if [ -s "$d/roster.sha" ]; then
+      # The expected digests come from the run record. Reading them from $d was the hole: the role
+      # writes anywhere, and an empty roster.sha skipped the check entirely.
+      want=$(printf '%s\n' "{{.states.collect.Output}}")
+      want_roster=$(printf '%s\n' "$want" | sed -n 's/^ROSTER=//p')
+      want_tree=$(printf '%s\n' "$want" | sed -n 's/^TREE=//p')
+      if [ -n "$want_roster" ]; then
         rp=$("${DOTS_HOME:-/work}/bin/team" roster-path 2>/dev/null) || rp=''
         now=$(sha256sum "$rp" 2>/dev/null | cut -d' ' -f1)
-        if [ "$now" != "$(cat "$d/roster.sha")" ]; then
+        if [ "$now" != "$want_roster" ]; then
           echo "team-turn: the roster changed during the turn" >&2
           exit 1
         fi
@@ -227,9 +239,13 @@ states:
       # workflows on its own repository, so another run's write is the normal case. The paths are
       # named in the message and the turn still speaks: a guard that erases the turn it guards is
       # worse than a guard that reports what it saw.
-      if [ -f "$d/tree.before" ]; then
-        git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.after" 2>/dev/null || true
-        diff "$d/tree.before" "$d/tree.after" 2>/dev/null | sed -n 's/^> //p' > "$d/tree.changed" || true
+      : > "$d/tree.changed"
+      if [ -n "$want_tree" ]; then
+        now_tree=$(git -C "${DOTS_HOME:-/work}" status --porcelain 2>/dev/null | sha256sum | cut -d' ' -f1)
+        if [ "$now_tree" != "$want_tree" ] && [ -f "$d/tree.before" ]; then
+          git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.after" 2>/dev/null || true
+          diff "$d/tree.before" "$d/tree.after" 2>/dev/null | sed -n 's/^> //p' > "$d/tree.changed" || true
+        fi
       fi
       kind=$(awk 'NR==1 && /^KIND:/ { sub(/^KIND:[ \t]*/, ""); print }' "$d/say.md")
       subject=$(awk 'NR<=2 && /^SUBJECT:/ { sub(/^SUBJECT:[ \t]*/, ""); print }' "$d/say.md")

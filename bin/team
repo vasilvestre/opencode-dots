@@ -321,8 +321,11 @@ agenda() {
     local i=0 line
     while IFS= read -r line; do
       i=$((i + 1))
-      printf '%s\n' "$line" | jq -c --arg channel "$channel" --argjson n "$i" '
-        {rank: 35, kind: "proposal", repo: "", number: 0, age: 0,
+      printf '%s\n' "$line" | jq -c --arg channel "$channel" --argjson n "$i" \
+        --argjson now "$(date -u +%s)" '
+        def track_age: ((.at // "") | sub("\\.[0-9]+Z$"; "Z")) as $a
+          | if ($a | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) then (($now - ($a | fromdateiso8601)) | if . < 0 then 0 else . end) else 0 end;
+        {rank: 35, kind: "proposal", repo: "", number: 0, age: track_age,
          subject: ("proposal/" + (.channel // $channel) + "#" + ($n | tostring)),
          title: .text, why: "the team proposed it"}' >>"$tmp" 2>/dev/null || true
     done <"$pfile"
@@ -336,7 +339,12 @@ agenda() {
     map(select(.rank > 0))
     # An item the team already acted on, in a state it can no longer change, keeps its slot
     # forever at rank 50 and outranks every fresh track. Its rank falls instead.
-    | map(if (($seen[.subject] // "") != "" and ($seen[.subject] == fpy)) then .rank = (.rank - 30) else . end)
+    # A track has no fingerprint a fact can move: its why is the sentence the agenda puts in its
+    # mouth, so demoting on it buried the whole backlog at rank 5 for good after one look. A track
+    # drains when someone closes it, not when the team reads it.
+    | map(if (.subject | startswith("proposal/")) then .
+           elif (($seen[.subject] // "") != "" and ($seen[.subject] == fpy)) then .rank = (.rank - 30)
+           else . end)
     | map(select(.rank > 0))
     | map(select(
         (.subject as $s | ($done | index($s)) == null)

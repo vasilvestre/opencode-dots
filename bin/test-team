@@ -174,6 +174,25 @@ out=$(team agenda)
 [ -n "$out" ] && ok "a pinned item comes back" || ko "a pinned item comes back"
 TEAM_CHANNEL=w-acme-webapp-7 team topic clear >/dev/null
 
+# A track is drained by a close, not by a read: its fingerprint is the sentence the agenda puts in
+# its mouth, so demoting on it buried the team's backlog at rank 5 after a single look.
+team propose --channel tracks --role back --body "count the open tracks" >/dev/null
+tsub=$(team proposals | awk -F'\t' '$4 == "count the open tracks" { print $3 }' | tail -1)
+printf '%s\tthe team proposed it@0\n' "$tsub" >"$STATE_DIR/team/seen.tsv"
+tab=$'\t'
+out=$(team agenda --all)
+case $out in
+  *"35${tab}${tsub}"*) ok "a track keeps its rank after a look" ;;
+  *) ko "a track keeps its rank after a look ($out)" ;;
+esac
+rm -f "$STATE_DIR/team/seen.tsv"
+
+# The guard compares against the run record, not against a file the role rewrites.
+grep -q 'states.collect.Output' "$root/workflows/team-turn.yaml" && ok "the guard reads the run record" \
+  || ko "the guard reads the run record"
+grep -q 'cat "$d/roster.sha"' "$root/workflows/team-turn.yaml" && ko "no expectation left in the turn directory" \
+  || ok "no expectation left in the turn directory"
+
 # A question from the human role is not a stop: the turn answers it.
 team say --channel answered --role po --kind ask "did review-pr start?" >/dev/null
 out=$(team tick answered)
