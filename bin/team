@@ -710,8 +710,8 @@ due() { # CHANNEL: exit 1 with the reason when a turn may not start now
     echo "team: waiting for the PO in $channel"; return 1
   fi
   # Only a role's own message spends the cap: an action or a verdict is the shell's, and free,
-  # and a message from the person is not a turn the team spent. The research team writes in the
-  # same store and keeps its own budget (theory_cap), so its channels do not count here.
+  # and a message from the person is not a turn the team spent. Other guilds write in the same
+  # store and keep their own budgets, so their channels do not count here.
   local cap said=0 humans_json
   cap=$(roster_value turn_cap); cap=${cap:-24}
   humans_json=$(printf '%s\n' $human_roles | jq -R . | jq -sc .)
@@ -723,7 +723,7 @@ due() { # CHANNEL: exit 1 with the reason when a turn may not start now
       jq -Rc --arg day "$(date -u +%F)" --argjson humans "$humans_json" 'fromjson? // empty
         | select(.kind == "say" or .kind == "ask")
         | select(.at | startswith($day))
-        | select((.channel | test("^(research|theory-)") | not))
+        | select((.channel | test("^(research|theory-|design-)") | not))
         | select(.role as $r | $humans | index($r) | not)' |
       grep -c '^' || true)
     said=${said:-0}
@@ -748,9 +748,10 @@ tick() {
   fi
   # The research team writes its channels in this same directory. A theory update is not work of
   # the dev team: it must not pace it, and it must not sit on top of a question waiting here.
+  # A guild owns a channel prefix: `research`, `theory-`, and `design-` for the design guild.
   local dev=() f
   for f in ${files[@]+"${files[@]}"}; do
-    case ${f##*/} in research.jsonl|theory-*.jsonl) continue ;; esac
+    case ${f##*/} in research.jsonl|theory-*.jsonl|design-*.jsonl) continue ;; esac
     dev+=("$f")
   done
   if ((${#dev[@]})); then files=("${dev[@]}"); fi

@@ -13,16 +13,26 @@ function anchor(tok) {
   return h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, label);
 }
 
+// A remote image stays text: loading one would tell its writer the reader's IP. Only our own
+// artifacts folder is served, and a parenthesis still ends the url (see inline).
+function image(tok) {
+  const md = /^!\[([^\]]*)\]\((\/team\/artifacts\/[^)\s]+)\)$/.exec(tok);
+  if (!md) return null;
+  return h("img", { src: md[2], alt: md[1], class: "md-img", loading: "lazy" });
+}
+
 function inline(text) {
   const out = [];
   // shortcut: a parenthesis ends a bare URL, so a link that holds one is cut there; the channel
   // links to GitHub, whose URLs never do.
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s`<>()]*[^\s`<>().,;:!?]|[\w.-]+\/[\w.-]+#\d+)/g;
+  const re = /(!\[[^\]]*\]\([^)\s]+\)|`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s`<>()]*[^\s`<>().,;:!?]|[\w.-]+\/[\w.-]+#\d+)/g;
   let last = 0;
   for (const m of text.matchAll(re)) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const tok = m[0];
-    if (tok.startsWith("`")) out.push(h("code", {}, tok.slice(1, -1)));
+    // Only our own folder loads; any other image stays text. A parenthesis ends the url.
+    if (tok.startsWith("![")) out.push(image(tok) ?? tok);
+    else if (tok.startsWith("`")) out.push(h("code", {}, tok.slice(1, -1)));
     else if (tok.startsWith("**")) out.push(h("strong", {}, tok.slice(2, -2)));
     else out.push(anchor(tok) ?? tok);
     last = m.index + tok.length;

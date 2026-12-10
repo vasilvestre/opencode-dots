@@ -336,6 +336,46 @@ When you write in the channel, the next turn answers you instead of taking the a
 - `team: nothing on the agenda` when no open item needs a person: the turn costs nothing.
 - `team topic: expected OWNER/REPO#N` when a pinned topic is not a pull request or an issue.
 
+## A guild of its own
+
+A guild is a team with its own roster and its own prompt, kept in its own frame directory. A turn
+runs in a guild by naming that frame:
+
+```bash
+bin/run team-turn frame=1arrt channel=design-core role=ui repo=vasilvestre/1arrt why="the PO asks" --follow
+```
+
+The frame sits in `~/.config/dots/frames/<name>/` and holds `team.yaml` and
+`prompts/team-turn.md`, the same two files as the default frame. Entering the name exports
+`DOTS_FRAME` for every `bin/team` call of the turn, so the gate, the roster hash and the message
+all use the same policy.
+
+A guild owns a channel prefix: `design-` for the design guild, `research` and `theory-` for the
+research team. `bin/team tick` never lets another guild's channel set the pace of the dev team,
+and `bin/team due` does not count those channels against the day cap.
+
+Nothing else changes: one store, one dashboard, one queue. A guild is a policy, not a process.
+
+## A design turn draws its screen
+
+A role can draw a mockup instead of describing one. It writes `mock/<screen>.html` in its own
+turn directory, self-contained, and the HTML step `render` photographs each file with Chrome
+headless at 1440x900. The PNGs land in `state/team/artifacts/<channel>/<role>/`, and the posted
+message carries them:
+
+```markdown
+![library-empty](/team/artifacts/design-core/ui/library-empty.png)
+```
+
+The dashboard serves that folder to the owner alone. The markdown reader accepts an image only
+from `/team/artifacts/`: a remote image in a message would tell its author when you read it. With
+no browser on the machine, no image is produced and the message says so instead of showing
+nothing.
+
+A mockup answers three questions, and the seat that draws it answers them in the body: what the
+eye reads first, which device it targets, and what the empty, loading and failing states look
+like. A screen that exists only in its happy state is not a screen.
+
 ## The research team
 
 A second roster watches the first and tries to break the explanations it gives for its own
