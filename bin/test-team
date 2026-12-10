@@ -243,6 +243,11 @@ if team due >/dev/null 2>&1; then ko "due refuses above the cap"; else ok "due r
 mv "$work/team.yaml.bak" "$work/team.yaml"
 team due >/dev/null 2>&1 && ok "due allows under the cap" || ko "due allows under the cap"
 grep -q 'team" due' "$root/workflows/team-turn.yaml" && ok "the turn runs the gate first" || ko "the turn runs the gate first"
+# A guild is a frame the run names, and a design turn draws instead of describing: the mock must be
+# rendered by a browser and attached before the message is posted, or the role can only talk.
+grep -q 'name: frame' "$root/workflows/team-turn.yaml" && ok "a turn can name a guild frame" || ko "a turn can name a guild frame"
+grep -q '^  render:' "$root/workflows/team-turn.yaml" && ok "a turn renders its mockups" || ko "a turn renders its mockups"
+grep -q 'images.md' "$root/workflows/team-turn.yaml" && ok "a rendered mockup reaches the message" || ko "a rendered mockup reaches the message"
 # Memory is useless if the tools never reach the turn: the workflow must grant them and the
 # agent must allow them, since a run nobody watches cannot answer a permission prompt.
 grep -q 'tower_memory_remember' "$root/workflows/team-turn.yaml" && ok "a turn receives the memory tools" || ko "a turn receives the memory tools"

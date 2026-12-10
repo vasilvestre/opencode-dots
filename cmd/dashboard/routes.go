@@ -70,6 +70,33 @@ func routes(d *dash, ui string, proxy *httputil.ReverseProxy) *http.ServeMux {
 	// A role's draft of the team prompt: the owner reads the diff and decides.
 	mux.HandleFunc("/api/team/prompts", d.ownerOnly(d.teamPrompts))
 	d.ownerWrite(mux, "/api/team/prompts/apply", "", d.teamPromptApply)
+	// The team's images (docs/team.md): a message links to one as /team/artifacts/<channel>/<role>/<name>.png.
+	// Owner only, images only, and no listing: a directory or any other suffix is a 404.
+	artifactsDir := http.Dir(filepath.Join(d.state, "team", "artifacts"))
+	artifacts := http.StripPrefix("/team/artifacts/", http.FileServer(artifactsDir))
+	mux.HandleFunc("/team/artifacts/", d.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/team/artifacts/")
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".png", ".jpg", ".jpeg", ".webp", ".svg":
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		// A directory has no extension, and a path ending in "/" names one: both answer 404.
+		f, err := artifactsDir.Open(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		info, statErr := f.Stat()
+		f.Close()
+		if statErr != nil || info.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=60")
+		artifacts.ServeHTTP(w, r)
+	}))
 	mux.HandleFunc("/api/memory", scoped(d, d.tendMemory, repoField))
 	mux.HandleFunc("/api/files", d.ownerOnly(d.files))
 	d.ownerWrite(mux, "/api/models", "model-presets", d.models)

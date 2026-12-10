@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Remove a run directory, a worktree or a lock that lives under STATE_DIR.
+#
+# A container the agent launches in a worktree can run as root and leave a file
+# this user may not delete. `rm -rf` then fails, and the run dies on its own
+# housekeeping rather than on its work. This script deletes when it can and
+# renames the directory into $STATE_DIR/junk when it cannot, so the caller
+# recreates the directory and carries on.
+#
+#   bin/wipe PATH      PATH: the directory to drop
+#
+# The fallback is a rename inside STATE_DIR, so it works on any leftover;
+# a path in another filesystem, or one whose parent is not writable, still fails.
+set -euo pipefail
+
+[ $# -eq 1 ] || { echo "usage: bin/wipe PATH" >&2; exit 2; }
+path=$1
+[ -e "$path" ] || exit 0
+
+if rm -rf "$path" 2>/dev/null; then exit 0; fi
+
+junk=${STATE_DIR:-/state}/junk
+mkdir -p "$junk"
+# One name per run: two runs can wipe the same basename in the same second.
+target=$junk/$(basename "$path")-$(date +%s)-$$
+mv "$path" "$target"
+echo "wipe: $path kept in $target, a file there is not ours to delete" >&2

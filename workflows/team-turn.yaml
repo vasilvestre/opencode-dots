@@ -56,6 +56,15 @@ inputs:
     description: the facts that put the item on top, as bin/team agenda prints them
     validation:
       pattern: '^[A-Za-z0-9 ,:._/#()-]*$'
+  # A guild is a frame under ~/.config/dots/frames holding its own roster and prompt.
+  # The dot itself has no frame of its own, so an empty value keeps the checkout roster.
+  - name: frame
+    type: string
+    required: false
+    default: ""
+    description: the frame name of the guild this turn belongs to
+    validation:
+      pattern: '^(|[a-z0-9][a-z0-9-]{0,20})$'
 
 states:
   initial: gate
@@ -65,6 +74,7 @@ states:
   gate:
     type: step
     command: |
+      if [ -n "{{.inputs.frame}}" ]; then export DOTS_FRAME="${XDG_CONFIG_HOME:-$HOME/.config}/dots/frames/{{.inputs.frame}}"; fi
       "${DOTS_HOME:-/work}/bin/team" due "{{.inputs.channel}}"
     timeout: 30
     on_success: pick_model
@@ -85,6 +95,7 @@ states:
     type: step
     command: |
       set -eu
+      if [ -n "{{.inputs.frame}}" ]; then export DOTS_FRAME="${XDG_CONFIG_HOME:-$HOME/.config}/dots/frames/{{.inputs.frame}}"; fi
       d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
       item='{{.inputs.item}}'
       # Two turns of one role share this directory, and a second run used to wipe the first one's
@@ -103,7 +114,7 @@ states:
         mkdir -p "${STATE_DIR:-/state}/team/lost"
         cp "$d/say.md" "${STATE_DIR:-/state}/team/lost/$(date -u +%FT%TZ).{{.inputs.channel}}.{{.inputs.role}}.md" || :
       fi
-      rm -rf "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"
       mkdir -p "$d"
       "${DOTS_HOME:-/work}/bin/team" tail --channel "{{.inputs.channel}}" --last 40 --json > "$d/history.jsonl"
       # The message this turn answers. A scheduled turn answers nobody: only an open question
@@ -130,6 +141,9 @@ states:
       # Every workflow this pack offers, so a role can name one the roster does not allow yet
       # instead of guessing what exists.
       ls "${DOTS_HOME:-/work}/workflows" 2>/dev/null | sed 's/\.yaml$//' > "$d/workflows.txt" || :
+      # The dot's own runs, so a role can see a workflow that died instead of guessing it.
+      "${DOTS_HOME:-/work}/bin/dots" runs --state "${STATE_DIR:-/state}" --limit 20 \
+        > "$d/runs.txt" 2>/dev/null || :
       # A pull request is judged on its diff, not on the title the agenda ranked.
       case '{{.inputs.item}}' in
         *'#'*)
@@ -209,6 +223,43 @@ states:
     command: |
       "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" team-turn "speak / {{.inputs.role}}" "{{.states.pick_model.Output}}" opencode "{{.awf.prompts_dir}}/team-turn.md"
     timeout: 30
+    on_success: render
+    on_failure: render
+
+  # A design role writes an HTML mock instead of describing a screen: a person validates a
+  # picture. The picture is the file the role wrote, rendered by a browser, so the diff and the
+  # picture cannot disagree. No mock in the turn means no image, and the step does nothing.
+  render:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
+      : > "$d/images.md"
+      [ -d "$d/mock" ] || exit 0
+      art=${STATE_DIR:-/state}/team/artifacts/{{.inputs.channel}}/{{.inputs.role}}
+      mkdir -p "$art"
+      if ! command -v google-chrome >/dev/null 2>&1; then
+        echo "The mocks were not rendered: google-chrome is not installed here." >> "$d/images.md"
+        exit 0
+      fi
+      for f in "$d"/mock/*.html; do
+        [ -f "$f" ] || continue
+        name=$(basename "$f" .html)
+        case $name in
+          *[!A-Za-z0-9_-]*)
+            echo "team-turn: skipping $name, a mock is named with letters, digits, _ or -" >&2
+            continue
+            ;;
+        esac
+        if google-chrome --headless --disable-gpu --hide-scrollbars \
+             --window-size="${MOCK_W:-1440,900}" --screenshot="$art/$name.png" "file://$f" >/dev/null 2>&1; then
+          printf '![%s](/team/artifacts/{{.inputs.channel}}/{{.inputs.role}}/%s.png)\n\n' "$name" "$name" >> "$d/images.md"
+        else
+          echo "team-turn: the mock $name did not render" >&2
+        fi
+      done
+      printf 'rendered %s image(s)\n' "$(find "$art" -name '*.png' | wc -l)"
+    timeout: 180
     on_success: record
     on_failure: record
 
@@ -217,6 +268,7 @@ states:
     type: step
     command: |
       set -eu
+      if [ -n "{{.inputs.frame}}" ]; then export DOTS_FRAME="${XDG_CONFIG_HOME:-$HOME/.config}/dots/frames/{{.inputs.frame}}"; fi
       # The lease dies with this step: a refused message used to leave one behind for half an
       # hour, and the next turn of the same role then refused to start.
       trap 'rm -f "${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"' EXIT
@@ -274,6 +326,10 @@ states:
           printf '\nThe checkout changed while this turn ran. Another writer, not necessarily this turn:\n'
           sed 's/^/- /' "$d/tree.changed"
         } >> "$d/body.md"
+      fi
+      # The picture the role drew, as a link the page renders.
+      if [ -s "$d/images.md" ]; then
+        { printf '\n'; cat "$d/images.md"; } >> "$d/body.md"
       fi
       "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
         --kind "$kind" --subject "$subject" --to "$to" --reply-to "$parent" --file "$d/body.md"
