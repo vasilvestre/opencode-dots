@@ -7,19 +7,32 @@
 #   bin/repo-move forget OWNER/REPO          on the old dot: delete them once the repository left
 #
 # The archive holds tend/<repo> and fix/<repo> without the checkouts (work/), and the review and reply
-# folders whose `repo` file names the repository. Folders made before review-pr and reply-pr wrote that
-# file have none: they neither move nor get forgotten, and age out through bin/prune-state. Order: export, set `dot:` on both servers and run `make repos`, import on the
-# new dot, then forget on the old one. forget refuses while the old dot still acts on the repository
-# or holds unreleased work for it.
+# folders that belong to the repository: a `repo` file names it, or its metadata url names the repository
+# and the pull request number. A folder without either stays here and ages out through bin/prune-state.
+# Order: export, set `dot:` on both servers and run `make repos`, import on the new dot, then forget on
+# the old one. forget refuses while the old dot still acts on the repository or holds unreleased work.
 set -euo pipefail
 state=${STATE_DIR:-$(cd "$(dirname "$0")/.." && pwd)/state}
 root=$(cd "$(dirname "$0")/.." && pwd)
-# run folders (reviews/pr<N>-<sha>, replies/pr<N>) that name repository $1 in their `repo` file
-runs() { local f; for f in "$state"/reviews/pr*-*/repo "$state"/replies/pr*/repo; do
-  [ -f "$f" ] && [ "$(head -1 "$f")" = "$1" ] && { f=${f%/repo}; echo "${f#"$state"/}"; }; done; return 0; }
+# run folders (reviews/pr<N>-<sha>, replies/pr<N>) that belong to repository $1: a `repo` file names it,
+# or its metadata url names this repository and the pull request number. A folder with no url in its
+# metadata stays. No GitHub call: the url already settles both the repository and the pull request.
+runs() { local f n meta url; for f in "$state"/reviews/pr*-* "$state"/replies/pr*; do
+  [ -d "$f" ] || continue
+  if [ -f "$f/repo" ]; then [ "$(head -1 "$f/repo")" = "$1" ] && echo "${f#"$state"/}"
+  else
+    n=${f##*/pr}; n=${n%%-*}; case $n in ''|*[!0-9]*) continue ;; esac
+    case $f in "$state"/reviews/*) meta=$f/meta.json ;; *) meta=$f/pr.json ;; esac
+    # A pull request number repeats across repositories: without a url naming this repository
+    # in the metadata, the folder cannot be claimed. With it, the folder belongs to $1.
+    [ -f "$meta" ] || continue
+    url="\"url\":\"https://github.com/$1/pull/$n\""
+    if grep -Fq -- "$url" "$meta"; then echo "${f#"$state"/}"; fi
+  fi
+done; return 0; }
 valid() { [[ $1 =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && $1 != *..* ]]; }
 die() { echo "repo-move: $*" >&2; exit 1; }
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 cmd=${1:-}; shift || usage
 case $cmd in
