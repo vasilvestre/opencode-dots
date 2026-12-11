@@ -5,6 +5,9 @@ After=network-online.target
 
 [Service]
 EnvironmentFile=%h/projects/perso/opencode-dots/.env
+# A ticket run writes its answer back through bin/jira-note, which reads these from the
+# environment: without this file the note fails and the step hides it.
+EnvironmentFile=-%h/.config/dots/jira.env
 # Workflow steps default to /state, which only exists in the image.
 Environment=STATE_DIR=%h/projects/perso/opencode-dots/state
 # Where the workflow steps find bin/workspace, for the inbox a pass folds.
@@ -16,6 +19,9 @@ Environment=TOWER_WORKSPACE=%h/projects/perso/opencode-dots
 Environment=PATH=%h/projects/perso/opencode-dots/bin/shim:%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
 # The shared opencode server loads agents from the working directory.
 ExecStartPre=/bin/sh -c 'mkdir -p .opencode/agents && ln -sf ../../../agent/agents/dots-worker.md .opencode/agents/dots-worker.md'
+# Tower 0.1.8 exposes the base tools alone until the workspace holds an [extensions] section, so the
+# memory tools never reach a turn without this file. It is gitignored runtime state, recreated here.
+ExecStartPre=/bin/sh -c 'mkdir -p %h/projects/perso/opencode-dots/.tower && [ -f %h/projects/perso/opencode-dots/.tower/config.toml ] || printf "[extensions]\ndisabled = []\n" > %h/projects/perso/opencode-dots/.tower/config.toml'
 WorkingDirectory=%h/projects/perso/opencode-dots/state
 ExecStart=/usr/local/bin/awf serve
 Restart=always
