@@ -271,6 +271,11 @@ grep -q 'images.md' "$root/workflows/team-turn.yaml" && ok "a rendered mockup re
 # Memory is useless if the tools never reach the turn: the workflow must grant them and the
 # agent must allow them, since a run nobody watches cannot answer a permission prompt.
 grep -q 'tower_memory_remember' "$root/workflows/team-turn.yaml" && ok "a turn receives the memory tools" || ko "a turn receives the memory tools"
+# The client defers every MCP server, so the tools exist only after a call the workflow must grant
+# and the agent must be allowed to make.
+grep -q 'mcp_enable' "$root/workflows/team-turn.yaml" && ok "a turn may connect the deferred memory" || ko "a turn may connect the deferred memory"
+grep -q 'action: mcp_enable' "$root/agent/agents/dots-worker.md" && ok "the agent may connect a deferred server" || ko "the agent may connect a deferred server"
+grep -q 'mcp_enable' "$root/prompts/team-turn.md" && ok "the prompt says the server starts disconnected" || ko "the prompt says the server starts disconnected"
 grep -q 'tower_tower_memory_remember' "$root/agent/agents/dots-worker.md" && ok "the agent may write memory without a prompt" || ko "the agent may write memory without a prompt"
 grep -q 'tower_memory_remember' "$root/prompts/team-turn.md" && ok "the prompt tells a role to keep facts" || ko "the prompt tells a role to keep facts"
 
