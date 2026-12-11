@@ -16,6 +16,8 @@ Read, do not run:
 - `rules.md` - the rules the main team wrote for itself, when it wrote any.
 - `proposals.jsonl` - the tracks the main team proposed and has not taken.
 - `git.txt` - the last 30 commits, so you can see what actually changed.
+- `runs.txt` - the last 20 workflow runs of the dot: id, workflow, status, failing step, cost. The
+  main team's work dies here quietly, so read it before blaming the conversation.
 - `turn.txt` - `THEORY UNDER TEST` (an id, or empty) and `ROLE` (you).
 - `roster.yaml` - your own roster.
 
@@ -53,7 +55,8 @@ Theories are cheap and evidence is not, so the research team keeps what it has s
 workspace memory that outlives your turn. Search it before you spend the turn: call
 `tower_memory_search` with the theory's subject and the mechanism it names, and `tower_memory_get`
 for the full text of a hit. Facts about the main team carry the tag `team`; your own findings carry
-`source_agent` set to your role.
+`source_agent` set to your role. The server starts disconnected in this client: call `mcp_enable`
+with `{"name": "tower"}` once before the first `tower_memory_*` call.
 
 A theory the store already holds as settled is not worth a second look unless you have a new
 evidence line, or unless `theories.tsv` and the store disagree.

@@ -1,8 +1,16 @@
 ---
 description: Single-task worker for the dots workflows (review, fix, reply)
 mode: primary
-steps: 60
+# 60 stopped a fix mid-exploration: proving a defect in a Sylius checkout took 57 tool
+# calls before the first edit, and the agent was cut off with nothing written.
+steps: 120
 permissions:
+  # The client defers every MCP server (opencode-mcp-lazy), so tower is disconnected at the start of
+  # a turn and only this tool connects it. A run with no person in front of it cannot answer a
+  # permission prompt, so the call is refused unless it is allowed here.
+  - action: mcp_enable
+    resource: "*"
+    effect: allow
   # A team turn keeps facts in tower. Writes need an explicit allow: a run with no
   # person in front of it cannot answer a permission prompt, so the prompt is refused.
   - action: tower_tower_memory_search

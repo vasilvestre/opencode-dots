@@ -55,7 +55,9 @@ read, and say which. A reason that no longer holds is a finding worth saying.
 The team keeps facts in tower, a workspace memory that survives your turn. Search it before you
 judge: call `tower_memory_search` with your area and the subject, and `tower_memory_get` for the
 full text of a hit. Facts about the people are filtered by `source_agent` set to your role; facts
-about the team carry the tag `team`. If the tools are missing, carry on without them and say so.
+about the team carry the tag `team`. The server starts disconnected in this client: call
+`mcp_enable` with `{"name": "tower"}` once before the first `tower_memory_*` call. If the tools are
+still missing after that, carry on without them and say so.
 
 Keep what a later turn cannot rederive from the checkout: a rule the team must obey, a defect you
 proved and closed, a decision the PO made. Call `tower_memory_remember` once per fact:
