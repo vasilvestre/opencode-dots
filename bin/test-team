@@ -64,6 +64,17 @@ team say --channel drain --role lead --kind say --subject acme/webapp#7 "talk on
 out=$(team agenda)
 [ -n "$out" ] && ok "a say is not an action" || ko "a say is not an action"
 
+# A question to the person stays pending until a verdict answers it, so a channel cannot produce work
+# and leave its decisions open (theory 15 of the research log).
+team say --channel asks --role back --kind ask --to po "which repository first?" >/dev/null
+team pending --channel asks | grep -q 'which repository first' && ok "an ask waits for its verdict" || ko "an ask waits for its verdict"
+qid=$(team pending --channel asks | cut -f4)
+team say --channel asks --role po --kind verdict --reply-to "$qid" "the first one" >/dev/null
+[ -z "$(team pending --channel asks)" ] && ok "a verdict closes the ask" || ko "a verdict closes the ask"
+# A question the person asks is not one they owe an answer to: only a role's ask waits on them.
+team say --channel asks --role po --kind ask --to back "and the second one?" >/dev/null
+team pending --channel asks | grep -q 'and the second one' && ko "an ask from the person is not pending" || ok "an ask from the person is not pending"
+
 # A PROPOSE line becomes a proposal, and the list reads back.
 team propose --channel drain --role front --body "the page should show the agenda" >/dev/null
 team proposals | grep -q 'the page should show the agenda' && ok "a proposal is kept" || ko "a proposal is kept"

@@ -12,6 +12,7 @@
 #   bin/team act ROLE FILE          start the one action the role is allowed to take
 #   bin/team may-act ROLE WORKFLOW  exit 0 when the roster lets that role start it
 #   bin/team due [CHANNEL]          exit 1 when the roster forbids a turn now (hours, cap, pause)
+#   bin/team pending [--channel C]  the asks no verdict answers yet: what waits for a person
 #   bin/team tick [CHANNEL]         start one turn on the top agenda item, if one is due
 #   bin/team propose --role R [--subject S] --file F | --body TEXT   a track the team could take
 #   bin/team proposals              every proposal, newest last
@@ -46,7 +47,7 @@ dir=$state/team
 pfile=$dir/proposals/proposals.jsonl
 
 usage() {
-  sed -n '2,20s/^# \{0,1\}//p' "$0"
+  sed -n '2,21s/^# \{0,1\}//p' "$0"
 }
 
 default_channel() { awk '/^channel:/{print $2; exit}' "$roster" 2>/dev/null; }
@@ -732,6 +733,36 @@ due() { # CHANNEL: exit 1 with the reason when a turn may not start now
   return 0
 }
 
+# An ask nobody answered with a verdict is a decision still open. Theory 15 of the research log
+# measured the cost in design-core: two mockups, two questions, no verdict, so the channel produced
+# artifacts and closed nothing. A verdict answers an ask by naming its id in reply_to.
+pending() { # [--channel C]
+  local channel=
+  while (($#)); do
+    case $1 in
+      --channel) channel=${2:?team pending: --channel needs a name}; shift 2 ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "team pending: unexpected $1" >&2; exit 2 ;;
+    esac
+  done
+  local files=()
+  shopt -s nullglob
+  if [ -n "$channel" ]; then files=("$dir/$channel.jsonl"); else files=("$dir"/*.jsonl); fi
+  shopt -u nullglob
+  ((${#files[@]})) || return 0
+  # A question the person asked is not one they owe an answer to: only a role's ask waits.
+  local humans_json
+  humans_json=$(roster_roles | awk -F'\t' '$4 == "1" { print $1 }' | jq -R . | jq -sc .)
+  cat "${files[@]}" 2>/dev/null | jq -Rc 'fromjson? // empty' | jq -rs --arg ch "$channel" --argjson humans "$humans_json" '
+    ([.[] | select(.kind == "verdict") | .reply_to // ""] | map(select(. != "")) | unique) as $closed
+    | [ .[] | select(.kind == "ask" and (.id // "") != "")
+          | select(.id as $i | ($closed | index($i)) == null)
+          | select(.role as $r | $humans | index($r) | not)
+          | select($ch == "" or .channel == $ch)
+          | [.at, .channel, .role, .id, (.body | split("\n")[0])] | @tsv ]
+    | .[]' -r
+}
+
 tick() {
   # One channel name forces single-channel mode: the tick reads and writes only that one.
   # Without it the team runs per subject, and the newest message of any channel sets the pace.
@@ -943,6 +974,7 @@ case $cmd in
   act) act_ "$@" ;;
   may-act) may_act "${1:?team may-act: needs a role}" "${2:?team may-act: needs a workflow}" && echo yes ;;
   due) due "${1:-}" ;;
+  pending) pending "$@" ;;
   tick) tick "$@" ;;
   channels) channels ;;
   roster-path) roster_path ;;

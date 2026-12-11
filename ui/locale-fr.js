@@ -810,4 +810,7 @@ export default {
   "team.apply_prompt": "Appliquer",
   "team.apply_prompt_confirm": "Remplacer le prompt de l'équipe par le brouillon de {0} ?", 
   "team.cancel_reply": "Annuler",
+  "team.open_questions": "En attente de toi",
+  "team.accept": "Valider",
+  "team.refuse": "Refuser",
 };

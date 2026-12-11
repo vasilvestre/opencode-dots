@@ -43,6 +43,9 @@ export function mountTeam(el) {
   // The drafts a role wrote for the prompt that drives it. The owner reads the diff here and
   // decides: a role never rewrites what governs it without a person saying yes.
   const drafts = h("section", { class: "tc-drafts" });
+  // A question waits here until a verdict answers it: a channel that draws screens and never closes a
+  // decision produces artifacts and no progress (theory 15 of the research log).
+  const asks = h("section", { class: "tc-asks" });
   let period = "today";
   let day = "";
   let roster = { members: [], team: "", channel: "core" };
@@ -81,7 +84,7 @@ export function mountTeam(el) {
     people,
     drafts,
     h("div", { class: "tc-body" }, side,
-      h("section", { class: "tc-main" }, out,
+      h("section", { class: "tc-main" }, asks, out,
         h("div", { class: "tc-compose" }, h("div", { class: "tc-compose-input" }, replyChip, text), h("div", { class: "tc-compose-bar" }, kindSel, send))))));
 
   function range() {
@@ -105,6 +108,7 @@ export function mountTeam(el) {
     for (const m of msgs) counts[m.channel] = (counts[m.channel] || 0) + 1;
     paintPeople();
     paintSide();
+    paintAsks();
     const last = msgs.length ? (msgs[msgs.length - 1].id || msgs[msgs.length - 1].at) : "";
     const next = `${msgs.length}|${last}|${channel}`;
     if (!first && next === sig) return;
@@ -221,6 +225,30 @@ export function mountTeam(el) {
     n.scrollIntoView({ block: "center", behavior: "smooth" });
     n.classList.add("flash");
     setTimeout(() => n.classList.remove("flash"), 1400);
+  }
+
+  // The asks nobody has answered with a verdict, newest last. Answering one is one click, and the
+  // verdict names the message it answers, so the answer is a reply and not a new subject.
+  function paintAsks() {
+    const closed = new Set(msgs.map((m) => m.reply_to).filter(Boolean));
+    const humans = new Set((roster.members || []).filter((x) => x.human).map((x) => x.role));
+    const list = msgs
+      .filter((m) => m.kind === "ask" && m.id && !humans.has(m.role) && !closed.has(m.id) && (!channel || m.channel === channel))
+      .slice(-3)
+      .reverse();
+    if (!list.length) { mount(asks); return; }
+    const verdict = (m, yes) => postJSON("/api/team/say", {
+      channel: m.channel, role: "po", kind: "verdict",
+      body: yes ? t("team.accept") : t("team.refuse"), reply_to: m.id,
+    }).then(() => getJSON(url()).then((r) => ingest(r, true)))
+      .catch((err) => mount(asks, failed(err.message, paintAsks)));
+    mount(asks,
+      h("h2", {}, t("team.open_questions")),
+      list.map((m) => h("div", { class: "tc-ask" },
+        h("div", { class: "tc-ask-text" }, h("b", {}, m.role), ` # ${m.channel} `, m.body.split("\n")[0].slice(0, 180)),
+        h("div", { class: "row" },
+          h("button", { class: "primary", onclick: () => verdict(m, true) }, t("team.accept")),
+          h("button", { onclick: () => verdict(m, false) }, t("team.refuse"))))));
   }
 
   function paint(forceBottom) {

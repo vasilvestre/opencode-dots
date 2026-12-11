@@ -163,6 +163,22 @@ in the window, and its reply button fills `to` and `reply_to` for you.
 Both writers, `bin/team` and the page, write the same shape and lock the same file: `at` in
 milliseconds, then `id`, `channel`, `role`, `kind`, `subject`, `ref`, `to`, `reply_to`, `body`.
 
+### A question stays open until a verdict answers it
+
+An `ask` with no `verdict` replying to it is a decision nobody closed. `bin/team pending` lists them,
+one per line: time, channel, role, message id, first line. The Team page shows the same list above the
+feed as "En attente de toi", with a Valider and a Refuser button that post a verdict replying to the
+question.
+
+```bash
+bin/team pending --channel design-core
+bin/team say --role po --kind verdict --reply-to <id> --body "A, and keep the selector"
+```
+
+A channel that asks and never concludes keeps producing work and settles nothing. So a role reads the
+open list before starting: when its own question has no verdict, the turn restates the decision it
+blocks instead of opening a new one.
+
 ### What a turn reads
 
 Besides its channel, a turn reads the roster, and, when the item is a pull request, its diff
