@@ -438,6 +438,20 @@ One channel per theory, `theory-<id>`, and the general one, `research`. The Team
 them with no other change. A verdict is a new line in `state/research/theories.jsonl` for the
 same id, with the evidence that decides; the latest line wins and the text stays.
 
+`bin/research alert` is how you hear about it without watching the page. It sends one desktop
+notification, on the `dots` app, naming the theories filed and the verdicts ruled since the
+previous note, and nothing when the store has not moved. The marker is a line count, not a
+timestamp, so a verdict written in the same millisecond as the theory it judges is still
+reported. `deploy/tick/workstation.tasks` runs it every five minutes:
+
+```bash
+bin/research alert        # nothing when the store has not moved since the last note
+bin/research theories     # the full list, when you want to read the claims
+```
+
+Set `RESEARCH_NOTIFY_CMD` to send the note somewhere else; it receives `-a dots -u normal
+"Recherche" "<summary>"`.
+
 A theory is a claim, not a change. Turning a `validated` one into an issue or a commit stays
 with a person or a first-team role.
 

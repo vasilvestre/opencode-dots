@@ -80,6 +80,18 @@ case $out in
   *) ko "tick respects the day cap ($out)" ;;
 esac
 
+# The person is told once, not on every tick: the first alert only remembers where the store stands.
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> %s/notes\n' "$work" >"$work/notify"
+chmod +x "$work/notify"
+export RESEARCH_NOTIFY_CMD=$work/notify
+research alert
+[ -s "$work/notes" ] && ko "the first alert is silent" || ok "the first alert is silent"
+research verdict 2 validated "a line the last alert never saw" >/dev/null 2>&1 || research theory tester "claim two" >/dev/null
+research alert
+[ -s "$work/notes" ] && ok "an alert reports what arrived since the last one" || ko "an alert reports what arrived since the last one"
+research alert
+[ "$(wc -l <"$work/notes")" = 1 ] && ok "an alert does not repeat itself" || ko "an alert does not repeat itself"
+
 # A research turn that cannot reach the memory tools wastes the turn it was given.
 grep -q 'tower_memory_remember' "$root/workflows/research-turn.yaml" && ok "a research turn receives the memory tools" || ko "a research turn receives the memory tools"
 grep -q 'tower_memory_remember' "$root/prompts/research-turn.md" && ok "the research prompt tells a role to keep what it settles" || ko "the research prompt tells a role to keep what it settles"
