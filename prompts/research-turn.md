@@ -56,7 +56,8 @@ workspace memory that outlives your turn. Search it before you spend the turn: c
 `tower_memory_search` with the theory's subject and the mechanism it names, and `tower_memory_get`
 for the full text of a hit. Facts about the main team carry the tag `team`; your own findings carry
 `source_agent` set to your role. The server starts disconnected in this client: call `mcp_enable`
-with `{"name": "tower"}` once before the first `tower_memory_*` call.
+with `{"name": "tower"}` once before the first `tower_memory_*` call. If the tools are still missing
+after that, carry on without them and say so: the store is a convenience, not a source of truth.
 
 A theory the store already holds as settled is not worth a second look unless you have a new
 evidence line, or unless `theories.tsv` and the store disagree.
