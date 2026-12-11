@@ -266,19 +266,26 @@ the checkout: a rule, a defect proved and closed, a decision you made.
 tower status    # the daemon, its workspace, how many files it indexed
 ```
 
-Three settings make it work, all tracked in this repository:
+Four settings make it work:
 
 - `workflows/team-turn.yaml` lists the memory tools in `allowed_tools`, or the turn never receives
-  them.
-- `agent/agents/dots-worker.md` allows them in `permissions`. A run with nobody in front of it
-  cannot answer a permission prompt, so without that block every write comes back
-  `permission.rejected`.
-- `systemd/dots-awf.service` and `systemd/dots-opencode.service` pin `TOWER_WORKSPACE` to the
-  checkout, so every role and both teams read one store.
+  them, and lists `mcp_enable` too, because the client defers every MCP server at startup.
+- `agent/agents/dots-worker.md` names them in `permissions`. The base policy already allows them, so
+  the block is intent rather than rescue, but it is where a reader looks first.
+- `systemd/dots-awf.service` pins `TOWER_WORKSPACE` to the checkout and creates
+  `.tower/config.toml` before the daemon starts. Tower 0.1.8 serves its 14 base tools alone when that
+  file is absent, which looks exactly like a memory that has nothing in it. The file is gitignored
+  runtime state, so the unit recreates it on every machine.
+- `.env` holds `DOTS_OPENCODE_STANDALONE=1`. Without it the run borrows the shared opencode server,
+  which keeps the workspace of the shell it started from, usually `$HOME`, and tower refuses to
+  prepare there: the memory tools never reach the role.
 
-`.env` holds `DOTS_OPENCODE_STANDALONE=1`. Without it the run borrows the shared opencode server,
-which keeps the workspace of the shell it started from, usually `$HOME`, and tower refuses to
-prepare there: the memory tools never reach the role.
+To check it by hand, without spending a turn:
+
+```bash
+printf '[extensions]\ndisabled = []\n' > .tower/config.toml
+tower mcp   # then tools/list: 28 tools, seven of them tower_memory_*
+```
 
 `rules.md` stays what it was: the rules you ratified with `bin/team remember`. Memory holds what no
 file says. The Team page shows the channel, not the memory.
