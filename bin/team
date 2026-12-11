@@ -866,12 +866,14 @@ tick() {
   fi
   [ -n "$role" ] || { echo "team: no speaking role in team.yaml"; return 0; }
   mkdir -p "$dir"
-  printf '%s\n' "$role" >"$dir/$channel.last"
   if [ "${TEAM_DRY_RUN:-}" = 1 ]; then
     printf 'would run: team-turn channel=%s role=%s repo=%s item=%s why=%s\n' \
       "$channel" "$role" "$repo" "$subject" "$why"
     return 0
   fi
+  # Written only for a turn that starts: the file is both the speaking order and the cadence clock,
+  # so a dry run that wrote it would make the next real tick wait for a turn that never happened.
+  printf '%s\n' "$role" >"$dir/$channel.last"
   # A proposal has no repository, and `bin/run` refuses an empty one: name the input only when
   # there is something to name.
   local a=(channel="$channel" role="$role")

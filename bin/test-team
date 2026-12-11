@@ -210,6 +210,15 @@ case $out in
 esac
 team say --channel answered --role po --kind ask "thanks" >/dev/null
 
+# A dry run starts nothing, so it must not move the speaking order or the cadence clock that reads it:
+# two dry ticks on one channel name the same role (theory 11 of the research log).
+rm -f "$STATE_DIR/team/answered.last"
+a=$(team tick answered)
+b=$(team tick answered)
+case $a in
+  *"would run:"*) [ "$a" = "$b" ] && ok "a dry run does not move the turn clock" || ko "a dry run does not move the turn clock" ;;
+  *) ko "a dry run does not move the turn clock ($a)" ;;
+esac
 # With nothing from GitHub, the team takes one of its own proposals: a named track is work.
 echo '[]' >"$work/empty.json"
 out=$(TEAM_AGENDA_FIXTURE=$work/empty.json team tick quiet)
