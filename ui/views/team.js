@@ -52,6 +52,10 @@ export function mountTeam(el) {
   let timer = null;
   let stopped = false;
   let msgs = [];
+  // The feed is rebuilt on every poll. Two things must survive that: which messages the reader
+  // opened, and where they were reading. A long answer is a page of text here.
+  const expanded = new Set();
+  let sig = "";
 
   const periodSel = h("select", { "aria-label": t("team.which_period"), onchange: () => { period = periodSel.value; day = ""; dayPick.value = ""; load(); } },
     PERIODS.map((p) => h("option", { value: p }, t(`team.period_${p}`))));
@@ -91,7 +95,9 @@ export function mountTeam(el) {
   // The channel filter is client-side: one fetch feeds the sidebar counts and the feed.
   const url = () => `/api/team?limit=2000${range()}`;
 
-  function ingest(r) {
+  // A poll that brings nothing new leaves the feed alone, and a poll that does bring something
+  // keeps the reader where they were: only the first load jumps to the last message.
+  function ingest(r, first) {
     roster = r.roster && r.roster.members ? r.roster : roster;
     msgs = (r.messages || []).filter((m) => m.body && m.body.trim());
     channels = r.channels || [];
@@ -99,7 +105,11 @@ export function mountTeam(el) {
     for (const m of msgs) counts[m.channel] = (counts[m.channel] || 0) + 1;
     paintPeople();
     paintSide();
-    paint(true);
+    const last = msgs.length ? (msgs[msgs.length - 1].id || msgs[msgs.length - 1].at) : "";
+    const next = `${msgs.length}|${last}|${channel}`;
+    if (!first && next === sig) return;
+    sig = next;
+    paint(!!first);
   }
 
   function load() {
@@ -107,7 +117,7 @@ export function mountTeam(el) {
     mount(out, skeleton());
     paintDrafts();
     getJSON(url()).then((r) => {
-      ingest(r);
+      ingest(r, true);
       if (!stopped && period !== "day") timer = setInterval(() => getJSON(url()).then((n) => ingest(n)).catch(() => {}), 10000);
     }).catch((err) => mount(out, failed(t("team.cannot_read_the_channel", [err.message]), load)));
   }
@@ -194,11 +204,13 @@ export function mountTeam(el) {
       // Every message can be answered, including one that continues a speaker's own block.
       m.id ? h("button", { class: "link tc-answer", title: t("team.reply"), onclick: () => startReply(i) }, "↩") : null);
     if (long) {
-      body.classList.add("clamp");
+      const key = m.id || `${m.at}|${m.role}`;
+      if (!expanded.has(key)) body.classList.add("clamp");
       card.appendChild(h("button", { class: "tc-more", onclick: (e) => {
         const open = body.classList.toggle("clamp");
+        if (open) expanded.delete(key); else expanded.add(key);
         e.target.textContent = open ? t("team.show_more") : t("team.show_less");
-      } }, t("team.show_more")));
+      } }, expanded.has(key) ? t("team.show_less") : t("team.show_more")));
     }
     return h("div", { class: `tc-row${mine ? " mine" : ""}${first ? " first" : ""}`, id: `tc-${i}` }, first ? avatar(m.role, human) : h("span", { class: "tc-av-gap" }), card);
   }
@@ -253,7 +265,7 @@ export function mountTeam(el) {
     const payload = { channel: target, role: "po", kind: kindSel.value, body };
     if (reply) { payload.to = reply.role; payload.reply_to = reply.id; }
     postJSON("/api/team/say", payload)
-      .then(() => { text.value = ""; reply = null; paintReply(); return getJSON(url()).then(ingest); })
+      .then(() => { text.value = ""; reply = null; paintReply(); return getJSON(url()).then((r) => ingest(r, true)); })
       .catch((err) => mount(out, failed(t("team.cannot_write_in_the_channel", [err.message]), load)))
       .finally(() => { send.disabled = false; });
   }
