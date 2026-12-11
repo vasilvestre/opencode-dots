@@ -272,10 +272,15 @@ Four settings make it work:
   them, and lists `mcp_enable` too, because the client defers every MCP server at startup.
 - `agent/agents/dots-worker.md` names them in `permissions`. The base policy already allows them, so
   the block is intent rather than rescue, but it is where a reader looks first.
-- `systemd/dots-awf.service` pins `TOWER_WORKSPACE` to the checkout and creates
-  `.tower/config.toml` before the daemon starts. Tower 0.1.8 serves its 14 base tools alone when that
-  file is absent, which looks exactly like a memory that has nothing in it. The file is gitignored
-  runtime state, so the unit recreates it on every machine.
+- `systemd/dots-awf.service` creates `.tower/config.toml` in the checkout before the daemon starts.
+  Tower 0.1.8 serves its 14 base tools alone when that file is absent, which looks exactly like a
+  memory with nothing in it. The file is runtime state, so never commit it. `.tower/` is ignored in
+  this repository, and it must be ignored in every checkout a turn works in, or a turn leaves an
+  untracked folder in someone else's project.
+- Tower finds its workspace by walking up from the working directory, not from `TOWER_WORKSPACE`.
+  Measured: with the variable pointed at `state/` and no file in the checkout, a probe launched from
+  the checkout still answers the 14 base tools. A turn runs in the dot's checkout, so the memory it
+  reads is the dot's, whatever repositories it is thinking about.
 - `.env` holds `DOTS_OPENCODE_STANDALONE=1`. Without it the run borrows the shared opencode server,
   which keeps the workspace of the shell it started from, usually `$HOME`, and tower refuses to
   prepare there: the memory tools never reach the role.
@@ -286,6 +291,10 @@ To check it by hand, without spending a turn:
 printf '[extensions]\ndisabled = []\n' > .tower/config.toml
 tower mcp   # then tools/list: 28 tools, seven of them tower_memory_*
 ```
+
+`awf-project/tower#150` reads a user file first, `~/.config/tower/config.toml`, and merges the
+workspace file over it. When it ships, the section is written once per machine and the unit's
+`ExecStartPre` line goes away.
 
 `rules.md` stays what it was: the rules you ratified with `bin/team remember`. Memory holds what no
 file says. The Team page shows the channel, not the memory.
