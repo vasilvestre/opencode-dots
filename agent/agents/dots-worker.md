@@ -6,8 +6,8 @@ mode: primary
 steps: 120
 permissions:
   # The client defers every MCP server (opencode-mcp-lazy), so tower is disconnected at the start of
-  # a turn and only this tool connects it. A run with no person in front of it cannot answer a
-  # permission prompt, so the call is refused unless it is allowed here.
+  # a turn and only this tool connects it. The base policy already allows it; this entry keeps the
+  # intent visible in the agent, which is the file a reviewer reads first.
   - action: mcp_enable
     resource: "*"
     effect: allow
