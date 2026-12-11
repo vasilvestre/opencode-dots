@@ -810,4 +810,7 @@ export default {
   "team.apply_prompt": "Apply",
   "team.apply_prompt_confirm": "Replace the team prompt with the draft written by {0}?", 
   "team.cancel_reply": "Cancel",
+  "team.open_questions": "Waiting for you",
+  "team.accept": "Accept",
+  "team.refuse": "Refuse",
 };
