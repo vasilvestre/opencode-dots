@@ -66,6 +66,8 @@ states:
     type: step
     command: |
       set -eu
+      export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
+      gh auth setup-git
       repo={{.inputs.repo}}
       pr={{.inputs.pr}}
       # The run directory is keyed by the head commit, so two runs on the same
@@ -100,7 +102,6 @@ states:
           git clone --quiet --filter=blob:none --no-checkout "$url" "$src"
         fi
       fi
-      gh auth setup-git
       # Never the clone's fetch-head file: it is one file in a clone every run on this repository
       # shares, so a concurrent run overwrites it. Fetch into a ref private to
       # this step run, and delete it on every exit.
@@ -232,6 +233,7 @@ states:
     type: step
     command: |
       set -eu
+      export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
       repo={{.inputs.repo}}
       pr={{.inputs.pr}}
       base=${STATE_DIR:-/state}/ci-fix/$repo/pr$pr

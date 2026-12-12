@@ -3,7 +3,8 @@
 # token; anything else runs as before, with the machine's GH_TOKEN. The owner is read from -R/--repo, an
 # API path (repos/OWNER/...), a github.com URL or OWNER/REPO, else from the origin of the current checkout.
 # With DOTS_GH_MODE=human (bin/gh-mode) the call runs as the person: no token from the environment.
-# `gh auth setup-git` also points git at bin/git-credential-dots, so a push uses the same choice (ADR 0056).
+# `gh auth setup-git` also points git at bin/git-credential-dots in a config of its own ($STATE_DIR/gitconfig),
+# so a push uses the same choice (ADR 0056) and the person's ~/.gitconfig is never written.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 real=$(PATH=${PATH//"$here:"/} command -v gh)
@@ -31,6 +32,17 @@ if [ "$mode" = human ]; then
   unset GH_TOKEN GITHUB_TOKEN
 elif [ -n "$owner" ] && tok=$("$here/../gh-token" "$owner" 2>/dev/null); then export GH_TOKEN=$tok; fi
 if [ "${1:-}" = auth ] && [ "${2:-}" = setup-git ]; then
+  # A run writes a git config of its own, never the person's ~/.gitconfig: that file is not a side effect of a
+  # run, and two runs starting together would collide on its lock.
+  export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
+  helper="!$here/../git-credential-dots"
+  mkdir -p "$(dirname "$GIT_CONFIG_GLOBAL")"
+  # One run holds the file; the other waits and finds it already written, so neither fails.
+  exec 9>"$GIT_CONFIG_GLOBAL.flock"
+  flock 9
+  helper_values=$(git config --global --get-all credential.https://github.com.helper 2>/dev/null || true)
+  http_path=$(git config --global --get credential.https://github.com.useHttpPath 2>/dev/null || true)
+  if [ "$helper_values" = "$(printf '\n%s' "$helper")" ] && [ "$http_path" = true ]; then exit 0; fi
   # gh older than 2.1xx writes the helper with a plain `git config`, which refuses two values: the two this
   # shim leaves below make it fail on every later run. Collapse them to the one reset gh expects first.
   git config --global --replace-all credential.https://github.com.helper ""
@@ -38,7 +50,7 @@ if [ "${1:-}" = auth ] && [ "${2:-}" = setup-git ]; then
   # gh leaves two values (an empty one that resets inherited helpers, then its own): replace both, keep the reset
   git config --global --replace-all credential.https://github.com.useHttpPath true
   git config --global --replace-all credential.https://github.com.helper ""
-  git config --global --add credential.https://github.com.helper "!$here/../git-credential-dots"
+  git config --global --add credential.https://github.com.helper "$helper"
   exit 0
 fi
 exec "$real" "$@"
