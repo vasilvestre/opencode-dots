@@ -34,8 +34,10 @@ file or backup is safe, a shell as that user is not.
 - `gh` calls of workflows, `bin/tend`, `bin/publish-gate` and the tick tasks: the shim `bin/shim/gh`, first on the
   `PATH` of `dots-awf`, `dots-tick` and `dots-tend`. The owner comes from `-R`, an API path, a URL, `OWNER/REPO`, or
   the current checkout.
-- `git` fetch and push: `gh auth setup-git` is followed by `bin/git-credential-dots`, which reads the owner from
-  the repository path.
+- `git` fetch and push: each workflow step that talks to a remote points git at a config of its own,
+  `$STATE_DIR/gitconfig` (`GIT_CONFIG_GLOBAL`), and `gh auth setup-git` fills it under a lock with
+  `bin/git-credential-dots`, which reads the owner from the repository path. A run never writes your
+  `~/.gitconfig`. `bin/sync` runs on the host as you, so it keeps your own git config and helper.
 - The watcher: `bin/awf-gh-run` runs one pass per mapped owner, with its token and its repositories, then one for the
   rest.
 

@@ -161,6 +161,7 @@ states:
     type: step
     command: |
       set -eu
+      export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
       id={{.inputs.id}}
       state=${STATE_DIR:-/state}
       held=$state/held

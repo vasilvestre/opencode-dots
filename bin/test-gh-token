@@ -39,7 +39,7 @@ check no-owner     test "$(shim auth status)" = default-tok
 git init -q "$w/co" && git -C "$w/co" remote add origin https://github.com/acme/webapp.git
 checkout() { : > "$LOG"; ( cd "$w/co" && PATH=$root/bin/shim:$w/bin:$PATH "$root/bin/shim/gh" pr list >/dev/null ); head -1 "$LOG" | cut -d" " -f1; }
 check by-checkout  test "$(checkout)" = tok-acme
-# setup-git points git at the helper, with the path
+# setup-git points git at the helper in a config of its own, never the person's ~/.gitconfig
 # gh's own setup-git leaves two helper values, an empty reset and its own: the shim must replace them, twice over
 printf '[credential "https://github.com"]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n' > "$w/gitconfig"
 PATH=$root/bin/shim:$w/bin:$PATH bin/shim/gh auth setup-git
@@ -49,6 +49,17 @@ check helper-last  bash -c 'git config --file "$0" --get-all credential.https://
 check helper-reset bash -c 'test -z "$(git config --file "$0" --get-all credential.https://github.com.helper | head -1)"' "$w/gitconfig"
 check helper-set   grep -q 'git-credential-dots' "$w/gitconfig"
 check http-path    grep -q 'useHttpPath = true' "$w/gitconfig"
+# outside a step no GIT_CONFIG_GLOBAL exists: the setup still writes under STATE_DIR, not $HOME
+env -u GIT_CONFIG_GLOBAL HOME=$w/home STATE_DIR=$w/state PATH=$root/bin/shim:$w/bin:$PATH bin/shim/gh auth setup-git
+check home-untouched bash -c '! test -e "$HOME/.gitconfig"'
+check dots-config    grep -q git-credential-dots "$w/state/gitconfig"
+# two runs starting together both succeed: one holds the lock, the other finds the file written
+both() { wait "$one" && wait "$two"; }
+printf '[credential "https://github.com"]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n' > "$w/race"
+PATH=$root/bin/shim:$w/bin:$PATH GIT_CONFIG_GLOBAL=$w/race bin/shim/gh auth setup-git & one=$!
+PATH=$root/bin/shim:$w/bin:$PATH GIT_CONFIG_GLOBAL=$w/race bin/shim/gh auth setup-git & two=$!
+check race-both      both
+check race-config    bash -c 'git config --file "$0" --get-all credential.https://github.com.helper | tail -1 | grep -q git-credential-dots' "$w/race"
 cred() { printf 'protocol=https\nhost=github.com\npath=%s\n\n' "$1" | PATH=$root/bin/shim:$w/bin:$PATH bin/git-credential-dots get | sed -n 's/^password=//p'; }
 check cred-owner   test "$(cred acme/webapp.git)" = tok-acme
 check cred-default test "$(cred other/webapp.git)" = default-tok
