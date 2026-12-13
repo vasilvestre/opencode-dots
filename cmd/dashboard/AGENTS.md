@@ -36,6 +36,7 @@ disk as ES modules, with no build step.
 | `/api/save` (PUT) | writes one editable file, keeps a `.bak` |
 | `/api/models` (GET) | lists presets, model variables with preset and override, and available local model IDs |
 | `/api/models` (PUT) | validates and writes presets and overrides to `model-presets.yaml`, keeping a `.bak` |
+| `/api/peers` | the other dots of `DOTS_EXECUTOR_DASHBOARDS`: name, kind, commits, and the counts of each peer's `/api/home`, `/api/autonomy` and its own awf through `/awf/` or queue through `/queue/`, never their content; the last answer is kept in `state/contexts/<name>.json` so a peer that is off shows stale counts (`context.go`), owner only |
 | `/api/autonomy` | `state/notes/`, `state/held/` and `state/held/released/` (what the autonomy ceiling kept), read only |
 | `/api/autonomy/artifact?kind=&name=` | (notes, held or released) the artifact one gate file points at, as text, inside `state/` only |
 | `/api/autonomy/release` (POST) | starts `publish-held` through awf with `{id}`, after checking the record; the dashboard never publishes |
@@ -216,10 +217,11 @@ request there is a visitor whatever its address, `Host` or headers. Never infer 
   not add a webhook test endpoint: saving the config sends nothing.
 - The page never runs git. The backup file is the safety net for the private
   files; for tracked files, git is.
-- Apart from files written through the editors, the only other write is
-  `state/logs/`: the watcher goroutine records a running execution's event
-  stream, because awf forgets it once the run leaves its session registry. It
-  prunes logs older than 30 days.
+- Apart from files written through the editors, the only other writes are
+  `state/logs/` and `state/contexts/`. The watcher goroutine records a running
+  execution's event stream, because awf forgets it once the run leaves its
+  session registry. It prunes logs older than 30 days. `/api/peers` keeps each
+  peer's last counts in `state/contexts/<name>.json`.
 - `/api/stream` prefers awf's per-run transcript (`<data dir>/awf/transcripts/<id>.jsonl`),
   which also holds the agent messages the event stream omits. The recorder's
   file stays the fallback and the source of the terminal state, because the

@@ -300,6 +300,10 @@ func (d *dash) queueExecutions(w http.ResponseWriter, r *http.Request) {
 
 // queueHistory answers like awf's /api/history: the runs that ended, newest first.
 func (d *dash) queueHistory(w http.ResponseWriter, r *http.Request) {
+	limit := atoiLimit(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
 	list := []map[string]any{}
 	for _, j := range d.queue.All() {
 		if j.State == jobs.Pending || j.State == jobs.Taken {
@@ -312,7 +316,7 @@ func (d *dash) queueHistory(w http.ResponseWriter, r *http.Request) {
 			e["duration_ms"] = j.Finished.Sub(j.Created).Milliseconds()
 		}
 		list = append(list, e)
-		if len(list) == 50 {
+		if len(list) == limit {
 			break
 		}
 	}
