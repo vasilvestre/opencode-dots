@@ -737,6 +737,7 @@ details.help[open] > summary { margin-bottom: 8px; }
 .peer[data-kind="client"] i { background: #c0392b; }
 .peer[data-kind="down"] { opacity: .6; }
 @media (max-width: 760px) { .peer { display: none; } }
+.peer .counts { color: var(--muted); }
 .peer .drift { color: var(--warn, #b7791f); font-weight: 600; font-family: var(--mono, monospace); }
 
 /* A held patch, readable: commit message, stat, then the diff with its lines coloured (ui/diff.js). */
