@@ -56,6 +56,9 @@ states:
     type: step
     command: |
       set -eu
+      export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
+      # The code checkout is best effort: an unavailable credential helper leaves the agent the item text alone.
+      gh auth setup-git || echo "no credential helper for the code checkout"
       d=${STATE_DIR:-/state}/classify/{{.inputs.repo}}/work-{{.inputs.key}}
       rm -rf "$d"
       rm -f "${STATE_DIR:-/state}/classify/{{.inputs.repo}}/{{.inputs.key}}.agent_failed"

@@ -191,7 +191,11 @@ held_id() { ls "$T/state/held" 2>/dev/null | grep -E -- "-$1-" | grep -v '^relea
 # The call log with run-specific noise folded, to compare two runs.
 norm_log() {
   # headRepositoryOwner is asked for by the newer workflows, so gh 2.46 (no nameWithOwner) works: not a behaviour change
-  sed -E -e "s#$T#<T>#g" -e 's#fix/([0-9]+)-[0-9]{8}-[0-9]{4}#fix/\1-<ts>#g' -e 's/headRepositoryOwner,//g' "$T/fake/gh.log"
+  # setup-git runs at the top of its step since the helper got a config of its own (#134): count it, do not compare its place
+  local log
+  log=$(sed -E -e "s#$T#<T>#g" -e 's#fix/([0-9]+)-[0-9]{8}-[0-9]{4}#fix/\1-<ts>#g' -e 's/headRepositoryOwner,//g' "$T/fake/gh.log")
+  printf 'setup-git: %s\n' "$(printf '%s\n' "$log" | grep -c '^gh auth setup-git$' || true)"
+  printf '%s\n' "$log" | grep -v '^gh auth setup-git$' || true
 }
 
 case_done() {

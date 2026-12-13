@@ -97,6 +97,9 @@ states:
       jq -e '.payload | type == "object" and length > 0' "$d/item.json" >/dev/null \
         || { echo "SKIP: $ref carries no advisory payload, so there is nothing to analyse"; exit 0; }
 
+      export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
+      gh auth setup-git
+
       # composer must run in the project itself (its container, its vendor/), so the
       # checkout has to be the real one, clean, and it is handed back at the end.
       work=$("${DOTS_HOME:-/work}/bin/where" "$repo" 2>/dev/null || true)
@@ -341,6 +344,7 @@ states:
     type: step
     command: |
       set -eu
+      export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
       repo={{.inputs.repo}}
       adv={{.inputs.advisory}}
       d=${STATE_DIR:-/state}/advisory/$repo/$adv

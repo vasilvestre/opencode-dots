@@ -191,6 +191,8 @@ states:
     type: step
     command: |
       set -eu
+      export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
+      gh auth setup-git
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
       rm -rf "$d"
       mkdir -p "$d"
@@ -232,7 +234,6 @@ states:
             "https://github.com/$head_repo.git" "$src"
         fi
       fi
-      gh auth setup-git
       # The pull ref lives on the base repository and points at the head commit,
       # fork or not, so the reviewer reads exactly what the pull request shows.
       # Never the clone's fetch-head file: it is one file in a clone every run on this repository
@@ -854,6 +855,7 @@ states:
     type: step
     command: |
       set -eu
+      export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-${STATE_DIR:-/state}/gitconfig}
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
       base=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}
       preview="$base/{{.inputs.repo}}"
