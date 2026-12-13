@@ -5,13 +5,29 @@ cd "$(dirname "$0")/.."
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
 check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
 old=$w/old; new=$w/new
-mkdir -p "$old/tend/o/r/work" "$old/fix/o/r/issue-1/work" "$old/tend/o/other" "$old/held" "$new"
+mkdir -p "$old/tend/o/r/work" "$old/fix/o/r/issue-1/work" "$old/tend/o/other" "$old/held" "$old/held/released" "$new"
 echo rule > "$old/tend/o/r/lessons.md"; echo big > "$old/tend/o/r/work/blob"
 echo log > "$old/fix/o/r/issue-1/worklog.md"; echo big > "$old/fix/o/r/issue-1/work/blob"
 echo keep > "$old/tend/o/other/lessons.md"
-mkdir -p "$old/reviews/pr5-abc" "$old/reviews/pr6-def" "$old/replies/pr7" "$old/reviews/pr8-old"
+mkdir -p "$old/reviews/pr5-abc" "$old/reviews/pr6-def" "$old/replies/pr7" "$old/reviews/pr8-old" "$old/reviews/pr9-old" "$old/reviews/pr9-cross" "$old/reviews/pr10-fix" "$old/replies/pr9" "$old/reviews/pr11-nourl" "$old/reviews/pr12-url"
 echo o/r > "$old/reviews/pr5-abc/repo"; echo o/other > "$old/reviews/pr6-def/repo"; echo o/r > "$old/replies/pr7/repo"
 echo review > "$old/reviews/pr5-abc/review.md"; echo nokey > "$old/reviews/pr8-old/review.md"
+# A folder without a `repo` file is claimed by its metadata url naming the repository and pull request
+printf '{"url":"https://github.com/o/r/pull/9","body":"see https://github.com/o/other/pull/9"}\n' > "$old/reviews/pr9-old/meta.json"
+echo "ref: o/r#9" > "$old/held/y.txt"; echo review > "$old/reviews/pr9-old/review.md"
+# The fix folder is keyed by the issue in the head branch, which differs from the pull request number
+printf '{"url":"https://github.com/o/r/pull/10","headRefName":"fix/3-20261203-0000"}\n' > "$old/reviews/pr10-fix/meta.json"; echo review > "$old/reviews/pr10-fix/review.md"; mkdir -p "$old/fix/o/r/issue-3"
+# The same pull request number in another repository is not ours, even with a held o/r#9 record
+printf '{"url":"https://github.com/o/other/pull/9","body":"see https://github.com/o/r/pull/9"}\n' > "$old/reviews/pr9-cross/meta.json"
+printf '{"url":"https://github.com/o/other/pull/9"}\n' > "$old/replies/pr9/pr.json"
+# A matching url is enough on its own: no held record and no fix folder link this pull request
+printf '{"url":"https://github.com/o/r/pull/12"}\n' > "$old/reviews/pr12-url/meta.json"
+echo review > "$old/reviews/pr12-url/review.md"
+# A url-less folder stays even when a released held record and a fix folder both match its number:
+# held records carry issue numbers, so a bare #N link cannot claim a folder from another repository
+printf '{"body":"no url","headRefName":"fix/1-20261203-0000"}\n' > "$old/reviews/pr11-nourl/meta.json"
+echo review > "$old/reviews/pr11-nourl/review.md"
+echo "ref: o/r#11" > "$old/held/released/z.txt"
 rm_ok() { STATE_DIR=$old bin/repo-move export o/r "$w/a.tgz" >/dev/null; }
 check export rm_ok
 nowork() { ! tar -tzf "$w/a.tgz" | grep -qE '/work(/|$)'; }; check no-checkout nowork
@@ -21,7 +37,11 @@ check lessons has tend/o/r/lessons.md
 check worklog has fix/o/r/issue-1/worklog.md
 check review-moved has reviews/pr5-abc/review.md
 check reply-moved has replies/pr7/repo
-other_not() { [ ! -e "$new/reviews/pr6-def" ] && [ ! -e "$new/reviews/pr8-old" ]; }; check other-repo-stays other_not
+check linked-moved has reviews/pr9-old/review.md
+check fix-linked-moved has reviews/pr10-fix/review.md
+check url-only-moved has reviews/pr12-url/review.md
+nourl_stays() { [ ! -e "$new/reviews/pr11-nourl" ]; }; check url-less-stays nourl_stays
+other_not() { [ ! -e "$new/reviews/pr6-def" ] && [ ! -e "$new/reviews/pr8-old" ] && [ ! -e "$new/reviews/pr9-cross" ] && [ ! -e "$new/replies/pr9" ]; }; check other-repo-stays other_not
 again() { ! STATE_DIR=$new bin/repo-move import "$w/a.tgz" >/dev/null 2>&1; }; check no-overwrite again
 # a hostile archive: a member outside the repository
 mkdir -p "$w/evil/tend/o/r" "$w/evil/etc"; echo x > "$w/evil/etc/passwd"; echo x > "$w/evil/tend/o/r/a"
@@ -35,8 +55,10 @@ still() { ! STATE_DIR=$old "$w/bin/repo-move" forget o/r >/dev/null 2>&1; }; che
 echo "ref: o/r#7" > "$old/held/x.txt"
 heldref() { ! STATE_DIR=$old "$w/bin/repo-move" forget o/r >/dev/null 2>&1; }; check refuse-held heldref
 rm "$old/held/x.txt"
+# A release moves the record to held/released: forget no longer refuses
+mkdir -p "$old/held/released"; mv "$old/held/y.txt" "$old/held/released/y.txt"
 fg() { STATE_DIR=$old "$w/bin/repo-move" forget o/r >/dev/null; }; check forget fg
-gone() { [ ! -e "$old/tend/o/r" ] && [ ! -e "$old/fix/o/r" ] && [ ! -e "$old/reviews/pr5-abc" ] && [ ! -e "$old/replies/pr7" ]; }; check removed gone
-kept() { [ -e "$old/reviews/pr6-def" ] && [ -e "$old/reviews/pr8-old" ]; }; check others-kept kept
+gone() { [ ! -e "$old/tend/o/r" ] && [ ! -e "$old/fix/o/r" ] && [ ! -e "$old/reviews/pr5-abc" ] && [ ! -e "$old/reviews/pr9-old" ] && [ ! -e "$old/reviews/pr10-fix" ] && [ ! -e "$old/reviews/pr12-url" ] && [ ! -e "$old/replies/pr7" ]; }; check removed gone
+kept() { [ -e "$old/reviews/pr6-def" ] && [ -e "$old/reviews/pr8-old" ] && [ -e "$old/reviews/pr9-cross" ] && [ -e "$old/replies/pr9" ] && [ -e "$old/reviews/pr11-nourl" ]; }; check others-kept kept
 other() { [ -e "$old/tend/o/other/lessons.md" ]; }; check other-kept other
 exit $fail
