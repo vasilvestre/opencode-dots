@@ -203,6 +203,7 @@ input[type="search"] { min-width: 200px; }
 .row.between { justify-content: space-between; }
 .spacer { flex: 1; }
 .muted { color: var(--muted); }
+.detail-readonly { opacity: .72; }
 .num { font-variant-numeric: tabular-nums; }
 .mono { font-family: var(--mono); }
 .section-head {
