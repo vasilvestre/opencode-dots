@@ -6,8 +6,14 @@ presets:
     light: opencode-go/deepseek-v4.1-flash
 overrides:
     review-pr/address_model: opencode-go/deepseek-v4.1-flash#high
+    # A fix-issue run reviews its own change before publishing; a model with more thinking than the
+    # one that fixed, so the review is a second look (workflows/fix-issue.yaml, self_review).
+    fix-issue/review_model: opencode-go/deepseek-v4.1-flash#high
     # A role may run a different model: bin/model team-turn/<role> wins over team-turn/model.
     # The value is a provider/model id, not a preset name: bin/model returns the override as is.
     team-turn/lead: opencode-go/deepseek-v4.1-flash
     team-turn/back: opencode-go/deepseek-v4.1-flash
     team-turn/front: opencode-go/deepseek-v4.1-flash
+    # The research judge must not be the model that gathered the evidence: another family, so a
+    # habit of the first one is not read as a proof (docs/team.md, "The research team").
+    research-turn/judge: claude-agent/sonnet

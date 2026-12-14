@@ -80,6 +80,31 @@ case $out in
   *) ko "tick respects the day cap ($out)" ;;
 esac
 
+# A theory settled on one commit is stale once the code moves, and tick re-tests it.
+sed -i.bak 's/^theory_cap: .*/theory_cap: 10/' "$work/research.yaml"
+export RESEARCH_HEAD=aaa1111
+sid=$(research theory observer "a claim the code may have fixed")
+research verdict "$sid" validated "line 1 of the file" >/dev/null
+[ "$(research theories | awk -F'\t' -v i="$sid" '$1 == i { print $4 }')" = 0 ] \
+  && ok "a verdict on this commit is fresh" || ko "a verdict on this commit is fresh"
+export RESEARCH_HEAD=bbb2222
+[ "$(research theories | awk -F'\t' -v i="$sid" '$1 == i { print $4 }')" = 1 ] \
+  && ok "a verdict on an older commit is stale" || ko "a verdict on an older commit is stale"
+# Nothing untested left: the stale claim is the next one tested, by the tester.
+for u in $(research theories | awk -F'\t' '$2 == "untested" { print $1 }'); do
+  research verdict "$u" invalidated "cleared before the stale test" >/dev/null
+done
+rm -f "$STATE_DIR/research/last"
+out=$(research tick)
+# The oldest stale claim is the one re-tested; the run names no other theory.
+pick=$(printf '%s\n' "$out" | sed -n 's/.*role=tester theory=\([0-9][0-9]*\)$/\1/p')
+if [ -n "$pick" ] && [ "$(research theories | awk -F'\t' -v i="$pick" '$1 == i { print $4 }')" = 1 ]; then
+  ok "tick re-tests a stale theory"
+else
+  ko "tick re-tests a stale theory ($out)"
+fi
+unset RESEARCH_HEAD
+
 # A turn in flight owns the next slot, and a killed turn keeps its text.
 sed -i.bak 's/^theory_cap: .*/theory_cap: 10/' "$work/research.yaml"
 mkdir -p "$STATE_DIR/research/.run" && : >"$STATE_DIR/research/.run/research.observer"
