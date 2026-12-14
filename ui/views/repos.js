@@ -45,6 +45,7 @@ export function mountRepos(el, arg) {
   });
   const listEl = h("div", { class: "side-list" });
   const defaultAgent = h("div", { class: "row muted", style: { fontSize: "13px" } });
+  const instancesEl = h("div", { class: "row muted", style: { fontSize: "13px" } });
   const detail = h("div", { class: "stack" });
   const body = h("div", {});
   const files = filesPanel(arg);
@@ -68,6 +69,7 @@ export function mountRepos(el, arg) {
         h("a", { href: "#repos/repos.yaml", onclick: openAdvanced }, "repos.yaml"),
         t("repos.as_you_click_and_the"))),
     defaultAgent,
+    instancesEl,
     body,
     advanced,
   ));
@@ -101,10 +103,11 @@ export function mountRepos(el, arg) {
     const run = chain.then(async () => {
       try {
         const res = await patch(payload);
-        state.cfg = res.config;
         cell?.classList.remove("saving");
         done?.(res);
-        render();
+        // The answer holds this machine's file alone: read the merged list again, so the rows of
+        // another instance do not vanish after a local switch.
+        await reload();
         flash(payload);
       } catch (err) {
         cell?.classList.remove("saving");
@@ -180,6 +183,19 @@ export function mountRepos(el, arg) {
   const hintOf = (key) => FEATURES.find((f) => f[0] === key)?.[2] || "";
   const activeCount = (row) => Object.values(row.features).filter((f) => f.on).length + (row.features.tend?.auto_merge ? 1 : 0);
   const missingClone = (row) => { const p = state.projects.get(row.name); return Boolean(p) && p.state !== "found" && !row.checkout; };
+  // Where a row comes from: this machine's repos.yaml ("local"), its worker, or an instance of
+  // settings.executors. Only a row with a local origin can be switched: a switch writes repos.yaml.
+  const originsOf = (row) => (row.origins?.length ? row.origins : ["local"]);
+  const remoteOnly = (row) => !originsOf(row).includes("local");
+  const originLabel = (origin) => ({ local: t("repos.origin_local"), worker: t("repos.origin_worker") }[origin] || origin);
+  const instanceURL = (name) => state.cfg.instances?.find((i) => i.name === name)?.url || "";
+  // One chip per origin. A repository this machine holds alone keeps today's look: no chip.
+  const originChips = (row) => {
+    const origins = originsOf(row);
+    if (origins.length === 1 && origins[0] === "local") return null;
+    return origins.map((o) => h("span", { class: "badge", style: { marginLeft: "6px" } }, originLabel(o)));
+  };
+  const watchedTwice = (row) => originsOf(row).length > 1;
 
   function render() {
     if (state.error) {
@@ -200,6 +216,7 @@ export function mountRepos(el, arg) {
         detail));
     }
     renderDefaultAgent();
+    renderInstances();
     renderList();
     renderDetail();
   }
@@ -210,6 +227,17 @@ export function mountRepos(el, arg) {
       state.cfg.default_providers.map((p) => h("option", { value: p, selected: p === (state.cfg.default_provider || "opencode") }, agentLabel(p))));
     sel.addEventListener("change", () => save({ op: "default_provider", value: sel.value === "opencode" ? "" : sel.value }));
     mount(defaultAgent, t("repos.default_agent"), sel, h("span", {}, t("repos.default_agent_hint")));
+  }
+
+  // The other instances this dashboard reaches. One that did not answer is named, and its rows stay out.
+  function renderInstances() {
+    const list = state.cfg.instances || [];
+    if (!list.length) { mount(instancesEl); return; }
+    mount(instancesEl, t("repos.instances"), " ",
+      h("span", { class: "chips" }, list.map((i) => h("span", {
+        class: `badge ${i.up ? "ok" : "warn"}`,
+        title: i.url,
+      }, i.up ? i.name : t("repos.instance_unreachable", [i.name])))));
   }
 
   function renderList() {
@@ -224,12 +252,15 @@ export function mountRepos(el, arg) {
       return h("button", {
         class: "side-item",
         "aria-current": r.name === state.sel ? "true" : null,
+        title: remoteOnly(r) ? t("repos.owned_by", [originsOf(r).join(", ")]) : null,
         onclick: () => { state.sel = r.name; renderList(); renderDetail(); },
       },
       h("b", {}, h("i", { class: `dot-state ${tone}`, "aria-hidden": "true" }), short(r.name),
-        r.trust && r.trust !== "open" ? h("span", { class: "badge warn", style: { marginLeft: "6px" } }, r.trust) : null),
+        r.trust && r.trust !== "open" ? h("span", { class: "badge warn", style: { marginLeft: "6px" } }, r.trust) : null,
+        originChips(r)),
       h("span", {}, n ? t("repos.active_count", [n]) : t("repos.nothing_active"), " · ", agentLabel(r.provider || "opencode"),
-        missingClone(r) ? t("repos.not_cloned_suffix") : ""));
+        missingClone(r) ? t("repos.not_cloned_suffix") : "",
+        watchedTwice(r) ? ` · ${t("repos.watched_twice")}` : ""));
     }) : h("div", { class: "empty" }, state.cfg.repos.length ? t("common.nothing_matches") : t("repos.no_repository_yet_add_one")));
   }
 
@@ -241,6 +272,10 @@ export function mountRepos(el, arg) {
       h("div", { class: "row between", style: { alignItems: "flex-start" } },
         h("div", {},
           h("h2", {}, row.name),
+          originsOf(row).length > 1 || remoteOnly(row)
+            ? h("div", { class: "chips", style: { marginTop: "4px" } }, originChips(row),
+              watchedTwice(row) ? h("span", { class: "badge warn" }, t("repos.watched_twice")) : null)
+            : null,
           h("div", { class: "muted", style: { fontSize: "12.5px" } },
             h("a", { href: `https://github.com/${ghPath(row.name)}`, target: "_blank", rel: "noreferrer" }, t("common.open_on_github")),
             rule?.seen.length ? ` · ${t("repos.seen_prs", [rule.seen.length])}` : "",
@@ -250,6 +285,7 @@ export function mountRepos(el, arg) {
           h("p", { class: "hint" }, t("repos.runs_on_hint")))),
       rule?.tower_ignore ? h("div", { class: "warning" },
         rule.tower_ignore === "missing" ? t("repos.tower_indexes_this_repository_and") : t("repos.tower_indexes_this_repository_and_2")) : null,
+      remoteOnly(row) ? readOnlyNote(row) : null,
       GROUPS.map(([title, keys]) => h("div", { class: "card feat-group" },
         h("h3", { class: "muted" }, t(title)),
         keys.map((key) => featureRow(row, key)))),
@@ -262,6 +298,11 @@ export function mountRepos(el, arg) {
       h("div", { class: "row" }, h("span", { class: "spacer" }),
         h("button", { class: "btn danger sm", onclick: () => removeRepo(row) }, t("repos.remove_repository"))),
     );
+    // Another machine's repository: every control that would write this repos.yaml stays off.
+    detail.classList.toggle("detail-readonly", remoteOnly(row));
+    if (remoteOnly(row)) {
+      detail.querySelectorAll("input, select, textarea, button").forEach((el) => { el.disabled = true; });
+    }
   }
 
   // What the dot may do here and how it is held back. Each control writes its key at once, like
@@ -370,6 +411,15 @@ export function mountRepos(el, arg) {
     return h("span", { class: "badge warn" }, t("repos.not_cloned"));
   }
 
+  // A row this machine cannot switch: it belongs to its worker's server or to another instance.
+  function readOnlyNote(row) {
+    const owner = originsOf(row).find((o) => o !== "local");
+    const url = instanceURL(owner);
+    return h("div", { class: "card muted" },
+      t("repos.read_only_here", [originLabel(owner)]),
+      url ? h("a", { href: `${url}/#repos`, target: "_blank", rel: "noreferrer", style: { marginLeft: "6px" } }, t("repos.open_the_dashboard")) : null);
+  }
+
   // One line per thing the dot does: a switch, what it is, when it runs, and the next step when
   // something is missing (a clone, the tend pass) instead of a silent gray box.
   // What the server sent this machine's worker for this switch, and whether this machine leaves it
@@ -473,9 +523,8 @@ export function mountRepos(el, arg) {
         const write = chain.then(async () => {
           const current = state.cfg.repos.find((r) => r.name === row.name)?.features[key].rules;
           if (JSON.stringify(rules) === JSON.stringify(current)) return; // nothing changed
-          const res = await patch({ repo: row.name, key: "rules", feature: key, value: rules });
-          state.cfg = res.config;
-          render();
+          await patch({ repo: row.name, key: "rules", feature: key, value: rules });
+          await reload();
           flash({ repo: row.name, key });
           toast(t("repos.saved_the_rules_of_on", [labelOf(key), row.name]), { tone: "ok" });
         });
