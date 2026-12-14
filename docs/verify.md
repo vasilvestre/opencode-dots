@@ -17,6 +17,14 @@ repos:
 
 `bin/repos features` lists the key. Without it nothing changes.
 
+`unchanged: true` verifies a run that changes no file. A ticket that only asks to check something has no diff to
+try, so the step used to stop at `verify: no change to verify`; with this key the agent's `checks.json` is enough
+and the browser run becomes the whole proof. Leave it out for a repository where an unchanged run proves nothing,
+which is the default.
+
+The block reaches a run by two ways, and both matter: `bin/run` replays it from `tend.list`, and the launcher in the
+dashboard reads it from the same file, because the page posts to awf directly.
+
 ## What runs
 
 1. `fix-issue` runs the agent as before. When `verify` is set the agent is also told (prompts/fix-issue-verify.md) to
@@ -25,7 +33,8 @@ repos:
 2. The `verify` step calls `bin/verify-run` with the checkout, a result folder, and the checks.
 3. `bin/verify-run` exports the patched tree (tracked and new files that are not ignored, no `.git`), takes the
    script from **HEAD of the checkout, never the patched copy**, so an edit to the script does not run on the worker,
-   and runs it with `DOTS_VERIFY_OUT` (a folder for screenshots and logs), `DOTS_VERIFY_CHECKS` (the cleaned checks)
+   (or reads it from the path `command` gives when that path is outside the repository), and runs it with
+   `DOTS_VERIFY_OUT` (a folder for screenshots and logs), `DOTS_VERIFY_CHECKS` (the cleaned checks)
    and `DOTS_VERIFY_TIMEOUT`.
 4. `verify.json` (`pass`, `fail`, `unchecked`, `timeout`, `abandoned` or `skip`), `report.md` and `verify.log` are written. The report is added to
    `fix.md` (the pull request body, and the held `open-pr` record) and a line to `answer.md`.
@@ -58,6 +67,20 @@ network guarantee: it may use docker and a browser. It should leave the machine 
 started), and exit 0 when everything held. What it does with `DOTS_VERIFY_CHECKS` is its business; the usual use is to
 open each URL in a headless browser and compare the page. The tests the agent wrote run through it, so the script is
 where they are run in a container.
+
+A project that should not carry our tooling keeps the script here instead: set `command` to an absolute path, or one
+starting with `~`, and `bin/verify-run` reads that file from this machine rather than from the repository's HEAD.
+`akawaka/la-procure` does this, with `deploy/verify/akawaka__la-procure/verify`. Two things follow. The file is not
+versioned with the project, so it changes with the dot, and a worker runs it only if the same path holds the same
+file. And the agent cannot edit it at all, which the HEAD rule gives for a script inside the tree.
+
+A missing file is a `skip`, like a repository with no script.
+
+The export holds only tracked and unignored files: no `vendor/`, no built assets. A stack that must be installed
+therefore cannot live in it. `bin/verify-run` also exports `DOTS_VERIFY_SOURCE`, the checkout the run works on, which
+keeps its dependencies between rounds; a script whose app needs an install points its stack there and says so in its
+report. `akawaka/la-procure` runs `ddev` in that checkout, logs in to the admin with the fixture account, and
+screenshots each page it checks.
 
 The script is trusted code that you wrote. The tests and checks the agent adds are not: run them in a container.
 

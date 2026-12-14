@@ -58,6 +58,7 @@ case_new() {
   ln -s "$REPO_ROOT/bin/gh-mode" "$T/dots/bin/gh-mode"
   ln -s "$REPO_ROOT/bin/where" "$T/dots/bin/where"
   ln -s "$REPO_ROOT/bin/patch-guard" "$T/dots/bin/patch-guard"
+  ln -s "$REPO_ROOT/bin/wipe" "$T/dots/bin/wipe"
   ln -s "$REPO_ROOT/bin/sandbox-test" "$T/dots/bin/sandbox-test"
   ln -s "$REPO_ROOT/bin/dot-sign" "$T/dots/bin/dot-sign"
   ln -s "$REPO_ROOT/bin/model" "$T/dots/bin/model"
@@ -181,9 +182,18 @@ branch_file() { git -C "$T/remotes/tester/demo.git" show "$1:$2"; }  # BRANCH FI
 n_files() { find "$1" -maxdepth 1 -type f -name "$2" 2>/dev/null | wc -l; }
 note_of() { n_files "$T/state/notes" "*-$1-*"; }          # records by action
 held_of() { n_files "$T/state/held" "*-$1-*"; }
-no_net()  { [ ! -s "$T/fake/net.log" ] && gh_none '^UNHANDLED'; }
+no_net()  {
+  local why=""
+  [ -s "$T/fake/net.log" ] && why="network: $(head -1 "$T/fake/net.log")"
+  [ -z "$why" ] && grep -q '^UNHANDLED' "$T/fake/gh.log" && why="$(grep -m1 '^UNHANDLED' "$T/fake/gh.log")"
+  [ -z "$why" ] && return 0
+  printf '      %s\n' "$why"
+  return 1
+}
 agent_ran()  { grep -q "^agent $1" "$T/fake/agent.steps"; }
 agent_idle() { ! grep -q "^agent $1" "$T/fake/agent.steps"; }
+# the directory an agent call ran in (the stub logs `opencode-stub [cwd] prompt`)
+agent_in_dir() { grep -q "^opencode-stub \[$1\]" "$T/fake/agent.log"; }
 
 # the one held record of an action, as a file name
 held_id() { ls "$T/state/held" 2>/dev/null | grep -E -- "-$1-" | grep -v '^released' | head -1; }
@@ -192,8 +202,10 @@ held_id() { ls "$T/state/held" 2>/dev/null | grep -E -- "-$1-" | grep -v '^relea
 norm_log() {
   # headRepositoryOwner is asked for by the newer workflows, so gh 2.46 (no nameWithOwner) works: not a behaviour change
   # setup-git runs at the top of its step since the helper got a config of its own (#134): count it, do not compare its place
+  # A read is not a behaviour change: the reuse of an open pull request asks `gh pr list` first.
   local log
-  log=$(sed -E -e "s#$T#<T>#g" -e 's#fix/([0-9]+)-[0-9]{8}-[0-9]{4}#fix/\1-<ts>#g' -e 's/headRepositoryOwner,//g' "$T/fake/gh.log")
+  log=$(sed -E -e "s#$T#<T>#g" -e 's#fix/([0-9]+)(-[0-9]{8}-[0-9]{4})?#fix/\1#g' -e 's/headRepositoryOwner,//g' \
+    -e '/^gh pr list --repo .* --head .* --state open /d' "$T/fake/gh.log")
   printf 'setup-git: %s\n' "$(printf '%s\n' "$log" | grep -c '^gh auth setup-git$' || true)"
   printf '%s\n' "$log" | grep -v '^gh auth setup-git$' || true
 }

@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Offline checks for bin/research (docs/team.md). A temporary home holds a fake roster and a
+# temporary state: no repository, no network, no agent, no run started.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export DOTS_HOME=$work
+export STATE_DIR=$work/state
+export RESEARCH_DRY_RUN=1
+fail=0
+ok() { printf 'ok   %s\n' "$1"; }
+ko() { printf 'FAIL %s\n' "$1"; fail=1; }
+research() { "$root/bin/research" "$@"; }
+
+# The roster under test: open hours, no cadence, room for a few theories.
+sed -e 's/^hours: .*/hours: "0-24"/' -e 's/^cadence: .*/cadence: 0s/' -e 's/^turn_cap: .*/turn_cap: 200/' \
+  -e 's/^theory_cap: .*/theory_cap: 10/' \
+  "$root/research.example.yaml" >"$work/research.yaml"
+
+# One message from the main team, so the observation has something in it.
+TEAM_ROSTER=$work/research.yaml "$root/bin/team" say --channel core --role lead --kind say \
+  "the cadence reads the newest message" >/dev/null
+
+# A theory is filed untested, and the store keeps its id.
+id=$(research theory observer "the drain reads a fact the team writes")
+[ "$id" = 1 ] && ok "theory 1 filed" || ko "theory 1 filed ($id)"
+research theories | grep -q '^1	untested' && ok "a new theory is untested" || ko "a new theory is untested"
+
+# A verdict is a new line for the same theory, and the latest one wins.
+research verdict 1 validated "team.tsv:18:35Z the action line" >/dev/null
+research verdict 1 invalidated "git.txt:49728c8 the clock changed" >/dev/null
+latest=$(research theories | awk -F'\t' '$1 == 1 { print $2 }')
+[ "$latest" = invalidated ] && ok "the last verdict wins" || ko "the last verdict wins ($latest)"
+research verdict 1 bogus >/dev/null 2>&1 && ko "an unknown status is refused" || ok "an unknown status is refused"
+
+# The bundle holds the main team's own lines, one per message, and its ledger.
+research bundle "$work/b" >/dev/null
+grep -q 'core	lead	say' "$work/b/team.tsv" && ok "the bundle carries the log" || ko "the bundle carries the log"
+[ -s "$work/b/ledger.txt" ] && ok "the bundle carries the ledger" || ko "the bundle carries the ledger"
+
+# The turn is chosen from the state of the theories, not from a model.
+out=$(research tick)
+case $out in
+  *"role=observer"*) ok "an idle team observes" ;;
+  *) ko "an idle team observes ($out)" ;;
+esac
+research theory observer "the agenda ranks a fact the team cannot move" >/dev/null
+out=$(research tick)
+case $out in
+  *"channel=theory-2"*"role=tester"*"theory=2"*) ok "an untested theory goes to the tester" ;;
+  *) ko "an untested theory goes to the tester ($out)" ;;
+esac
+
+# The tester does not judge its own evidence.
+TEAM_ROSTER=$work/research.yaml "$root/bin/team" say --channel theory-2 --role tester --kind verdict \
+  "the lines do not settle it" >/dev/null
+out=$(research tick)
+case $out in
+  *"role=judge"*) ok "the tester's theory goes to the judge" ;;
+  *) ko "the tester's theory goes to the judge ($out)" ;;
+esac
+
+# The cadence paces turns, and the cap counts this team's own lines.
+rm -f "$STATE_DIR/research/theories.jsonl"
+sed -i.bak 's/^cadence: .*/cadence: 1h/' "$work/research.yaml"
+mkdir -p "$STATE_DIR/research" && date -u +%FT%TZ >"$STATE_DIR/research/last"
+out=$(research tick)
+case $out in
+  *"next turn after 1h"*) ok "tick respects the cadence" ;;
+  *) ko "tick respects the cadence ($out)" ;;
+esac
+sed -i.bak 's/^cadence: .*/cadence: 0s/' "$work/research.yaml"
+rm -f "$STATE_DIR/research/last"
+research theory observer "one" >/dev/null
+sed -i.bak 's/^theory_cap: .*/theory_cap: 1/' "$work/research.yaml"
+out=$(research tick)
+case $out in
+  *"cap is 1"*) ok "tick respects the day cap" ;;
+  *) ko "tick respects the day cap ($out)" ;;
+esac
+
+# A theory settled on one commit is stale once the code moves, and tick re-tests it.
+sed -i.bak 's/^theory_cap: .*/theory_cap: 10/' "$work/research.yaml"
+export RESEARCH_HEAD=aaa1111
+sid=$(research theory observer "a claim the code may have fixed")
+research verdict "$sid" validated "line 1 of the file" >/dev/null
+[ "$(research theories | awk -F'\t' -v i="$sid" '$1 == i { print $4 }')" = 0 ] \
+  && ok "a verdict on this commit is fresh" || ko "a verdict on this commit is fresh"
+export RESEARCH_HEAD=bbb2222
+[ "$(research theories | awk -F'\t' -v i="$sid" '$1 == i { print $4 }')" = 1 ] \
+  && ok "a verdict on an older commit is stale" || ko "a verdict on an older commit is stale"
+# Nothing untested left: the stale claim is the next one tested, by the tester.
+for u in $(research theories | awk -F'\t' '$2 == "untested" { print $1 }'); do
+  research verdict "$u" invalidated "cleared before the stale test" >/dev/null
+done
+rm -f "$STATE_DIR/research/last"
+out=$(research tick)
+# The oldest stale claim is the one re-tested; the run names no other theory.
+pick=$(printf '%s\n' "$out" | sed -n 's/.*role=tester theory=\([0-9][0-9]*\)$/\1/p')
+if [ -n "$pick" ] && [ "$(research theories | awk -F'\t' -v i="$pick" '$1 == i { print $4 }')" = 1 ]; then
+  ok "tick re-tests a stale theory"
+else
+  ko "tick re-tests a stale theory ($out)"
+fi
+unset RESEARCH_HEAD
+
+# A turn in flight owns the next slot, and a killed turn keeps its text.
+sed -i.bak 's/^theory_cap: .*/theory_cap: 10/' "$work/research.yaml"
+mkdir -p "$STATE_DIR/research/.run" && : >"$STATE_DIR/research/.run/research.observer"
+rm -f "$STATE_DIR/research/last"
+out=$(research tick)
+case $out in
+  *"a turn is still running"*) ok "a turn in flight blocks the next tick" ;;
+  *) ko "a turn in flight blocks the next tick ($out)" ;;
+esac
+rm -f "$STATE_DIR/research/.run/research.observer"
+grep -q '^  salvage:' "$root/workflows/research-turn.yaml" && ok "a killed research turn keeps its text" || ko "a killed research turn keeps its text"
+grep -q 'tree.changed' "$root/workflows/research-turn.yaml" && ok "a checkout moved by a person is reported, not fatal" || ko "a checkout moved by a person is reported, not fatal"
+
+# The person is told once, not on every tick: the first alert only remembers where the store stands.
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> %s/notes\n' "$work" >"$work/notify"
+chmod +x "$work/notify"
+export RESEARCH_NOTIFY_CMD=$work/notify
+research alert
+[ -s "$work/notes" ] && ko "the first alert is silent" || ok "the first alert is silent"
+research verdict 2 validated "a line the last alert never saw" >/dev/null 2>&1 || research theory tester "claim two" >/dev/null
+research alert
+[ -s "$work/notes" ] && ok "an alert reports what arrived since the last one" || ko "an alert reports what arrived since the last one"
+research alert
+[ "$(wc -l <"$work/notes")" = 1 ] && ok "an alert does not repeat itself" || ko "an alert does not repeat itself"
+
+# A research turn that cannot reach the memory tools wastes the turn it was given.
+grep -q 'tower_memory_remember' "$root/workflows/research-turn.yaml" && ok "a research turn receives the memory tools" || ko "a research turn receives the memory tools"
+grep -q 'tower_memory_remember' "$root/prompts/research-turn.md" && ok "the research prompt tells a role to keep what it settles" || ko "the research prompt tells a role to keep what it settles"
+
+exit "$fail"

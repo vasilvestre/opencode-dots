@@ -15,7 +15,7 @@ set -u
 prompt=${2:-}
 # The model awf asked for, one per call, so a check can see where it came from.
 args=("$@"); for i in "${!args[@]}"; do case "${args[$i]}" in --model|-m) echo "${args[$((i + 1))]}" >> "$FAKE_DIR/agent.models" ;; --model=*) echo "${args[$i]#--model=}" >> "$FAKE_DIR/agent.models" ;; esac; done
-echo "opencode-stub $(printf '%s' "$prompt" | head -1)" >> "$FAKE_DIR/agent.log"
+echo "opencode-stub [$(pwd)] $(printf '%s' "$prompt" | head -1)" >> "$FAKE_DIR/agent.log"
 
 first=$(printf '%s' "$prompt" | head -1)
 case "$prompt" in
@@ -40,6 +40,8 @@ case "$prompt" in
     iss=$(printf '%s' "$first" | sed -n 's/^You fix one reported defect in \([^,]*\), issue #\(.*\)\.$/\2/p')
     echo "agent fix $repo $iss" >> "$FAKE_DIR/agent.steps"
     d=$STATE_DIR/fix/$repo/issue-$iss
+    # The review loop hands the findings back through this file; record that the pass saw it.
+    [ -s "$d/review-feedback.md" ] && echo "review feedback seen" >> "$FAKE_DIR/agent.feedback"
     printf 'canned worklog\n' > "$d/worklog.md"
     case "${FAKE_FIX:-patch}" in
       patch)
@@ -68,6 +70,24 @@ case "$prompt" in
       decline)
         printf 'The report is already fixed in src.txt:1.\n' > "$d/answer.md"
         ;;
+    esac
+    ;;
+
+  "You review your own fix for "*)
+    repo=$(printf '%s' "$first" | sed -n 's/^You review your own fix for \([^,]*\), issue #\([0-9]*\)\.$/\1/p')
+    iss=$(printf '%s' "$first" | sed -n 's/^You review your own fix for \([^,]*\), issue #\([0-9]*\)\.$/\2/p')
+    echo "agent self-review $repo $iss" >> "$FAKE_DIR/agent.steps"
+    d=$STATE_DIR/fix/$repo/issue-$iss
+    case "${FAKE_SELF_REVIEW:-clean}" in
+      none) exit 0 ;;
+      clean) printf -- '- finding: none\n\nVERDICT: pass\n' > "$d/review.md"; printf 'pass\n' > "$d/review.verdict" ;;
+      finding-then-clean)
+        # The first round finds something, the round after the agent was sent back is clean.
+        if [ -s "$d/review.round" ]; then
+          printf -- '- finding: none\n\nVERDICT: pass\n' > "$d/review.md"; printf 'pass\n' > "$d/review.verdict"
+        else
+          printf -- '- finding: src.txt:1 the added line is not guarded\n\nVERDICT: fail\n' > "$d/review.md"; printf 'fail\n' > "$d/review.verdict"
+        fi ;;
     esac
     ;;
 

@@ -54,7 +54,7 @@ refs, `STATE_DIR/notes` and `STATE_DIR/held`.
 | `review-pr`, breaker | a tripped breaker lowers `auto` to `act` | auto | n/a |
 | `review-pr`, bad input | `autonomy=` is legacy and never calls the gate; `autonomy=yolo` is rejected by awf | | n/a |
 | `publish-held` | a propose record of `fix-issue` (push) and of `review-pr` (comment, push) is released: origin, `gh`, `held/released/`, `released.log`; a second release and a claim are refused | propose | 1 |
-| legacy baseline | four runs compared with the workflows of `0a28bc8~1`, the commit before the gate (see below) | legacy | n/a |
+| legacy baseline | two `fix-issue` runs compared with the workflows of `0a28bc8~1`, the commit before the gate (see below) | legacy | n/a |
 
 Class 1, 2 and 3 apply to `fix-issue` only: it is the one workflow that sets
 `ITEM_CLASS`. `review-pr` takes the class of the issue behind a `fix/<N>-*` branch (see D1).

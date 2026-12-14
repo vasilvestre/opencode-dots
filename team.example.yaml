@@ -1,0 +1,37 @@
+# The team of this dot (docs/team.md). Copy it to ~/.config/dots/frame/team.yaml, the frame that
+# holds this machine's roster, or to team.yaml at the root; the frame wins when both exist.
+#
+# `bin/team agenda` ranks the work from facts: a red check, a review that asked for changes, a green
+# pull request nobody reviewed, an open issue. `bin/team tick` then starts one turn on the top item.
+#
+# A turn is one role speaking, and maybe starting one workflow. What decides which role takes an
+# item is `areas`: the files a pull request touches, or the labels of an issue, matched as globs.
+# Which dev takes a problem depends on the problem, not on the name of the role.
+#
+# `act` lists the workflows any role may start. A role that needs a shorter list gives its own
+# `may_act`, and that list wins.
+version: 1
+team: core
+channel: core
+cadence: 45m
+hours: "8-19"
+turn_cap: 20
+acted_window: 6h
+act: [review-pr, reply-pr, fix-issue, fix-ci]
+members:
+  # The first member speaks first, and takes any item no area claims.
+  - role: lead
+    duties: [challenge, triage, dispatch]
+    areas: []
+  - role: back
+    repos: [example-org/webapp]
+    duties: [go, php, database, tests]
+    areas: ["cmd/**", "internal/**", "src/**", "tests/**"]
+  - role: front
+    repos: [example-org/webapp]
+    duties: [dashboard, templates, styles]
+    areas: ["ui/**", "templates/**", "assets/**"]
+  # A human role never gets a turn: the team waits for the person to write in the channel.
+  - role: po
+    human: true
+    duties: [priority, budget, decisions]

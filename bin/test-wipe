@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Offline test for bin/wipe. No container and no root: a fake `rm` that fails
+# stands in for a directory a root-owned file makes undeletable.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export STATE_DIR=$tmp/state
+mkdir -p "$STATE_DIR"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# A directory it may delete is gone.
+mkdir -p "$tmp/a/run"
+bin/wipe "$tmp/a/run"
+[ ! -e "$tmp/a/run" ] || fail "kept a directory it could delete"
+
+# A path that is not there is not an error.
+bin/wipe "$tmp/absent"
+
+# rm failing moves the directory into junk, content and all, and the path is free.
+mkdir -p "$tmp/b/run/sub"
+echo keep >"$tmp/b/run/sub/file"
+mkdir -p "$tmp/fake"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/fake/rm"
+chmod +x "$tmp/fake/rm"
+PATH=$tmp/fake:$PATH bin/wipe "$tmp/b/run" 2>/dev/null
+[ ! -e "$tmp/b/run" ] || fail "left the directory in place"
+ls "$STATE_DIR"/junk/run-* >/dev/null 2>&1 || fail "kept nothing in junk"
+grep -q keep "$STATE_DIR"/junk/run-*/sub/file || fail "lost the content"
+
+# Two wipes of the same basename in the same second do not collide.
+mkdir -p "$tmp/c/run" "$tmp/d/run"
+PATH=$tmp/fake:$PATH bin/wipe "$tmp/c/run" 2>/dev/null
+PATH=$tmp/fake:$PATH bin/wipe "$tmp/d/run" 2>/dev/null
+[ "$(ls -d "$STATE_DIR"/junk/run-* | wc -l)" = 3 ] || fail "a wipe overwrote another in junk"
+
+echo "bin/wipe: ok"

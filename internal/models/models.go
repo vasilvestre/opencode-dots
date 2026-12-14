@@ -62,13 +62,16 @@ var Roles = []Role{
 	role("_classify-item", "model", "light", "opencode"),
 	role("_fix-issue-owned", "model", "default", "opencode"),
 	role("_fix-issue-external", "model", "default", "opencode"),
+	role("fix-issue", "review_model", "default", "opencode"),
 	role("reply-pr", "model", "light", "opencode"),
+	role("mail-recap", "model", "default", "opencode"),
 	role("fix-advisory", "model", "default", "opencode"),
 	role("review-pr", "review_model", "default", "opencode"),
 	role("review-pr", "address_model", "light", "opencode"),
 	role("review-pr", "claude_review_model", "claude_default", "claude"),
 	role("review-pr", "claude_address_model", "claude_light", "claude"),
 	role("tend-repo", "model", "default", "opencode"),
+	role("team-turn", "model", "light", "opencode"),
 }
 
 func roleFor(key string) (Role, bool) {

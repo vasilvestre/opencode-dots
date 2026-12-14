@@ -67,7 +67,7 @@ your mind by writing a new one that supersedes it.
 | [0057](0057-tokens-are-written-encrypted-and-never-read.md) | GitHub tokens are written from the dashboard, encrypted, and never read back | accepted | 2026-12-02 |
 | [0058](0058-workers-follow-repositories-they-choose.md) | A worker follows the repositories its user chooses, within a ceiling the owner sets | proposed | 2026-12-02 |
 | [0059](0059-github-identity-service-or-human.md) | A machine acts with a service token or as the person who runs it | accepted | 2026-12-02 |
-| [0060](0060-packs-wait-for-awf-serve.md) | Packs are not activated while awf serve cannot call a workflow inside a pack | accepted | 2026-12-02 |
+| [0060](0060-packs-wait-for-awf-serve.md) | Packs are not activated while awf serve cannot call a workflow inside a pack | superseded by 0074 | 2026-12-02 |
 | [0061](0061-runs-on-one-switch.md) | One switch decides where a repository's tasks run | accepted | 2026-12-03 |
 | [0062](0062-take-delegates-merge.md) | /dots take also delegates the merge | accepted | 2026-12-03 |
 | [0063](0063-worker-fills-an-open-agent-from-its-own-choices.md) | A worker fills an open agent from its owner's own choices | accepted | 2026-12-03 |
@@ -75,6 +75,16 @@ your mind by writing a new one that supersedes it.
 | [0065](0065-evidence-export-lists-what-a-repository-sent.md) | An evidence export lists what one repository sent to which model | proposed | 2026-12-03 |
 | [0066](0066-purge-of-a-person-deletes-the-runs-that-name-them.md) | A purge of a person deletes the runs that name them | proposed | 2026-12-03 |
 | [0067](0067-the-delegates-of-settings-speak-for-the-owner.md) | The delegates of settings speak for the owner | proposed | 2026-12-14 |
+| [0068](0068-a-dot-has-a-team-of-roles-that-talk-in-one-channel.md) | A dot has a team of roles that talk in one channel | proposed | 2026-12-08 |
+| [0069](0069-a-second-team-studies-the-first.md) | A second team studies the first | proposed | 2026-12-08 |
+| [0070](0070-the-teams-frame-lives-outside-the-checkout.md) | The team's frame lives outside the checkout | proposed | 2026-12-09 |
+| [0071](0071-a-message-names-its-addressee.md) | A message names its addressee | accepted | 2026-12-09 |
+| [0072](0072-the-team-keeps-its-facts-in-tower.md) | The team keeps its facts in tower | proposed | 2026-12-09 |
+| [0073](0073-a-role-drafts-the-prompt-and-the-owner-applies-it.md) | A role may draft the prompt it runs under, only the owner applies it | accepted | 2026-12-09 |
+| [0074](0074-a-pack-run-survives-the-api.md) | A pack run survives the API | accepted | 2026-12-09 |
+| [0075](0075-an-agent-step-runs-in-its-checkout.md) | An agent step runs in its checkout | accepted | 2026-12-10 |
+| [0076](0076-the-repos-page-reconciles-instances.md) | the repos page reconciles instances | accepted | 2026-12-14 |
+| [0077](0077-a-pull-request-i-authored-is-mine.md) | A pull request I authored is mine to push to | proposed | 2026-12-08 |
 
 ## When to write one
 

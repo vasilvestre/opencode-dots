@@ -1,6 +1,6 @@
 # 0015. The operator delegates a pull request with /dots take
 
-- Status: accepted
+- Status: superseded by 0067
 - Date: 2026-11-25
 - Supersedes: none
 - Superseded by: 0067

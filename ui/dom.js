@@ -17,7 +17,7 @@ export function h(tag, props, ...kids) {
     if (key === "class") el.className = value;
     else if (key === "text") el.textContent = value;
     else if (key === "dataset") Object.assign(el.dataset, value);
-    else if (key === "style") Object.assign(el.style, value);
+    else if (key === "style") { if (typeof value === "string") el.setAttribute("style", value); else Object.assign(el.style, value); }
     else if (key.startsWith("on") && typeof value === "function") {
       el.addEventListener(key.slice(2).toLowerCase(), value);
     } else if (key === "checked" || key === "value" || key === "disabled" || key === "hidden") {

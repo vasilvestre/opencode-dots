@@ -6,6 +6,7 @@
 package jobs
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -173,6 +174,20 @@ func (q *Queue) Enqueue(scope, workflow string, inputs map[string]any) (Job, err
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.settle()
+	// The same work already waiting or running is not a second job: a watcher that retries after a
+	// timeout, or a person who posts twice, must not start two workers on one item.
+	key, _ := json.Marshal(inputs)
+	for _, old := range q.jobs {
+		if old.State != Pending && old.State != Taken {
+			continue
+		}
+		if old.Scope != scope || old.Workflow != workflow {
+			continue
+		}
+		if have, _ := json.Marshal(old.Inputs); bytes.Equal(have, key) {
+			return *old, nil
+		}
+	}
 	j := &Job{ID: "job-" + hex.EncodeToString(raw), Repo: repo, Scope: scope, Workflow: workflow, Inputs: inputs, Created: q.Now(), State: Pending}
 	q.jobs[j.ID] = j
 	q.save()

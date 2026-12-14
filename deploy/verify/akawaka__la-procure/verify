@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Verify a run the way a person does: start the shop, open the pages the run asked for, compare them.
+#
+# Contract (docs/verify.md of the dots): this runs in the exported tree with DOTS_VERIFY_OUT,
+# DOTS_VERIFY_CHECKS and DOTS_VERIFY_TIMEOUT; exit 0 when every check held, 78 when nothing was checked,
+# anything else on failure. Screenshots and check failures land in DOTS_VERIFY_OUT.
+#
+# The shop needs an installed checkout (vendor/, public/build, a database), which the export never has, so ddev
+# runs in DOTS_VERIFY_SOURCE: the checkout the run works on, which verify-run exports DOTS_VERIFY_SOURCE for.
+# A verification ticket changes no file; its checks are then the whole proof.
+#
+# The file lives in the dots, not in the shop (repos.yaml, `verify.command`): the shop carries no tool of ours.
+# verify-run runs it in place, so $0 is this directory and the browser script sits next to it.
+set -uo pipefail
+
+out=${DOTS_VERIFY_OUT:?DOTS_VERIFY_OUT is not set}
+checks=${DOTS_VERIFY_CHECKS:-}
+src=${DOTS_VERIFY_SOURCE:-$PWD}
+browser=${DOTS_BROWSER_HOME:-$HOME/.local/share/dots/browser}
+
+if [ ! -s "$checks" ] || [ "$(jq 'length' "$checks" 2>/dev/null || echo 0)" = 0 ]; then
+  echo "no browser check given, so nothing is proven"
+  exit 78
+fi
+[ -d "$src/.ddev" ] || { echo "$src is not the shop: no .ddev"; exit 1; }
+
+cd "$src" || exit 1
+ddev describe -j >/dev/null 2>&1 || { ddev start || exit 1; }
+url=$(ddev describe -j | jq -r '.raw.primary_url // empty')
+[ -n "$url" ] || { echo "ddev gives no URL for $src"; exit 1; }
+curl -skSf -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors "$url/admin/login" || {
+  echo "the shop does not answer at $url"
+  exit 1
+}
+echo "shop: $url"
+
+# The tests the run added, in the shop's own container. A run that changes nothing has none to run.
+if [ -n "$(git -C "$src" status --porcelain 2>/dev/null)" ]; then
+  if ddev exec test -f vendor/bin/phpunit >/dev/null 2>&1; then
+    echo "tests:"
+    ddev exec vendor/bin/phpunit || { echo "tests failed"; exit 1; }
+  fi
+fi
+
+# The browser: NODE_PATH points node at the one install on this machine, so nothing is added to the project.
+NODE_PATH="$browser/node_modules" node "$(dirname "$0")/verify-browser.cjs" "$url" "$checks" "$out"

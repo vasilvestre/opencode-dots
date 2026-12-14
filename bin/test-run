@@ -56,4 +56,36 @@ out=$("$root/bin/run" rebase-pr repo=akawaka/la-procure pr=hint: 2>&1)
 check "a typed pr must be a number" test "$?" = 2
 contains "a typed pr names the value" "pr must be a number, got 'hint:'" "$out"
 
+# A pack workflow runs through the API but awf serve does not list it: on v0.13.1 a pack run
+# completed while /api/workflows held the global workflows only. A pack also repeats the global
+# names, so trusting the list would answer `global` for review-pr and the tuned copy would never run.
+mkdir -p "$tmp/packs/acme/workflows"
+printf 'name: rebase-pr\n' >"$tmp/packs/acme/workflows/rebase-pr.yaml"
+cat >"$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case $a in
+    */run) printf '%s\n' "$a" >>"$POSTED"; printf '{"body":{"execution_id":"x"}}\n200'; exit 0 ;;
+  esac
+done
+printf '{"body":{"workflows":[{"name":"rebase-pr","scope":"global"}]}}\n'
+SH
+chmod +x "$tmp/bin/curl"
+export POSTED=$tmp/posted DOTS_PACK_CONF=$tmp/no-pack.env
+posted() { # posted <scope>
+  grep -q "/api/workflows/$1/rebase-pr/run" "$POSTED" 2>/dev/null
+}
+out=$( ( cd "$repo" && : >"$POSTED" && DOTS_PACK=acme DOTS_PACK_DIR="$tmp/packs" \
+  PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr repo=acme/demo pr=12 ) 2>&1 )
+check "a pack workflow is dispatched without being listed" posted acme
+out=$( ( cd "$repo" && : >"$POSTED" && DOTS_PACK=acme DOTS_PACK_DIR="$tmp/packs" \
+  PATH="$tmp/bin:$PATH" "$root/bin/run" review-pr repo=acme/demo pr=12 ) 2>&1 )
+contains "a workflow the pack does not hold is still refused by name" "does not list workflow review-pr" "$out"
+out=$( ( cd "$repo" && : >"$POSTED" && DOTS_PACK=acme DOTS_PACK_DIR="$tmp/packs" \
+  PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr repo=acme/demo pr=12 ) 2>&1 )
+contains "the pack wins over a global of the same name" acme "$(grep -o '/api/workflows/[a-z]*/rebase-pr/run' "$POSTED" | head -1)"
+out=$( ( cd "$repo" && : >"$POSTED" && env -u DOTS_PACK DOTS_PACK_DIR="$tmp/packs" \
+  PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr repo=acme/demo pr=12 ) 2>&1 )
+contains "without a pack the listed scope is used" "$(grep -o '/api/workflows/[a-z]*/rebase-pr/run' "$POSTED" | head -1)" "/api/workflows/global/rebase-pr/run"
+
 exit "$fail"

@@ -9,7 +9,7 @@ w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 fail=0
 ok() { echo "ok   $1"; }
 ko() { echo "FAIL $1"; fail=1; }
-tick() { DOTS_TICK_TASKS=$w/tasks STATE_DIR=$w/state "$root/bin/tick" "$@"; }
+tick() { DOTS_TICK_TASKS=$w/tasks DOTS_TICK_EXTENSIONS=$w/ext STATE_DIR=$w/state "$root/bin/tick" "$@"; }
 
 cat >"$w/tasks" <<E2
 # a comment
@@ -46,7 +46,18 @@ wait
 tick list | grep -q '^hold' && ok "list shows the tasks" || ko "list"
 tick run nosuch >/dev/null 2>&1; [ $? = 2 ] && ok "an unknown task is refused" || ko "run nosuch"
 echo 'two 1m 10 echo hi' >"$w/tasks"; [ "$(tick run two)" = hi ] && ok "run NAME runs it now and prints its output" || ko "run NAME"
-for f in deploy/tick/*.tasks; do
+
+# An extension keeps its schedule in <dir>/<name>/tick.tasks; the role file wins a name.
+mkdir -p "$w/ext/mail"
+cat >"$w/ext/mail/tick.tasks" <<E2
+ext 1m 10 echo ext
+two 1m 10 echo shadowed
+E2
+echo 'two 1m 10 echo role' >"$w/tasks"
+[ "$(tick run ext)" = ext ] && ok "an extension's tick.tasks is read" || ko "run ext"
+[ "$(tick run two)" = role ] && ok "the role file wins a name collision" || ko "collision"
+
+for f in deploy/tick/*.tasks extensions/*/tick.tasks; do
   while read -r name every timeout cmd; do
     case $name in ''|'#'*) continue ;; esac
     [[ $every =~ ^[0-9]+[smhd]$ && $timeout =~ ^[0-9]+$ && -n $cmd ]] || { ko "$f: bad line for $name"; continue; }
