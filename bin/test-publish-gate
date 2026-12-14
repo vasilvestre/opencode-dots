@@ -270,5 +270,25 @@ export DOTS_GH_MODE=oops
 check "" 1 push 5
 export DOTS_GH_MODE=service
 
+# Class 3 leaves a note, and the one comment that goes out is the gate's own pointer
+# (issue #108: the analysis sat in the notes and the issue stayed silent).
+rm -rf "$state/notes" "$state/held" "$state/pointer.md"
+AUTONOMY=act ITEM_CLASS=3 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=/x GATE_POINTER=$state/pointer.md \
+  "$gate" comment 2>"$state/err"
+[ $? = 4 ] || { echo "FAIL class 3 comment with a pointer path: want 4"; fail=1; }
+[ -s "$state/pointer.md" ] || { echo "FAIL class 3 comment wrote no pointer"; fail=1; }
+grep -qF 'dots:class3-pointer' "$state/pointer.md" 2>/dev/null \
+  || { echo "FAIL the pointer has no marker"; fail=1; }
+[ -n "$(ls "$state/notes" 2>/dev/null)" ] || { echo "FAIL class 3 left no note"; fail=1; }
+
+# Only a comment carries a pointer: a push or an observe run writes none.
+rm -f "$state/pointer.md"
+AUTONOMY=act ITEM_CLASS=3 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=/x GATE_POINTER=$state/pointer.md \
+  "$gate" push 2>/dev/null
+[ $? = 4 ] && [ ! -e "$state/pointer.md" ] || { echo "FAIL class 3 push wrote a pointer"; fail=1; }
+AUTONOMY=observe ITEM_CLASS=3 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=/x GATE_POINTER=$state/pointer.md \
+  "$gate" comment 2>/dev/null
+[ $? = 4 ] && [ ! -e "$state/pointer.md" ] || { echo "FAIL observe wrote a pointer"; fail=1; }
+
 if [ "$fail" = 0 ]; then echo "publish-gate: all cells pass"; fi
 exit "$fail"
