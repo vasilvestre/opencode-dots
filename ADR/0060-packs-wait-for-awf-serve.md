@@ -1,9 +1,9 @@
 # 0060. Packs are not activated while awf serve cannot call a workflow inside a pack
 
-- Status: accepted
+- Status: superseded by 0074
 - Date: 2026-12-02
 - Supersedes: none
-- Superseded by: none
+- Superseded by: 0074
 
 ## Context
 

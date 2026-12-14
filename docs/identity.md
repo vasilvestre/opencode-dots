@@ -63,7 +63,7 @@ gate sees it, so a held record keeps the signed text:
 `tend-repo` hands its `identity` to the `review-pr` run it starts. With the input empty
 or `off`, no step runs `dot-sign` or the extra `gh api user` call, so what reaches GitHub
 is what it was; `bin/test-e2e identity` compares calls and posted bodies, and the
-`baseline` section still compares the workflows to the ones before the gate.
+`baseline` section still compares `fix-issue` to the version before the gate.
 `file-upstream` already signs its own issues and is unchanged apart from telling the gate
 where the finding comes from (below).
 

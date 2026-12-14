@@ -22,6 +22,9 @@ func tendLine(t TendEntry) string {
 	if t.Budget != "" {
 		line += " budget=" + t.Budget
 	}
+	if t.Verify != "" {
+		line += " verify=" + t.Verify
+	}
 	return line
 }
 

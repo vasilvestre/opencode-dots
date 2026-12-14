@@ -6,7 +6,7 @@ rules for editing them.
 
 | File | Trigger | May push |
 | --- | --- | --- |
-| `review-pr.yaml` | `awf-gh`: pr-opened, pr-updated, checks-failed | yes, on my own `fix/*` branches |
+| `review-pr.yaml` | `awf-gh`: pr-opened, pr-updated, checks-failed | yes, on any pull request I authored |
 | `reply-pr.yaml` | `awf-gh`: review-comment | yes, on owned branches |
 | `tend-repo.yaml` | `bin/tend`, daily | yes, one PR |
 | `fix-issue.yaml` | `awf-gh`: issue-labeled | yes, one branch; on my fork when I cannot write upstream |
@@ -70,6 +70,10 @@ rules for editing them.
 - The agent writes files. A later shell step commits, pushes, comments or
   merges. Do not give the model a push.
 - Name the exact files the agent may write, and forbid everything else.
+- An agent step that works on a run's checkout sets `dir:` to that worktree, so
+  opencode loads the repository's own `AGENTS.md` and an MCP server indexes the
+  repository instead of awf's directory. Leave `dir:` off when the checkout is
+  optional (`_classify-item`, `ask-pr`): a missing directory fails the step.
 - Prompts that must stay short are capped: `lessons.md` 15 lines, `memory.md`
   25 lines, `worklog.md` 25 lines.
 - `worklog.md` is the memory of earlier runs on the same pull request or issue.
@@ -92,7 +96,8 @@ rules for editing them.
   `main`/`master`, and the head repository is the base repository or a fork of
   mine. An organization's branch is mine when I authored it. No workflow compares
   `headRepositoryOwner` itself. Exit 0 mine, 3 not mine, 5 the meta does not say;
-  a 5 is a refusal, never a grant. ADR 0015.
+  a 5 is a refusal, never a grant. `review-pr` adds no branch-name test on top of
+  it. ADR 0015, 0067.
 
 - `tend-repo`: `findings.json` holds at most one object and needs
   `"confidence": "high"` plus an evidence line. `raised.txt` records every filed
@@ -111,8 +116,8 @@ rules for editing them.
   a record of a fix; neither counts as a finding.
 - `review-pr` runs drop themselves when the pull request head no longer matches
   the input sha (`guard` at the start, and again before `push` and merge), so a
-  force-push never leaves two runs acting on two commits. On `hold` for my own `fix/*`
-  pull request that closes an issue, the `address` step clears the findings and
+  force-push never leaves two runs acting on two commits. On `hold` for a pull
+  request of mine, the `address` step clears the findings and
   `push` commits them, capped by `MAX_FIX_REVIEW_ATTEMPTS` (default 3) counted in
   `reviews/pr<pr>/attempts`. The next `pr-updated` starts a fresh review, so the
   loop ends in a merge or in `stuck.md` plus a Discord notice. A finding that
@@ -123,11 +128,13 @@ rules for editing them.
 - `review-pr` also stops on a pull request that is `MERGED` or `CLOSED`
   (`guard`, `gate`, `post`, `automerge`; each one `gh pr view --json state`).
   An unknown state (gh failure) counts as open.
+- Ownership: `fetch` asks `bin/owns` and nothing else. The branch name and the
+  body grant nothing, so `feat/`, `chore/` and `fix/` behave the same. ADR 0067.
 - Delegation: `fetch` also reads exact `/dots take` / `/dots stop` lines (comments
-  or body) written by `me`, last one wins, and sets `owned` to `ok` for my own
-  non-main pull request. `decide` no longer checks `fix/*` or `Closes #N`; `fetch`
-  does. `automerge` is unchanged: not delegated. Never pass comment text to a
-  shell; use jq. ADR 0015.
+  or body) written by `me`, last one wins. A take opens a pull request I did not
+  author, from the base repository only; a stop refuses the push on my own pull
+  request too. `automerge` is unchanged by this: a `fix/*` branch or a take.
+  Never pass comment text to a shell; use jq. ADR 0015, 0067.
 - `reply-pr`: `only_authors` in `awf-gh.yaml` keeps other people's PRs out.
 
 ## AUTONOMY CEILING

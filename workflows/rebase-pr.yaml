@@ -53,7 +53,7 @@ states:
       repo={{.inputs.repo}}
       base=${STATE_DIR:-/state}/rebase-pr/$repo/pr{{.inputs.pr}}
       d=$base
-      rm -rf "$d"; mkdir -p "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"; mkdir -p "$d"
       gh pr view {{.inputs.pr}} --repo "$repo" \
         --json title,body,url,state,author,mergeable,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner \
         > "$d/meta.json"
@@ -117,19 +117,27 @@ states:
     type: step
     command: |
       set -eu
+      export LC_ALL=C
       d=${STATE_DIR:-/state}/rebase-pr/{{.inputs.repo}}/pr{{.inputs.pr}}
       w=$d/work
       git -C "$w" config user.name "$(gh api user --jq .login)"
       git -C "$w" config user.email "$(gh api user --jq .id)+$(gh api user --jq .login)@users.noreply.github.com"
       export GIT_EDITOR=true
       n=$(cat "$d/stops" 2>/dev/null || echo 0)
+      rc=0
       if [ "$n" = 0 ]; then
-        git -C "$w" rebase "$(cat "$d/base.sha")" >/dev/null 2>&1 || true
+        git -C "$w" rebase "$(cat "$d/base.sha")" >/dev/null 2>&1 || rc=$?
       else
         git -C "$w" add -A
-        git -C "$w" rebase --continue >/dev/null 2>&1 || true
+        git -C "$w" rebase --continue >/dev/null 2>&1 || rc=$?
       fi
-      if git -C "$w" status | grep -q 'rebase in progress'; then
+      # git status prints a sentence, translated on a French machine: ask the
+      # directory instead, so a stopped rebase is never read as a finished one.
+      in_progress=false
+      for g in rebase-merge rebase-apply; do
+        [ -d "$(git -C "$w" rev-parse --git-path "$g")" ] && in_progress=true
+      done
+      if [ "$in_progress" = true ]; then
         git -C "$w" diff --name-only --diff-filter=U > "$d/conflicts.txt"
         n=$((n+1)); echo "$n" > "$d/stops"
         if [ "$n" -gt 10 ] || [ ! -s "$d/conflicts.txt" ]; then
@@ -138,8 +146,12 @@ states:
           echo "STUCK"; exit 0
         fi
         echo "CONFLICT stop $n: $(tr '\n' ' ' < "$d/conflicts.txt")"
-      else
+      elif [ "$rc" = 0 ]; then
         echo "REBASED"
+      else
+        git -C "$w" rebase --abort || true
+        printf 'git rebase failed with code %s\n' "$rc" > "$d/stuck.md"
+        echo "STUCK"; exit 0
       fi
     timeout: 120
     transitions:
@@ -157,6 +169,9 @@ states:
       allowed_tools: "Read,Grep,Glob,Write,Edit"
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/rebase-pr-resolve.md"
+    # The agent works inside the checkout, so its tools and any MCP server see the
+    # repository rather than awf's own directory (awf after v0.13.1).
+    dir: "{{.env.STATE_DIR}}/rebase-pr/{{.inputs.repo}}/pr{{.inputs.pr}}/work"
     timeout: 1200
     on_success: evidence_resolve
     on_failure: error
@@ -204,6 +219,12 @@ states:
       old=$(jq -r '.headRefOid' "$d/meta.json")
       head_repo=$(jq -r '(.headRepository.nameWithOwner // (.headRepositoryOwner.login + "/" + .headRepository.name))' "$d/meta.json")
       if [ "$(git -C "$w" rev-parse HEAD)" = "$old" ]; then echo "nothing to push"; exit 0; fi
+      # Git drops a commit whose patch is already in the base, so a rebase can end
+      # with HEAD at the base and every commit gone. Pushing that erases the branch.
+      if [ "$(git -C "$w" rev-parse HEAD)" = "$(cat "$d/base.sha")" ]; then
+        echo "the rebase dropped every commit: the branch would become its base, no push" > "$d/stuck.md"
+        echo "STUCK: rebase dropped every commit, no push"; exit 0
+      fi
       if [ -n "{{.inputs.autonomy}}" ] || [ -n "{{.inputs.sandbox}}" ]; then
         grc=0
         git -C "$w" diff "$old" HEAD > "$d/held.patch"
@@ -236,9 +257,9 @@ states:
       $(cat "$d/stuck.md")
       <$url>"
       else
-        echo "nothing pushed and not stuck, no notification"; rm -rf "$d/work"; exit 0
+        echo "nothing pushed and not stuck, no notification"; "${DOTS_HOME:-/work}/bin/wipe" "$d/work"; exit 0
       fi
-      rm -rf "$d/work"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d/work"
       echo "$msg"
       if [ -n "${DISCORD_WEBHOOK:-}" ]; then
         jq -n --arg c "$msg" '{content: $c}' \

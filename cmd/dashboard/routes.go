@@ -57,6 +57,9 @@ func routes(d *dash, ui string, proxy *httputil.ReverseProxy) *http.ServeMux {
 	mux.HandleFunc("/api/remote-runs", scoped(d, d.remoteRuns, rule{shape: shapeRemote}))
 	mux.HandleFunc("/api/repos", scoped(d, d.repos, repoField))
 	mux.HandleFunc("/api/repos/names", scoped(d, d.repoNames, rule{shape: shapeRepoNames}))
+	// The launcher asks one repository for what it can point a run at (issues, pull requests,
+	// tickets): owner only, since it names work the visitor may not see.
+	mux.HandleFunc("/api/pick", d.ownerOnly(d.pick))
 	d.ownerWrite(mux, "/api/repos/config", "", d.reposConfig)
 	d.ownerWrite(mux, "/api/worker-local", "", d.workerLocal)
 	mux.HandleFunc("/api/replay", scoped(d, d.replay, ruleRun))

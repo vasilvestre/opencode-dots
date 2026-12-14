@@ -104,3 +104,10 @@ merge when the change is safe to merge as it stands, hold when it needs
 work first. The tend workflow reads that word before it enables
 auto-merge, so hold on anything you would not merge yourself, and always
 on a security finding.
+
+The review ends with that same word as one line for the human, so a
+reader who stops there knows the answer. Put it last in review.md, after
+both sections:
+
+Verdict: merge, no finding to fix; a peer review is still the last word.
+Verdict: hold, <the one thing that must change before merge>.

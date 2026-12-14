@@ -23,7 +23,9 @@ Long agent prompts live in `prompts/`; a step loads one with `prompt_file: "{{.a
 Hidden workflows (a name starting with `_`) are not in this table: another workflow calls them, or you run one by
 hand. `_classify-item` rates one work item 1, 2 or 3 and posts nothing ([classification.md](classification.md)).
 `_propose-links` writes a link proposal between two work items ([links.md](links.md)). `_fix-issue-owned` and
-`_fix-issue-external` are the two paths of `fix-issue`.
+`_fix-issue-external` are the two paths of `fix-issue`. `_review` runs one review pass over a change: the
+self-review of `fix-issue` and the review of `review-pr` are the same agent step, with a prompt and a model
+role per caller.
 
 Every workflow reads `STATE_DIR` from the environment. With `opencode=local`
 that is an absolute host path, because the local opencode server resolves paths
@@ -96,7 +98,7 @@ through `GET /api/models` and `PUT /api/models`. Its role mapping is fixed:
 | Preset | Roles |
 | --- | --- |
 | `light` | `ask-pr/model`, `fix-ci/model`, `rebase-pr/model`, `_classify-item/model`, `reply-pr/model`, `review-pr/address_model` |
-| `default` | `_fix-issue-owned/model`, `_fix-issue-external/model`, `tend-repo/model`, `review-pr/review_model` |
+| `default` | `_fix-issue-owned/model`, `_fix-issue-external/model`, `tend-repo/model`, `review-pr/review_model`, `fix-issue/review_model` |
 | `claude_default` | `review-pr/claude_review_model` |
 | `claude_light` | `review-pr/claude_address_model` |
 
@@ -203,14 +205,15 @@ Steps:
    `diff.patch` so the next round reads the code as the fix left it. It also
    saves each round as `diff.round<N>.patch`, while `diff.patch` stays current.
 4. `post` runs `gh pr comment --body-file`, once per run.
-   When a fix round left edits on a branch the dot may not push to (not its own
-   `fix/*` branch), `post` keeps them as `fix.patch` and appends them to the
+   When a fix round left edits on a branch the dot may not push to (a pull
+   request I did not author), `post` keeps them as `fix.patch` and appends to the
    comment under "Proposed fix, not pushed", inside a `<details>` diff block cut
    at 60000 bytes. `fetch` writes `owned` once (`ok` or the reason); `decide`
    and `post` both read it. `notify` then names `fix.patch`. Ownership is one
    rule, in `bin/owns` (ADR 0015): the author is me, the branch is not
    `main`/`master`, and the head repository is the base repository or a fork of
-   mine, so a branch of an organization I write to counts as mine.
+   mine, so a branch of an organization I write to counts as mine. The branch
+   name is not part of the test: `feat/` and `chore/` are mine too (ADR 0067).
 5. `decide` sends a `merge` verdict to `automerge`, a `hold` on a pull request
    `owned` marks `ok` (my own `fix/*` or a delegated one) to `push`, and anything else to `notify`. `push` commits the
    worktree and pushes it, so the next `pr-updated` starts another run, capped
@@ -457,8 +460,24 @@ Steps:
    has its own `model` input, edited as its own role in the Config view. A run
    on an issue that was already worked reads `worklog.md` and the tower memory
    record of the earlier run before it starts.
-3. `push` commits on a `fix/<N>-<date>` branch, pushes it and opens a pull
-   request whose body ends with `Closes #N`, so merging closes the issue. On a
+3. `review_prep` reviews the change before it is published, when the run asks
+   for it with `self_review: on`; `bin/jira-take` asks by default. It stages the
+   worktree and writes `diff.patch`, then `_review` reads it with
+   `fix-issue/review_model`, a different model from the one that fixed, and
+   writes `review.md` and `review.verdict`. The prompt asks for what breaks
+   only: a path that stopped working, a part of the issue the change misses, a
+   claim in `fix.md` the diff does not support. Style, naming and refactors are
+   not findings. An open finding sends the agent back to `_fix-issue-owned` or
+   `_fix-issue-external` once, with `review-feedback.md` in the run directory;
+   the second round publishes whatever it has. `review_prep` prints `SKIP`
+   without `self_review`, and on a worktree with nothing to review, so a run
+   without the input behaves as before. The gate at `push` still decides what
+   may be published: this loop corrects the change, it never outranks the
+   ceiling.
+4. `push` commits on a `fix/<N>` branch, pushes it and opens a pull
+   request whose body ends with `Closes #N`, so merging closes the issue. The
+   branch is per issue, not per run: a second run on the same ticket replaces
+   its commit and updates the same pull request. On a
    repository the token cannot write to, the branch goes to your fork instead:
    the step reuses `<you>/<repo>` when it is a fork of that repository, creates
    it when it does not exist yet, and refuses a same-named repository that is
@@ -467,7 +486,7 @@ Steps:
    agent that left edits but no `fix.md` fails the run, keeps the worktree and
    comments `answer.md` on the issue, instead of dropping the edits and ending
    in success. See ADRs 0020 and 0021.
-4. `notify` posts the pull request URL on Discord when `DISCORD_WEBHOOK` is set.
+5. `notify` posts the pull request URL on Discord when `DISCORD_WEBHOOK` is set.
 
 `fix-issue` never merges. The pull request waits for your review, or for
 whatever closes it.
@@ -574,6 +593,8 @@ bin/run review-pr --here
 
 `--here` fills `repo`, `pr` and `sha` from the open pull request of the
 current branch, so you run it from the checkout instead of typing the names.
+Without `repo`, `bin/run` reads it from the checkout you run it in, so
+`bin/run fix-ci pr=19` works from the repository's directory.
 
 It posts to `awf serve`, so the run lands in the history and the dashboard records its log.
 `bin/run` fills `sha` from GitHub when you give `pr`. Add any other input as `key=value`, for

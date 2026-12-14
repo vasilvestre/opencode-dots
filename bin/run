@@ -5,6 +5,7 @@
 #
 #   bin/run WORKFLOW [key=value ...] [--follow]
 #   bin/run review-pr repo=owner/repo pr=123 --follow
+#   bin/run fix-issue repo=owner/repo issue=BAP-17 --follow   # a tracker key fills ticket too
 #   bin/run review-pr --here          # repo, pr, sha from the current checkout
 #
 # A pull request workflow needs the head commit: pass `pr` and `sha` is filled
@@ -30,11 +31,15 @@ wf=${args[0]:-}
 [ -n "$wf" ] || { echo "usage: bin/run WORKFLOW [key=value ...] [--follow] [--here]" >&2; exit 2; }
 
 inputs='{}'
+# A key typed on the command line wins, even when its value is empty: `autonomy=` is
+# how a run asks for no ceiling, and tend.list must not put one back.
+given=" "
 for pair in "${args[@]:1}"; do
   [[ $pair == *=* ]] || { echo "run: not key=value: $pair" >&2; exit 2; }
   key=${pair%%=*}
+  given="$given$key "
   case "$key" in
-    repo|pr|issue|sha|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|upstream|advisory|provider|channel|role|item|why|theory) ;;
+    repo|pr|issue|sha|ticket|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|self_review|upstream|advisory|provider|channel|role|item|why|theory|frame) ;;
     *) echo "run: unknown input: $key (see docs/workflows.md)" >&2; exit 2 ;;
   esac
   # An agent that reads a workflow's documentation can mistake prose for an input and post it.
@@ -42,15 +47,37 @@ for pair in "${args[@]:1}"; do
   # the value that was wrong instead of failing later in the guard.
   value=${pair#*=}
   case "$key" in
-    pr|issue) [[ $value =~ ^[0-9]+$ ]] \
-      || { echo "run: $key must be a number, got '$value'" >&2; exit 2; } ;;
+    pr) [[ $value =~ ^[0-9]+$ ]] \
+      || { echo "run: pr must be a number, got '$value'" >&2; exit 2; } ;;
+    # A tracker key stands in for the issue number when a workflow reads the item from Jira or
+    # another tracker (`ticket`), so fix-issue accepts issue=BAP-17 as well as issue=17.
+    issue) [[ $value =~ ^[0-9]+$ || $value =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ ]] \
+      || { echo "run: issue must be a number or a tracker key, got '$value'" >&2; exit 2; } ;;
+    ticket) [[ $value =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ ]] \
+      || { echo "run: ticket must be a tracker key like BAP-17, got '$value'" >&2; exit 2; } ;;
     repo) [[ $value =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
       || { echo "run: repo must be owner/name, got '$value'" >&2; exit 2; } ;;
     sha) [[ $value =~ ^[0-9a-fA-F]{7,40}$ ]] \
       || { echo "run: sha must be a commit id, got '$value'" >&2; exit 2; } ;;
+    self_review) [[ $value =~ ^(on|off)?$ ]] \
+      || { echo "run: self_review must be on or off, got '$value'" >&2; exit 2; } ;;
   esac
   inputs=$(printf '%s' "$inputs" | jq -c --arg k "$key" --arg v "${pair#*=}" '. + {($k): $v}')
 done
+
+# A tracker key in `issue` also needs `ticket`: the workflow reads the item from the tracker and
+# keeps `issue` for its paths. Someone who types only the key means both, so fill it and say so.
+keyed=$(printf '%s' "$inputs" | jq -r 'if has("ticket") then "" else (.issue // "") end | select(test("^[A-Z][A-Z0-9_]*-[0-9]+$"))')
+if [ -n "$keyed" ]; then
+  echo "run: issue $keyed is a tracker key, so ticket=$keyed" >&2
+  inputs=$(printf '%s' "$inputs" | jq -c --arg t "$keyed" '. + {ticket:$t}')
+fi
+
+# A fix run reviews its own change before publishing, unless the caller says otherwise; bin/jira-take
+# asks the same way. `self_review=off` publishes what the agent wrote without the second pass.
+if [ "$wf" = fix-issue ] && [ "$(printf '%s' "$inputs" | jq -r 'has("self_review")')" = false ]; then
+  inputs=$(printf '%s' "$inputs" | jq -c '. + {self_review:"on"}')
+fi
 
 api=${AWF_URL:-http://127.0.0.1:2511}
 
@@ -128,8 +155,9 @@ if [ -f tend.list ]; then
   list_line=$(awk -v r="$repo" 'r != "" && $1 == r { print; exit }' tend.list 2>/dev/null || true)
   for field in $list_line; do
     case "$field" in
-      autonomy=*|identity=*)
+      autonomy=*|identity=*|verify=*)
         key=${field%%=*}
+        case "$given" in *" $key "*) continue ;; esac
         inputs=$(printf '%s' "$inputs" | jq -c --arg k "$key" --arg v "${field#*=}" \
           'if (.[$k] // "") == "" then .[$k] = $v else . end')
         echo "run: $key=${field#*=} from tend.list" >&2

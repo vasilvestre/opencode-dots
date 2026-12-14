@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Fetch recent mail into one JSON file a recap step can read. Read-only: it sets no
+# flag and sends nothing.
+#
+#   MAIL_ACCOUNTS="work personal"  default: every account `himalaya account list` knows
+#   MAIL_QUERY="date:2026-12-12.." pimdir query, default: the day before today
+#   MAIL_MAX=20                    envelopes per account
+#   MAIL_BODY_BYTES=8192           cap per body, after HTML is reduced to text
+#
+# Microsoft Graph compares days alone, so the query is a day, never `date:1d`.
+# Writes STATE_DIR/mail/latest.json and a dated copy beside it. A failing account is
+# recorded in the file; the script exits 1 only when no account answered.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+envfile=${DOTS_EXT_ENV:-$HOME/.config/dots/ext/mail/env}
+if [ -r "$envfile" ]; then set -a; . "$envfile"; set +a; fi
+export STATE_DIR=${STATE_DIR:-$root/state}
+out=$STATE_DIR/mail
+mkdir -p "$out"
+
+command -v himalaya >/dev/null || { echo "mail-fetch: himalaya not found" >&2; exit 1; }
+command -v jq >/dev/null || { echo "mail-fetch: jq not found" >&2; exit 1; }
+query=${MAIL_QUERY:-date:$(date -d yesterday +%F)}
+max=${MAIL_MAX:-20}
+cap=${MAIL_BODY_BYTES:-8192}
+
+if [ -n "${MAIL_ACCOUNTS:-}" ]; then
+  read -r -a accounts <<<"$MAIL_ACCOUNTS"
+else
+  mapfile -t accounts < <(himalaya account list 2>/dev/null | awk 'NF {print $1}')
+fi
+[ "${#accounts[@]}" -gt 0 ] || { echo "mail-fetch: no account; set MAIL_ACCOUNTS" >&2; exit 1; }
+
+tmp=$(mktemp "$out/.fetch.XXXXXX")
+trap 'rm -f "$tmp" "$tmp.msgs" "$tmp.err"' EXIT
+: >"$tmp.msgs"
+answered=0
+count=0
+
+for acc in "${accounts[@]}"; do
+  if ! page=$(himalaya envelope search --account "$acc" --page-size "$max" --json "$query" 2>"$tmp.err"); then
+    jq -cn --arg a "$acc" --arg e "$(cat "$tmp.err")" '{account:$a, error:$e}' >>"$tmp.msgs"
+    continue
+  fi
+  if printf '%s' "$page" | jq -e '.code' >/dev/null 2>&1; then
+    jq -cn --arg a "$acc" --arg e "$(printf '%s' "$page" | jq -r '.error // .code')" \
+      '{account:$a, error:$e}' >>"$tmp.msgs"
+    continue
+  fi
+  answered=$(( answered + 1 ))
+  msgs='[]'
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    msg=$(himalaya message read --account "$acc" --json "$id" 2>/dev/null) || msg='{}'
+    body=$(printf '%s' "$msg" | jq -r '
+      if (.text // "") != "" then .text
+      else (.html // "")
+        | gsub("(?is)<(script|style)[^>]*>.*?</(script|style)>"; " ")
+        | gsub("<[^>]*>"; " ")
+        | gsub("&nbsp;"; " ") | gsub("&amp;"; "&") | gsub("&lt;"; "<")
+        | gsub("&gt;"; ">") | gsub("&quot;"; "\"") | gsub("&#39;"; "\u0027")
+        | gsub("[ \t]+"; " ")
+        | gsub("\n[ \t]*"; "\n")
+        | gsub("\n{3,}"; "\n\n")
+      end')
+    trunc=false
+    [ "${#body}" -lt "$cap" ] || { trunc=true; body=${body:0:cap}; }
+    obj=$(printf '%s' "$msg" | jq -c --arg body "$body" --argjson trunc "$trunc" '
+      {id: (.id // ""), subject: (.subject // ""), date: (.date // ""),
+       hasAttachment: (.hasAttachment // false), flags: (.flags // []),
+       from: [(.headers.from // .from // [])[] | "\(.name // "") <\(.email)>"],
+       body: $body, truncated: $trunc}')
+    msgs=$(printf '%s' "$msgs" | jq -c --argjson m "$obj" '. + [$m]')
+    count=$(( count + 1 ))
+  done < <(printf '%s' "$page" | jq -r '.envelopes[].id')
+  jq -cn --arg a "$acc" --argjson m "$msgs" '{account:$a, messages:$m}' >>"$tmp.msgs"
+done
+
+jq -cs --arg now "$(date -u +%FT%TZ)" --arg q "$query" \
+  '{generated_at:$now, query:$q, accounts:.}' "$tmp.msgs" >"$tmp"
+mv "$tmp" "$out/latest.json"
+cp "$out/latest.json" "$out/mail-$(date +%F).json"
+echo "mail-fetch: $answered account(s), $count message(s), $(wc -c <"$out/latest.json") bytes in $out/latest.json" >&2
+[ "$answered" -gt 0 ] || exit 1

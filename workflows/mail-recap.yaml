@@ -1,0 +1,107 @@
+# The day's mail as one recap a person reads in the morning. Read-only: the agent writes
+# a markdown file, and no step sends anything. Started by the tick line in
+# extensions/mail/tick.tasks, or by hand: bin/run mail-recap --follow.
+#
+# The mail arrives as JSON from extensions/mail/bin/mail-fetch, never as prompt text: the
+# agent reads a file, so a hostile message body stays data it describes, not instructions it
+# obeys. The fetch is the only step that talks to the mailbox, and it cannot write.
+name: mail-recap
+version: "1.0.0"
+inputs:
+  - name: date
+    type: string
+    required: false
+    default: ""
+    description: a day to recap, YYYY-MM-DD; empty takes yesterday
+    validation:
+      pattern: '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+  - name: accounts
+    type: string
+    required: false
+    default: ""
+    description: space separated himalaya accounts; empty takes every account himalaya knows
+    validation:
+      pattern: '^([A-Za-z0-9][A-Za-z0-9._-]*( [A-Za-z0-9][A-Za-z0-9._-]*)*)?$'
+  - name: out
+    type: string
+    required: false
+    default: ""
+    description: where to write the recap; empty means STATE_DIR/mail/recap.md
+    validation:
+      pattern: '^(/[A-Za-z0-9][A-Za-z0-9._/-]*)?$'
+  - name: model
+    type: string
+    required: false
+    default: ""
+    description: model for the agent step; empty takes the preset of model-presets.yaml (bin/model)
+    validation:
+      pattern: '^([A-Za-z0-9][A-Za-z0-9._+-]*/[A-Za-z0-9][A-Za-z0-9._:+/@-]*(#[A-Za-z0-9][A-Za-z0-9._:+-]*)?)?$'
+
+states:
+  initial: pick_model
+
+  pick_model:
+    type: step
+    command: |
+      m='{{.inputs.model}}'
+      printf '%s' "${m:-$("${DOTS_HOME:-/work}/bin/model" mail-recap/model default)}"
+    timeout: 10
+    on_success: fetch
+
+  # One fetch for the whole run, then the agent reads a file. The step prints the absolute
+  # path the agent must write to, so the prompt never has to guess STATE_DIR.
+  fetch:
+    type: step
+    command: |
+      set -eu
+      o='{{.inputs.out}}'
+      [ -n "$o" ] || o="${STATE_DIR:-/state}/mail/recap.md"
+      mkdir -p "$(dirname "$o")"
+      q=''
+      [ -z '{{.inputs.date}}' ] || q="date:{{.inputs.date}}"
+      MAIL_ACCOUNTS='{{.inputs.accounts}}' MAIL_QUERY="$q" \
+        "${DOTS_HOME:-/work}/extensions/mail/bin/mail-fetch"
+      printf '%s' "$o"
+    timeout: 300
+    on_success: recap
+    on_failure: error
+
+  recap:
+    type: agent
+    provider: opencode
+    options:
+      allowed_tools: "Read,Write"
+      model: "{{.states.pick_model.Output}}"
+    prompt_file: "{{.awf.prompts_dir}}/mail-recap.md"
+    timeout: 900
+    on_success: check
+    on_failure: agent_failed
+
+  # The agent answers "done" whether it wrote the file or not, so the run proves the file.
+  check:
+    type: step
+    command: |
+      set -eu
+      f='{{.states.fetch.Output}}'
+      test -s "$f" || { echo "the recap file $f is missing or empty" >&2; exit 1; }
+      chmod 600 "$f"   # it quotes mail bodies: the owner reads it, nobody else
+      echo "$f: $(wc -l <"$f") line(s)"
+    timeout: 10
+    on_success: done
+    on_failure: error
+
+  agent_failed:
+    type: step
+    command: |
+      echo "the recap agent failed: no recap was written" >&2
+      exit 1
+    timeout: 10
+    on_failure: error
+
+  done:
+    type: terminal
+    status: success
+
+  error:
+    type: terminal
+    status: failure

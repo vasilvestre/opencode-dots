@@ -78,7 +78,15 @@ inputs:
     type: string
     required: false
     default: ""
-    description: base64 of the repository's verify block (run the repository's .dots/verify on the patched tree, tests and a browser, and put the result in the pull request text); empty means off
+    description: base64 of the repository's verify block (run the repository's verify script on the patched tree, tests and a browser, and put the result in the pull request text); empty means off
+
+  - name: self_review
+    type: string
+    required: false
+    default: ""
+    description: "on reads the change with a second model before publishing and sends the agent back once on an open finding; empty keeps the run as before"
+    validation:
+      pattern: '^(on|off)?$'
 
 states:
   initial: budget_check
@@ -151,10 +159,12 @@ states:
         age=$(( $(date +%s) - $(stat -c %Y "$lock") ))
         if [ "$age" -gt 1200 ]; then
           echo "taking over a stale lock held for ${age}s"
-          rm -rf "$lock"
+          "${DOTS_HOME:-/work}/bin/wipe" "$lock"
           break
         fi
-        if [ "$waited" -ge 600 ]; then
+        # Shorter than this step's timeout, so a locked-out run gives up and
+        # says so instead of dying on "execution timed out" with no reason.
+        if [ "$waited" -ge 120 ]; then
           echo "lock still held after ${waited}s, giving up on this run"
           rm -f "$pkeep"
           printf LOCK_GIVEUP
@@ -164,12 +174,24 @@ states:
         waited=$((waited + 5))
       done
       mkdir "$lock"
+      # The lock lives until release or release_error wipes it: releasing it here
+      # would let a second run wipe the worktree this one still works in.
+      # A run that dies without reaching them leaves a lock behind, and the
+      # takeover above clears it after 1200s.
+      src=
+      ref=
+      cleanup() {
+        [ -n "$ref" ] && git -C "$src" update-ref -d "$ref" 2>/dev/null || true
+      }
+      trap cleanup EXIT
 
       # worklog.md is the memory of earlier runs on this issue, and the wipe
       # below recreates the directory: hold the file aside.
       keep=$(mktemp)
       [ -s "$d/worklog.md" ] && cp "$d/worklog.md" "$keep" || true
-      rm -rf "$d"
+      # A container the agent ran in the worktree can leave a file we may not
+      # delete: bin/wipe moves such a directory aside instead of dying on it.
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"
       mkdir -p "$d"
       [ -s "$pkeep" ] && mv "$pkeep" "$d/pickup" || rm -f "$pkeep"
       [ -s "$keep" ] && mv "$keep" "$d/worklog.md" || rm -f "$keep"
@@ -198,7 +220,6 @@ states:
       # shares, so a concurrent run overwrites it. Fetch into a ref private to
       # this step run, and delete it on every exit.
       ref="refs/dots/fetch/fix-issue-{{.inputs.issue}}-$$"
-      trap 'git -C "$src" update-ref -d "$ref" 2>/dev/null || true' EXIT
       git -C "$src" fetch --quiet "$url" "+refs/heads/$branch:$ref"
       git -C "$src" worktree prune
       git -C "$src" worktree remove --force "$d/work" 2>/dev/null || true
@@ -361,12 +382,21 @@ states:
       iss={{.inputs.issue}}
       d=${STATE_DIR:-/state}/fix/$repo/issue-$iss
       work="$d/work"
-      rm -rf "$d/verify"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d/verify"
       [ -n "{{.inputs.verify}}" ] || { echo "verify: off"; exit 0; }
-      [ -n "$(git -C "$work" status --porcelain)" ] || { echo "verify: no change to verify"; exit 0; }
+      cfg=$(printf '%s' "{{.inputs.verify}}" | base64 -d 2>/dev/null || true)
+      # A ticket that asks to check something changes no file. A repository that says `unchanged: true` is verified
+      # anyway: the checks the agent wrote are the whole work, and reading the code is not a proof of behaviour.
+      if [ -z "$(git -C "$work" status --porcelain)" ]; then
+        if [ "$(printf '%s' "$cfg" | jq -r '.unchanged // false' 2>/dev/null)" = true ] && [ -s "$d/checks.json" ]; then
+          echo "verify: no change, checking the tree as it is"
+        else
+          echo "verify: no change to verify"; exit 0
+        fi
+      fi
       # An agent that edited the checkout and stopped before writing fix.md has not finished: there is nothing worth
       # running yet. Say so as a result of its own, and the loop sends the agent back to finish.
-      if [ ! -s "$d/fix.md" ]; then
+      if [ ! -s "$d/fix.md" ] && [ -n "$(git -C "$work" status --porcelain)" ]; then
         mkdir -p "$d/verify"
         jq -n '{status: "abandoned", exit: 0, seconds: 0, note: "fix.md is missing"}' > "$d/verify/verify.json"
         printf '## Verification: abandoned\n\nThe agent stopped after editing the checkout and before writing fix.md, so nothing was tried. Finish the work: your edits are in the checkout. Write fix.md, answer.md, worklog.md and checks.json.\n' > "$d/verify/report.md"
@@ -418,6 +448,98 @@ states:
     timeout: 60
     transitions:
       - when: 'states.verify_next.Output contains "RETRY"'
+        goto: route
+    on_success: review_prep
+    on_failure: push
+
+  # Self-review (`self_review: on`): a second agent pass, on another model, reads the change before
+  # it is published and says whether it breaks something. An open finding sends the agent back once
+  # with the review in review-feedback.md, so a run corrects itself instead of shipping a wrong fix.
+  # It never blocks: after the last round the run publishes what it has and the gate still decides.
+  review_prep:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      iss={{.inputs.issue}}
+      d=${STATE_DIR:-/state}/fix/$repo/issue-$iss
+      [ -n "{{.inputs.self_review}}" ] && [ "{{.inputs.self_review}}" != off ] || { echo "review: off"; printf SKIP; exit 0; }
+      [ -n "$(git -C "$d/work" status --porcelain)" ] || { echo "review: no change to review"; printf SKIP; exit 0; }
+      # The reviewer reads the patch the run would push, not the checkout's history.
+      git -C "$d/work" add -A >/dev/null 2>&1 || true
+      git -C "$d/work" diff --cached > "$d/diff.patch"
+      # review.round counts the rounds of the loop and stays; these three are this round's.
+      rm -f "$d/review.md" "$d/review.verdict" "$d/review-feedback.md"
+      echo "review: $(wc -l < "$d/diff.patch") patch lines to read"
+    timeout: 120
+    transitions:
+      - when: 'states.review_prep.Output contains "SKIP"'
+        goto: push
+    on_success: pick_review_model
+    on_failure: push
+
+  # A different model from the one that fixed, so the review is a second look and not a rubber
+  # stamp. Edit fix-issue/review_model in model-presets.yaml to choose it (ADR 0052).
+  pick_review_model:
+    type: step
+    command: |
+      printf '%s' "$("${DOTS_HOME:-/work}/bin/model" fix-issue/review_model default)"
+    timeout: 10
+    on_success: review_self
+    on_failure: push
+
+  # The review itself is the shared hidden workflow _review: one agent pass with the prompt named
+  # below, on the model above, plus its evidence row. A failed review is not a stop: the run
+  # publishes what it has and the gate still decides.
+  review_self:
+    type: call_workflow
+    workflow: _review
+    inputs:
+      repo: "{{.inputs.repo}}"
+      workflow: fix-issue
+      run: "{{.env.STATE_DIR}}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}"
+      dir: "{{.env.STATE_DIR}}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}/work"
+      prompt: fix-issue-review.md
+      model: "{{.states.pick_review_model.Output}}"
+      provider: opencode
+      issue: "{{.inputs.issue}}"
+      ticket: "{{.inputs.ticket}}"
+    timeout: 1700
+    on_success: review_next
+    on_failure: review_next
+
+  # The loop's brake: one extra fix round at most, and only when there is still a change to correct.
+  # No verdict (the reviewer failed or wrote nothing) publishes what the run has: a review is a
+  # second look, never a stop.
+  review_next:
+    type: step
+    command: |
+      set -eu
+      repo={{.inputs.repo}}
+      iss={{.inputs.issue}}
+      d=${STATE_DIR:-/state}/fix/$repo/issue-$iss
+      if [ ! -s "$d/review.verdict" ]; then
+        echo "review: no verdict, publishing what the run has"
+        printf DONE
+        exit 0
+      fi
+      verdict=$(tr -d '[:space:]' < "$d/review.verdict")
+      round=$(cat "$d/review.round" 2>/dev/null || echo 0)
+      if [ "$verdict" != pass ] && [ "$round" -lt 1 ] && [ -n "$(git -C "$d/work" status --porcelain)" ]; then
+        echo $((round + 1)) > "$d/review.round"
+        {
+          printf 'Your change was reviewed before publishing and has open findings. Your edits are still in the checkout: correct them there, then rewrite fix.md and answer.md to match what the code now does.\n\n'
+          cat "$d/review.md"
+        } > "$d/review-feedback.md"
+        echo "review: $verdict, sending the agent back"
+        printf RETRY
+      else
+        echo "review: $verdict after $round extra round(s)"
+        printf DONE
+      fi
+    timeout: 60
+    transitions:
+      - when: 'states.review_next.Output contains "RETRY"'
         goto: route
     on_success: push
     on_failure: push
@@ -477,7 +599,7 @@ states:
               || echo "issue comment failed"; fi
           fi
         fi
-        rm -rf "$d.lock"
+        "${DOTS_HOME:-/work}/bin/wipe" "$d.lock"
         exit 1
       fi
       title=$(head -1 "$d/fix.md")
@@ -488,12 +610,15 @@ states:
           "${DOTS_HOME:-/work}/bin/dot-sign" fix-issue "$iss" < "$d/fix.md" > "$d/fix.signed.md"
         mv "$d/fix.signed.md" "$d/fix.md"
       fi
-      branch="fix/$iss-$(date -u +%Y%m%d-%H%M)"
+      # One branch per issue, not per run: a second run on the same ticket continues the same
+      # branch, so its pull request is updated instead of duplicated. The commit is rebuilt from
+      # the base by this run, so the branch is reset (`-B`) rather than stacked.
+      branch="fix/$iss"
       login=$(gh api user --jq .login)
       uid=$(gh api user --jq .id)
       git -C "$work" config user.name "$login"
       git -C "$work" config user.email "$uid+$login@users.noreply.github.com"
-      git -C "$work" checkout --quiet -b "$branch"
+      git -C "$work" checkout --quiet -B "$branch"
       git -C "$work" add -A
       git -C "$work" commit --quiet -m "$title"
       # The agent step can run for 25 minutes, so the base read at fetch time is
@@ -589,8 +714,16 @@ states:
         push_url="https://github.com/$fork.git"
         head_ref="$login:$branch"
       fi
+      # The branch may already be on the remote from an earlier run, at a commit this one replaces.
+      # Force it, but only while it is still where this run last saw it: a commit a human added is
+      # never overwritten. `ls-remote` reads the tip with the same credentials the push uses.
+      lease=$(git -C "$work" ls-remote "$push_url" "refs/heads/$branch" 2>/dev/null | cut -f1)
       echo "pushing $branch to $push_url" | tee -a "$d/push.log"
-      git -C "$work" push --quiet "$push_url" "HEAD:$branch"
+      if [ -n "$lease" ]; then
+        git -C "$work" push --quiet --force-with-lease="refs/heads/$branch:$lease" "$push_url" "HEAD:$branch"
+      else
+        git -C "$work" push --quiet "$push_url" "HEAD:$branch"
+      fi
       # Autonomy ceiling (ADR 0040): bin/publish-gate decides, an empty input is legacy.
       if [ -n "{{.inputs.autonomy}}" ] || [ -n "$bover" ] || [ -n "{{.inputs.sandbox}}" ]; then
         grc=0
@@ -602,8 +735,16 @@ states:
       fi
       if [ -n "{{.inputs.ticket}}" ]; then printf '\n\nSource: jira:%s\n' "$iss" >> "$d/fix.md"
       else printf '\n\nCloses #%s\n' "$iss" >> "$d/fix.md"; fi
-      url=$(gh pr create --repo "$repo" --head "$head_ref" --base "$(cat "$d/default_branch")" \
-        --title "$title" --body-file "$d/fix.md" | tail -1)
+      # One pull request per branch: a second run updates the open one, because gh refuses a
+      # duplicate and a re-run must not lose its result. `--head` takes `owner:branch` like create.
+      url=$({ gh pr list --repo "$repo" --head "$head_ref" --state open --json url --jq '.[0].url // ""' 2>/dev/null || echo ""; })
+      if [ -n "$url" ]; then
+        echo "pull request already open, updating $url" | tee -a "$d/push.log"
+        gh pr edit "$url" --title "$title" --body-file "$d/fix.md" || echo "pull request update failed"
+      else
+        url=$(gh pr create --repo "$repo" --head "$head_ref" --base "$(cat "$d/default_branch")" \
+          --title "$title" --body-file "$d/fix.md" | tail -1)
+      fi
       echo "$url" | tee "$d/pr-url"
       [ -z "{{.inputs.ticket}}" ] || "${DOTS_HOME:-/work}/bin/jira-note" "$iss" "Pull request: $url" || true
       git -C "$work" --no-pager diff --stat "HEAD~1"
@@ -618,9 +759,11 @@ states:
       repo={{.inputs.repo}}
       iss={{.inputs.issue}}
       d=${STATE_DIR:-/state}/fix/$repo/issue-$iss
-      rm -rf "$d.lock"
-      # The pull request is pushed and the answer written: drop the checkout.
-      rm -rf "$d/work"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d.lock"
+      # The pull request is pushed and the answer written: drop the checkout. A file
+      # a root container left behind cannot stop the notification, or the run ends
+      # with no word anywhere.
+      "${DOTS_HOME:-/work}/bin/wipe" "$d/work"
       pr=$(cat "$d/pr-url" 2>/dev/null || true)
       echo "issue #$iss: ${pr:-no pull request}"
       # A run that declines must still say so where I read the issue: the
@@ -666,8 +809,10 @@ states:
   release:
     type: step
     command: |
+      d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+      # The run is over: the lock it took must not block the next one.
+      "${DOTS_HOME:-/work}/bin/wipe" "$d.lock" 2>/dev/null || true
       if [ -z "{{.inputs.ticket}}" ]; then
-        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
         if [ -e "$d/pickup" ]; then
           AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
           rm -f "$d/pickup"
@@ -680,8 +825,10 @@ states:
   release_error:
     type: step
     command: |
+      d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
+      # This run is over: the lock it took must not block the next one.
+      "${DOTS_HOME:-/work}/bin/wipe" "$d.lock" 2>/dev/null || true
       if [ -z "{{.inputs.ticket}}" ]; then
-        d=${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}
         if [ -e "$d/pickup" ]; then
           AUTONOMY="{{.inputs.autonomy}}" "${DOTS_HOME:-/work}/bin/pickup" stop "{{.inputs.repo}}" "{{.inputs.issue}}" || true
           rm -f "$d/pickup"

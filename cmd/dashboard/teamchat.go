@@ -236,7 +236,7 @@ func (d *dash) readTeamMessages(channel string, from, to time.Time) []teamMessag
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(b), "\n") {
+		for line := range strings.SplitSeq(string(b), "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" {
 				continue
@@ -282,11 +282,11 @@ func (d *dash) appendTeamMessage(channel, role, kind, subject, to, replyTo, body
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
 	at := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	line, err := json.Marshal(teamMessage{
 		At:      at,
-		ID:      at + "-" + fmt.Sprintf("%04x", rand.Uint32()&0xffff),
+		ID:      at + "-" + fmt.Sprintf("%04x", rand.Uint32()&0xffff), //nolint:gosec // a message id, not a secret
 		Channel: channel,
 		Role:    role,
 		Kind:    kind,

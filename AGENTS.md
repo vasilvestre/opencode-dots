@@ -26,6 +26,7 @@ internal/      jobs/: the queue (leases, claims, pause); events/: the Mercure cl
 model-presets.yaml  global model presets, read by the workflows at run time (bin/model)
 docs/          indexed by docs/README.md: workflows, units, remote and the queue, autonomy, pause, runner, paths, health, sources
 workflows/     awf state machines: review-pr, reply-pr, tend-repo, fix-issue, fix-ci, and hidden helpers (_name)
+extensions/    one folder per integration: tick.tasks, bin/, env.example, README; see extensions/README.md
 deploy/sandbox/ Dockerfile of the throwaway test image for bin/sandbox-run
 deploy/        a server as code (ADR 0028): providers/<name> (OpenTofu), types/local (system.sh, user.sh, push.sh), test/;
                tick/<role>.tasks: the short recurring jobs of a role (bin/tick); hub/: the Mercure hub's Caddyfile
@@ -59,6 +60,7 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
 | Stop the dot, or one repository | `bin/pause`, `docs/pause.md` | the gate, tend and the queue read `STATE_DIR/pause/` |
 | Install or check a machine | `bin/dots-units`, `docs/units.md` | roles: workstation, server, worker |
 | Add a short recurring job | `deploy/tick/<role>.tasks`, `bin/tick` | a task line, not a new timer |
+| Add an integration that runs on a schedule | `extensions/<name>/`, `extensions/README.md` | `tick.tasks` next to its code; a private one lives in `~/.config/dots/ext/` |
 | The job queue and workers | `internal/jobs`, `cmd/dashboard/queue.go`, `cmd/worker`, `docs/remote.md` | ADR 0048 |
 | Worker tokens, hub tokens | `cmd/dashboard/workertokens.go`, `hubtoken.go`, `bin/worker-token` | tokens kept only as hashes |
 | Where a repository lives on a machine | `bin/where`, `docs/paths.md` | `~/.config/dots/paths`, the Projects card on Home |
@@ -96,6 +98,9 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
   `acme`, `webapp`. A push that carries one is blocked.
 - A short recurring job is a line in `deploy/tick/<role>.tasks`, not a new
   `.timer`. The only timers left are `dots-tick` and the daily `dots-tend`.
+- An integration called by a tick line or a workflow step lives in `extensions/<name>/`,
+  not in `bin/`: its schedule, its commands and its settings stay together. `bin/` keeps
+  the commands a human types and the wrappers of an external tool.
 - A request the user repeats three times becomes a workflow step or a prompt in
   `prompts/`, not chat context. `bin/run` starts the workflow; a conversation
   does not imitate it.

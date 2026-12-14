@@ -1,0 +1,3 @@
+# The mail recap, one line for the whole day. Same grammar as deploy/tick/<role>.tasks.
+# The workflow writes STATE_DIR/mail/recap.md and sends nothing.
+mail-recap  1d  900  bin/run mail-recap

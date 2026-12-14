@@ -9,8 +9,12 @@
 # it is cleaned and handed to the script in $DOTS_VERIFY_CHECKS.
 #
 # Which script runs: the one committed at HEAD of the checkout (the default branch), never the copy in the
-# patch, so an edited script does not run on the worker. It runs in a copy of the patched tree (tracked and new
-# files, no .git), with these variables: DOTS_VERIFY_OUT, DOTS_VERIFY_CHECKS, DOTS_VERIFY_TIMEOUT.
+# patch, so an edited script does not run on the worker. An absolute or ~-prefixed path is the other case: a
+# script the project does not carry, kept in the dot's own machine configuration and replayed from repos.yaml;
+# the agent cannot edit it, so it runs in place and $0 is its real directory. It runs in a copy of the patched
+# tree (tracked and new files, no .git), with these variables: DOTS_VERIFY_OUT, DOTS_VERIFY_CHECKS,
+# DOTS_VERIFY_TIMEOUT, and DOTS_VERIFY_SOURCE, the checkout the run works on, for a script whose stack must
+# stay installed.
 #
 # Where it runs is one seam: with DOTS_VERIFY_RUNNER set, that command is run instead as
 #   $DOTS_VERIFY_RUNNER TREE SCRIPT OUTDIR TIMEOUT CHECKS
@@ -29,8 +33,9 @@ work=$1 out=$2 cfg=$3 checks_in=${4:-}
 conf=$(printf '%s' "$cfg" | base64 -d 2>/dev/null) && jq -e 'type == "object"' <<<"$conf" >/dev/null 2>&1 \
   || { echo "verify-run: the config is not base64 JSON" >&2; exit 2; }
 script=$(jq -r '.command // ".dots/verify"' <<<"$conf")
+script=${script/#\~/$HOME}
 timeout_s=$(jq -r '.timeout // 900' <<<"$conf")
-case $script in /*|*..*|*[[:space:]]*|'') echo "verify-run: bad command path '$script'" >&2; exit 2 ;; esac
+case $script in *..*|*[[:space:]]*|'') echo "verify-run: bad command path '$script'" >&2; exit 2 ;; esac
 min_s=${DOTS_VERIFY_MIN_TIMEOUT:-30}
 [[ $timeout_s =~ ^[0-9]+$ ]] && [ "$timeout_s" -ge "$min_s" ] && [ "$timeout_s" -le 3600 ] \
   || { echo "verify-run: timeout must be $min_s to 3600 seconds" >&2; exit 2; }
@@ -52,12 +57,19 @@ finish() { # STATUS EXIT NOTE
   echo "verify: $1 (${secs}s)"
 }
 
-# The script comes from HEAD, not from the working tree the agent edited.
-if ! git -C "$work" cat-file -e "HEAD:$script" 2>/dev/null; then
-  finish skip 0 "No \`$script\` at the base of this repository, so nothing could be run."
-  exit 0
+# The script comes from HEAD, not from the working tree the agent edited; a path outside the checkout is machine
+# configuration the agent cannot reach, so it runs where it is.
+if [[ $script == /* ]]; then
+  [ -f "$script" ] || { finish skip 0 "No script at \`$script\` on this machine, so nothing could be run."; exit 0; }
+  verify_script=$script
+else
+  if ! git -C "$work" cat-file -e "HEAD:$script" 2>/dev/null; then
+    finish skip 0 "No \`$script\` at the base of this repository, so nothing could be run."
+    exit 0
+  fi
+  git -C "$work" show "HEAD:$script" > "$tmp/verify.sh"
+  verify_script=$tmp/verify.sh
 fi
-git -C "$work" show "HEAD:$script" > "$tmp/verify.sh"
 
 # The patched tree: tracked and new files that are not ignored, no .git, no credential.
 mkdir "$tmp/tree"
@@ -76,10 +88,13 @@ else
 fi
 
 export DOTS_VERIFY_OUT=$out DOTS_VERIFY_CHECKS=$checks DOTS_VERIFY_TIMEOUT=$timeout_s
+# The checkout the run works on, when the script needs it rather than the throwaway export: a stack that must be
+# installed (vendor/, a database) cannot be built from the export on every run.
+export DOTS_VERIFY_SOURCE=$(cd "$work" && pwd)
 if [ -n "${DOTS_VERIFY_RUNNER:-}" ]; then
-  timeout "$timeout_s" $DOTS_VERIFY_RUNNER "$tmp/tree" "$tmp/verify.sh" "$out" "$timeout_s" "$checks" > "$out/verify.log" 2>&1
+  timeout "$timeout_s" $DOTS_VERIFY_RUNNER "$tmp/tree" "$verify_script" "$out" "$timeout_s" "$checks" > "$out/verify.log" 2>&1
 else
-  ( cd "$tmp/tree" && timeout "$timeout_s" bash "$tmp/verify.sh" ) > "$out/verify.log" 2>&1
+  ( cd "$tmp/tree" && timeout "$timeout_s" bash "$verify_script" ) > "$out/verify.log" 2>&1
 fi
 rc=$?
 if [ "$(wc -c < "$out/verify.log")" -gt 200000 ]; then

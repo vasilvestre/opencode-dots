@@ -192,7 +192,7 @@ states:
     command: |
       set -eu
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
-      rm -rf "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"
       mkdir -p "$d"
       printf '%s\n' "{{.inputs.repo}}" > "$d/repo"
       # Earlier fix rounds on this pull request survive the wipe, so the agent
@@ -402,7 +402,7 @@ states:
       d=${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}
       [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" != off ] || { echo SKIP; exit 0; }
       br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
-      case "$br" in fix/[0-9]*-*) ;; *) echo SKIP; exit 0 ;; esac
+      case "$br" in fix/[0-9]*) ;; *) echo SKIP; exit 0 ;; esac
       n=${br#fix/}; n=${n%%-*}
       case "$n" in *[!0-9]*) echo SKIP; exit 0 ;; esac
       [ -s "${STATE_DIR:-/state}/fix/{{.inputs.repo}}/issue-$n/item_class" ] && { echo SKIP; exit 0; }
@@ -498,7 +498,6 @@ states:
     max_iterations: 3
     body:
       - review
-      - evidence_review
       - verify
       - gate
       - address
@@ -509,30 +508,24 @@ states:
 
   # The reviewer starts with no memory of the fix, so it cannot accept its own
   # work. It reads the worktree the fix left, not only the pushed diff.
+  # The review itself is the shared hidden workflow _review (workflows/_review.yaml), so fix-issue's
+  # self-review and this one run the same agent step. Its prompt is this workflow's own.
   review:
-    type: agent
-    provider: "{{.inputs.provider}}"
-    options:
-      # Claude Code refuses a write outside its working directory unless the tool is allowed;
-      # the run files live under STATE_DIR. Other providers ignore the option.
-      allowed_tools: "Read,Grep,Glob,Write,Edit"
-      # A free default model hits the shared rate limit within minutes. A
-      # different model from the one that fixes, so the review has a second
-      # point of view instead of approving its own output.
+    type: call_workflow
+    workflow: _review
+    inputs:
+      repo: "{{.inputs.repo}}"
+      workflow: review-pr
+      run: "{{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}"
+      dir: "{{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/work"
+      prompt: review-pr-review.md
       model: "{{.states.pick_review_model.Output}}"
-    prompt_file: "{{.awf.prompts_dir}}/review-pr-review.md"
-    timeout: 600
-    on_success: evidence_review
-    on_failure: release_error
-
-  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
-  evidence_review:
-    type: step
-    command: |
-      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" review-pr review "{{.states.pick_review_model.Output}}" "{{.inputs.provider}}" "{{.awf.prompts_dir}}/review-pr-review.md"
-    timeout: 30
+      provider: "{{.inputs.provider}}"
+      pr: "{{.inputs.pr}}"
+      sha: "{{.inputs.sha}}"
+    timeout: 1700
     on_success: verify
-    on_failure: verify
+    on_failure: release_error
 
   # Checks each `- cleared:` claim against the checkout. A claim whose quoted
   # line is not in the worktree becomes `- unverified:`, which counts as an open
@@ -709,7 +702,7 @@ states:
       if [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" != off ]; then
         br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
         case "$br" in
-          fix/[0-9]*-*)
+          fix/[0-9]*)
             n=${br#fix/}; n=${n%%-*}
             case "$n" in
               *[!0-9]*) ;;
@@ -813,6 +806,9 @@ states:
       allowed_tools: "Read,Grep,Glob,Write,Edit"
       model: "{{.states.pick_address_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/review-pr-address.md"
+    # The agent works inside the checkout, so its tools and any MCP server see the
+    # repository rather than awf's own directory (awf after v0.13.1).
+    dir: "{{.env.STATE_DIR}}/reviews/pr{{.inputs.pr}}-{{.inputs.sha}}/work"
     timeout: 1500
     on_success: evidence_address
     on_failure: release_error
@@ -925,7 +921,7 @@ states:
       if [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" != off ]; then
         br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
         case "$br" in
-          fix/[0-9]*-*)
+          fix/[0-9]*)
             n=${br#fix/}; n=${n%%-*}
             case "$n" in
               *[!0-9]*) ;;
@@ -1009,7 +1005,7 @@ states:
       if [ -n "{{.inputs.autonomy}}" ] && [ "{{.inputs.classify}}" != off ]; then
         br=$(jq -r '.headRefName // empty' "$d/meta.json" 2>/dev/null || true)
         case "$br" in
-          fix/[0-9]*-*)
+          fix/[0-9]*)
             n=${br#fix/}; n=${n%%-*}
             case "$n" in
               *[!0-9]*) ;;
@@ -1066,7 +1062,7 @@ states:
       # The notes of this round become the input of the next one, if any.
       [ -s "$d/worklog.md" ] && mkdir -p "$base" && cp "$d/worklog.md" "$base/worklog.md" || true
       # The checkout is the bulk of the run and nothing reads it now.
-      rm -rf "$d/work"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d/work"
       title=$(jq -r '.title // ""' "$d/meta.json")
       url="https://github.com/{{.inputs.repo}}/pull/{{.inputs.pr}}"
       # decide and push write the stop under $base, the address agent under $d.

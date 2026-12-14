@@ -79,6 +79,7 @@ type item struct {
 	Closes []string `json:"closes,omitempty"` // issue numbers the pull request closes
 	Head   string   `json:"head,omitempty"`   // the pull request's head commit, which a review is keyed on
 	Checks string   `json:"checks,omitempty"` // failing, pending, passing, or empty when no check ran
+	Source string   `json:"source,omitempty"` // the tracker ticket the run worked on, from the pull request body (Source: jira:ABC-12)
 }
 
 type ghEntry struct {

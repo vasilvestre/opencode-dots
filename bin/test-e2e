@@ -60,9 +60,12 @@ assert_fix_patch() { # CEILING CLASS
   local ceil=$1 cls=$2 eff label="fix-issue patch, $1, class $2"
   eff=$(effect "$ceil" "$cls")
   check "$label: run succeeds" test "$RC" = 0
+  # awf after v0.13.1 runs an agent step in its `dir:`: the checkout, so the agent
+  # sees the repository's own config instead of awf's directory.
+  check "$label: the agent ran inside the checkout" agent_in_dir "$T/state/fix/$REPO/issue-7/work"
   case "$eff" in
     publish)
-      check "$label: branch pushed to origin" has_branch 'fix/7-*'
+      check "$label: branch pushed to origin" has_branch 'fix/7'
       check "$label: pull request created once" gh_once '^gh pr create'
       check "$label: closes the issue in the body" grep -q 'Closes #7' "$T/fake/posted/"*pr-create.md
       check "$label: no note, nothing held" test "$(n_files "$T/state/notes" '*')$(n_files "$T/state/held" '*')" = 00
@@ -71,7 +74,7 @@ assert_fix_patch() { # CEILING CLASS
       check "$label: nothing pushed" no_branch 'fix/*' 
       check "$label: no pull request" gh_none '^gh pr create'
       check "$label: push held once" test "$(held_of push)" = 1
-      check "$label: held record names branch, base, title" bash -c "f=\$(ls $T/state/held/*-push-*); grep -q '^branch: fix/7-' \$f && grep -q '^base: main' \$f && grep -q '^title: Fix the crash' \$f"
+      check "$label: held record names branch, base, title" bash -c "f=\$(ls $T/state/held/*-push-*); grep -q '^branch: fix/7$' \$f && grep -q '^base: main' \$f && grep -q '^title: Fix the crash' \$f"
       check "$label: held patch kept for the release" bash -c "f=\$(ls $T/state/held/*-push-*); a=\$(sed -n 's/^artifact: //p' \$f); [ -s \"\$a\" ]"
       check "$label: nothing in notes for the push" test "$(note_of push)" = 0
       ;;
@@ -143,6 +146,47 @@ section_fix_issue() {
     check "fix-issue claim, $ceil: no push, no pull request" no_push_no_pr
     case_done
   done
+
+  say "-- fix-issue: a change is reviewed before publishing, and an open finding sends the agent back once --"
+  case_new "fix-issue self review finding"
+  FAKE_FIX=patch FAKE_CLASS=1 FAKE_SELF_REVIEW=finding-then-clean run_wf fix-issue repo=$REPO issue=7 self_review=on
+  check "self review: the run succeeds" test "$RC" = 0
+  check "self review: the fixer ran twice" test "$(grep -c '^agent fix' "$T/fake/agent.steps")" = 2
+  check "self review: the reviewer ran twice" test "$(grep -c '^agent self-review' "$T/fake/agent.steps")" = 2
+  check "self review: the finding was handed back to the agent" test -s "$T/fake/agent.feedback"
+  check "self review: the last verdict is pass" test "$(cat "$T/state/fix/$REPO/issue-7/review.verdict")" = pass
+  check "self review: the pull request is created once" gh_once '^gh pr create'
+  case_done
+
+  case_new "fix-issue self review clean"
+  FAKE_FIX=patch FAKE_CLASS=1 FAKE_SELF_REVIEW=clean run_wf fix-issue repo=$REPO issue=7 self_review=on
+  check "self review clean: the run succeeds" test "$RC" = 0
+  check "self review clean: the fixer ran once" test "$(grep -c '^agent fix' "$T/fake/agent.steps")" = 1
+  check "self review clean: one review round" test "$(grep -c '^agent self-review' "$T/fake/agent.steps")" = 1
+  check "self review clean: the pull request is created once" gh_once '^gh pr create'
+  case_done
+
+  case_new "fix-issue self review off"
+  FAKE_FIX=patch FAKE_CLASS=1 run_wf fix-issue repo=$REPO issue=7
+  check "self review off: the run succeeds" test "$RC" = 0
+  check "self review off: no reviewer step ran" test "$(grep -c '^agent self-review' "$T/fake/agent.steps")" = 0
+  check "self review off: no review file, the run is as before" test ! -e "$T/state/fix/$REPO/issue-7/review.verdict"
+  case_done
+
+  # A second run on the same issue continues one branch and one pull request, instead of a new
+  # branch per run and a duplicate pull request (docs/workflows.md, fix-issue step 4).
+  case_new "fix-issue rerun"
+  FAKE_FIX=patch FAKE_CLASS=1 run_wf fix-issue repo=$REPO issue=7
+  check "rerun: the first run succeeds" test "$RC" = 0
+  FAKE_FIX=patch FAKE_CLASS=1 run_wf fix-issue repo=$REPO issue=7
+  check "rerun: the second run succeeds" test "$RC" = 0
+  check "rerun: one branch on origin, named fix/7" test "$(origin_refs | grep -c 'refs/heads/fix/7')" = 1
+  check "rerun: no dated branch was created" test "$(origin_refs | grep -c 'refs/heads/fix/7-')" = 0
+  check "rerun: the branch holds one commit over main, not a stack" test "$(git -C "$T/remotes/tester/demo.git" rev-list --count main..fix/7)" = 1
+  check "rerun: one pull request created" gh_once '^gh pr create'
+  check "rerun: the second run updated the same one" gh_once '^gh pr edit'
+  check "rerun: the second run did not wait on the first run's lock" test ! -e "$T/state/fix/$REPO/issue-7.lock"
+  case_done
 }
 
 # --------------------------------------------------------- classification ----
@@ -230,18 +274,18 @@ section_review() {
     check "$label: a clean review is not stuck" test ! -e "$T/state/reviews/pr7/stuck.md"
     case "$ceil" in
       legacy|auto)
-        check "$label: review commented once" gh_once '^gh pr comment 7'
+        check "$label: review commented once" gh_once '^gh pr (review|comment) 7'
         check "$label: merged once (squash, branch deleted)" gh_once '^gh pr merge 7 --repo tester/demo --squash --delete-branch' ;;
       act)
-        check "$label: review commented once" gh_once '^gh pr comment 7'
+        check "$label: review commented once" gh_once '^gh pr (review|comment) 7'
         check "$label: merge refused, none issued" gh_none '^gh pr merge' ;;
       propose)
-        check "$label: review not commented" gh_none '^gh pr comment'
+        check "$label: review not commented" gh_none '^gh pr (review|comment)'
         check "$label: review held once" test "$(held_of comment)" = 1
         check "$label: merge refused, none issued" gh_none '^gh pr merge'
         check "$label: a merge is not even held" test "$(held_of merge)" = 0 ;;
       observe)
-        check "$label: review not commented" gh_none '^gh pr comment'
+        check "$label: review not commented" gh_none '^gh pr (review|comment)'
         check "$label: review noted once" test "$(note_of comment)" = 1
         check "$label: merge noted, none issued" bash -c "[ $(note_of merge) = 1 ] && ! grep -q '^gh pr merge' $T/fake/gh.log" ;;
     esac
@@ -328,7 +372,7 @@ section_review() {
   review_case stranger auto
   check "stranger, auto: the refusal names the author" grep -q 'stranger wrote it' "$T/out.log"
   check "stranger, auto: a refusal leaves no record" test "$(n_files "$T/state/held" '*')$(n_files "$T/state/notes" '*merge*')" = 00
-  check "stranger, auto: the review comment still went out" gh_once '^gh pr comment 7'
+  check "stranger, auto: the review comment still went out" gh_once '^gh pr (review|comment) 7'
   case_done
   case_new "review-pr stranger auto scope all"
   seed_pr 7 fix/7-20260101-0000 stranger
@@ -348,7 +392,7 @@ section_review() {
   mkdir -p "$T/state/breaker"
   printf '{}\n' > "$T/state/breaker/tester__demo.json"
   FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=auto
-  check "tripped breaker lowers auto to act: the review is commented" gh_once '^gh pr comment 7'
+  check "tripped breaker lowers auto to act: the review is commented" gh_once '^gh pr (review|comment) 7'
   check "tripped breaker lowers auto to act: no merge" gh_none '^gh pr merge'
   check "tripped breaker: the log says so" grep -q 'circuit breaker tripped' "$T/out.log"
   case_done
@@ -372,7 +416,7 @@ section_review() {
   FAKE_FIX=patch FAKE_CLASS=2 run_wf fix-issue repo=$REPO issue=7 autonomy=auto
   check "chain: fix-issue at auto, class 2 opened the pull request" gh_once '^gh pr create'
   local br body sha
-  br=$(git -C "$T/remotes/tester/demo.git" for-each-ref --format='%(refname:short)' 'refs/heads/fix/7-*' | head -1)
+  br=$(git -C "$T/remotes/tester/demo.git" for-each-ref --format='%(refname:short)' 'refs/heads/fix/7' | head -1)
   sha=$(git -C "$T/remotes/tester/demo.git" rev-parse "$br")
   git -C "$T/remotes/tester/demo.git" update-ref refs/pull/99/head "$sha"
   body=$(cat "$T/fake/posted/"*pr-create.md)
@@ -386,7 +430,7 @@ section_review() {
   check "chain: review-pr at auto ran to the end" test "$RC" = 0
   check "chain: a pull request born from a class 2 item is not merged by review-pr at auto" gh_none '^gh pr merge'
   check "chain: the refusal says class 2" grep -q 'class 2 is never merged' "$T/out.log"
-  check "chain: the review comment still went out (class 2 is not a note)" gh_once '^gh pr comment 99'
+  check "chain: the review comment still went out (class 2 is not a note)" gh_once '^gh pr (review|comment) 99'
   case_done
 
   # The class file decides, branch by branch.
@@ -398,10 +442,10 @@ section_review() {
     check "class $cls pull request, auto: run succeeds" test "$RC" = 0
     if [ "$cls" = 1 ]; then
       check "class 1 pull request, auto: merged" gh_once '^gh pr merge 7'
-      check "class 1 pull request, auto: commented" gh_once '^gh pr comment 7'
+      check "class 1 pull request, auto: commented" gh_once '^gh pr (review|comment) 7'
     else
       check "class 3 pull request, auto: not merged" gh_none '^gh pr merge'
-      check "class 3 pull request, auto: the review is a note, not a comment" bash -c "! grep -q '^gh pr comment' $T/fake/gh.log && [ $(note_of comment) = 1 ]"
+      check "class 3 pull request, auto: the review is a note, not a comment" bash -c "! grep -qE '^gh pr (review|comment)' $T/fake/gh.log && [ $(note_of comment) = 1 ]"
     fi
     case_done
   done
@@ -419,12 +463,12 @@ section_review() {
   SEED_CLASS=none seed_pr 7 fix/7-20260101-0000 "$LOGIN"
   FAKE_CLASS=1 FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=auto
   check "missing class file: the issue is classified here" test "$(cat "$T/state/fix/$REPO/issue-7/item_class" 2>/dev/null)" = 1
-  check "missing class file: the review is posted, not a note" gh_once '^gh pr comment 7'
+  check "missing class file: the review is posted, not a note" gh_once '^gh pr (review|comment) 7'
   case_done
   case_new "review-pr classify off"
   SEED_CLASS=none seed_pr 7 fix/7-20260101-0000 "$LOGIN"
   FAKE_CLASS=3 FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=auto classify=off
-  check "classify off: the review is posted, not a note" gh_once '^gh pr comment 7'
+  check "classify off: the review is posted, not a note" gh_once '^gh pr (review|comment) 7'
   check "classify off: merged under the ceiling" gh_once '^gh pr merge 7'
   check "classify off: no classification model call" agent_idle classify
   case_done
@@ -436,7 +480,7 @@ section_review() {
   case_new "review-pr class missing at act"
   SEED_CLASS=none seed_pr 7 fix/7-20260101-0000 "$LOGIN"
   FAKE_CLASS=junk FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=act
-  check "missing class file, act: fails closed, the review is a note" bash -c "[ $(note_of comment) = 1 ] && ! grep -q '^gh pr comment' $T/fake/gh.log"
+  check "missing class file, act: fails closed, the review is a note" bash -c "[ $(note_of comment) = 1 ] && ! grep -qE '^gh pr (review|comment)' $T/fake/gh.log"
   case_done
   case_new "review-pr class missing, legacy"
   SEED_CLASS=none seed_pr 7 fix/7-20260101-0000 "$LOGIN"
@@ -468,9 +512,9 @@ section_held() {
   : > "$T/fake/gh.log"
   RELEASED_BY=alice run_wf publish-held "id=$id"
   check "release push: run succeeds" test "$RC" = 0
-  check "release push: the branch now exists on origin" has_branch 'fix/7-*'
-  check "release push: with the held change" bash -c "git -C $T/remotes/tester/demo.git show \$(git -C $T/remotes/tester/demo.git for-each-ref --format='%(refname)' 'refs/heads/fix/7-*' | head -1):src.txt | grep -q fixed"
-  check "release push: the commit keeps the held title" bash -c "git -C $T/remotes/tester/demo.git log -1 --format=%s \$(git -C $T/remotes/tester/demo.git for-each-ref --format='%(refname)' 'refs/heads/fix/7-*' | head -1) | grep -q 'Fix the crash on empty input'"
+  check "release push: the branch now exists on origin" has_branch 'fix/7'
+  check "release push: with the held change" bash -c "git -C $T/remotes/tester/demo.git show \$(git -C $T/remotes/tester/demo.git for-each-ref --format='%(refname)' 'refs/heads/fix/7' | head -1):src.txt | grep -q fixed"
+  check "release push: the commit keeps the held title" bash -c "git -C $T/remotes/tester/demo.git log -1 --format=%s \$(git -C $T/remotes/tester/demo.git for-each-ref --format='%(refname)' 'refs/heads/fix/7' | head -1) | grep -q 'Fix the crash on empty input'"
   check "release push: record moved to held/released/" bash -c "[ -f $T/state/held/released/$id ] && [ ! -f $T/state/held/$id ]"
   check "release push: released.log says who" grep -q "alice.*push.*$REPO#7" "$T/state/held/released.log"
   check "release push: re-releasing the same record is refused" bash -c "cd $T/proj && ! PATH=$E2E_DIR/fakes:\$PATH HOME=$T/home FAKE_DIR=$T/fake STATE_DIR=$T/state DOTS_HOME=$T/dots GIT_CONFIG_GLOBAL=$T/gitconfig awf run publish-held --storage $T/awf --input id=$id >/dev/null 2>&1"
@@ -478,10 +522,10 @@ section_held() {
   check "release push: the open-pr record is still held for the person" test -n "$(held_id open-pr)"
   local opid
   opid=$(held_id open-pr)
-  check "release push: the open-pr record names fix.md, branch, base, title and closes" bash -c "f=$T/state/held/$opid; grep -q '^branch: fix/7-' \$f && grep -q '^base: main' \$f && grep -q '^title: Fix the crash on empty input' \$f && grep -q '^closes: 7' \$f && grep -q '^artifact: .*/held/artifacts/.*/fix.md' \$f"
+  check "release push: the open-pr record names fix.md, branch, base, title and closes" bash -c "f=$T/state/held/$opid; grep -q '^branch: fix/7$' \$f && grep -q '^base: main' \$f && grep -q '^title: Fix the crash on empty input' \$f && grep -q '^closes: 7' \$f && grep -q '^artifact: .*/held/artifacts/.*/fix.md' \$f"
   RELEASED_BY=alice run_wf publish-held "id=$opid"
   check "release open-pr after push: run succeeds" test "$RC" = 0
-  check "release open-pr after push: the pull request is created once, from the pushed branch" bash -c "[ \$(grep -cE '^gh pr create --repo tester/demo --head fix/7-[0-9-]+ --base main' $T/fake/gh.log) = 1 ]"
+  check "release open-pr after push: the pull request is created once, from the pushed branch" bash -c "[ \$(grep -cE '^gh pr create --repo tester/demo --head fix/7 --base main' $T/fake/gh.log) = 1 ]"
   check "release open-pr after push: the body closes the issue" bash -c "grep -q 'Closes #7' $T/fake/posted/*pr-create.md"
   check "release open-pr after push: record moved to held/released/" test -f "$T/state/held/released/$opid"
   case_done
@@ -524,7 +568,7 @@ section_held() {
   FAKE_FIX=decline FAKE_CLASS=1 run_wf fix-issue repo=$REPO issue=7 autonomy=propose
   run_wf publish-held "id=$id"
   check "a held push survives the next fix-issue run on the same issue" test "$RC" = 0
-  check "a held push survives: the held change reached the branch" bash -c "git -C $T/remotes/tester/demo.git show \$(git -C $T/remotes/tester/demo.git for-each-ref --format='%(refname)' 'refs/heads/fix/7-*' | head -1):src.txt | grep -q fixed"
+  check "a held push survives: the held change reached the branch" bash -c "git -C $T/remotes/tester/demo.git show \$(git -C $T/remotes/tester/demo.git for-each-ref --format='%(refname)' 'refs/heads/fix/7' | head -1):src.txt | grep -q fixed"
   check "held record: artifact is a copy under held/artifacts, source is the original" bash -c "f=\$(ls $T/state/held/released/$id $T/state/held/$id 2>/dev/null | head -1); grep -q '^artifact: .*/held/artifacts/.*/held.patch' \$f && grep -q '^source: .*/fix/tester/demo/issue-7/held.patch' \$f"
   case_done
 
@@ -548,7 +592,7 @@ section_held() {
   : > "$T/fake/gh.log"
   run_wf publish-held "id=$id"
   check "release comment: run succeeds" test "$RC" = 0
-  check "release comment: posted once with the held review text" bash -c "[ \$(grep -cE '^gh issue comment 7 --repo tester/demo' $T/fake/gh.log) = 1 ] && grep -q 'Nothing to report' $T/fake/posted/*issue-comment.md"
+  check "release comment: posted once with the held review text" bash -c "[ \$(grep -cE '^gh issue comment 7 --repo tester/demo' $T/fake/gh.log) = 1 ] && grep -q 'no new finding: read the change' $T/fake/posted/*issue-comment.md"
   check "release comment: record moved to held/released/" test -f "$T/state/held/released/$id"
   case_done
 
@@ -581,6 +625,10 @@ section_held() {
 # and the current ones with no autonomy input, same fakes, same seed. What
 # reached the fake GitHub (every call, in order, with run noise folded), the
 # files given to gh, and the origin refs' contents must be identical.
+# Only fix-issue is compared. review-pr moved well past that equality since the
+# gate (review rounds, the merge step, the ownership rule in bin/owns), so an
+# equality against the pre-gate copy no longer says anything; its publishing
+# behaviour is asserted case by case in section_review instead.
 section_baseline() {
   say "== legacy equals the pre-gate behaviour ($BASELINE_REV) =="
   if ! git rev-parse --verify -q "$BASELINE_REV^{commit}" >/dev/null; then
@@ -594,7 +642,7 @@ section_baseline() {
   check "baseline: the old workflows have no gate" bash -c "! grep -rq publish-gate $base/workflows"
 
   local scen cur old
-  for scen in fix-patch fix-decline review-merge review-fixpush; do
+  for scen in fix-patch fix-decline; do
     for which in old new; do
       if [ "$which" = old ]; then case_new "baseline $scen old" "$base/workflows"; else case_new "baseline $scen new"; fi
       case "$scen" in
@@ -614,7 +662,8 @@ section_baseline() {
         for f in "$T/fake/posted/"*; do [ -f "$f" ] && { basename "$f" | sed 's/^[0-9]*-//'; cat "$f"; }; done
         echo "--- origin"
         for r in $(git -C "$T/remotes/tester/demo.git" for-each-ref --format='%(refname)' | grep -v '^refs/pull'); do
-          echo "$r" | sed -E 's#fix/7-[0-9]{8}-[0-9]{4}#fix/7-<ts>#'
+          # One branch name per issue now, so `fix/7` and the older `fix/7-<time>` must compare equal.
+          echo "$r" | sed -E 's#fix/7(-[0-9]{8}-[0-9]{4})?#fix/7#'
           git -C "$T/remotes/tester/demo.git" show "$r:src.txt" | sed 's/^/  /'
         done
         echo "--- state"
@@ -1041,7 +1090,7 @@ section_identity() {
     seed_pr 7 fix/7-20260101-0000 "$LOGIN"
     FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=auto identity=$mode
     check "identity $mode, review-pr: the review comment carries one marker" test "$(marks)" = 1
-    check "identity $mode, review-pr: posted once" gh_once '^gh pr comment 7'
+    check "identity $mode, review-pr: posted once" gh_once '^gh pr (review|comment) 7'
     case_done
   done
   case_new "identity propose holds the signed body"
@@ -1103,7 +1152,7 @@ Closes #7
   seed_pr 7 fix/7-20260101-0000 "$LOGIN" "$human"
   FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=act identity=marker
   check "human pull request, marking on, act: no merge" gh_none '^gh pr merge'
-  check "human pull request, marking on, act: the review is still commented" gh_once '^gh pr comment 7'
+  check "human pull request, marking on, act: the review is still commented" gh_once '^gh pr (review|comment) 7'
   case_done
 
   say "== identity: the generator refuses an unmarked client repository =="
@@ -1250,7 +1299,7 @@ section_budget() {
     [ "$ceil" = legacy ] || a+=("autonomy=$ceil")
     FAKE_BUDGET_RC=0 FAKE_FIX=patch FAKE_CLASS=1 run_wf fix-issue "${a[@]}"
     check "$label: the run succeeds" test "$RC" = 0
-    check "$label: branch pushed, one pull request" bash -c "source $E2E_DIR/lib.sh; T=$T; has_branch 'fix/7-*' && gh_once '^gh pr create'"
+    check "$label: branch pushed, one pull request" bash -c "source $E2E_DIR/lib.sh; T=$T; has_branch 'fix/7' && gh_once '^gh pr create'"
     check "$label: no note" test "$(n_files "$T/state/notes" '*')" = 0
     check "$label: asked at the start and again before the push" test "$(budget_calls)" = 2
     case_done
@@ -1279,7 +1328,7 @@ section_budget() {
     [ "$ceil" = legacy ] || a+=("autonomy=$ceil")
     FAKE_BUDGET_RC=3 FAKE_REVIEW=clean-merge run_wf review-pr "${a[@]}"
     check "$label: the run succeeds" test "$RC" = 0
-    check "$label: the review is still commented" gh_once '^gh pr comment 7'
+    check "$label: the review is still commented" gh_once '^gh pr (review|comment) 7'
     check "$label: no merge" gh_none '^gh pr merge'
     check "$label: the merge is a note, daily budget reached" bash -c "[ $(note_of merge) = 1 ] && grep -q 'reason: daily budget reached' $T/state/notes/*merge*"
     case_done
@@ -1290,7 +1339,7 @@ section_budget() {
   FAKE_BUDGET_RC=3 FAKE_REVIEW=finding-then-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=act "budget=$BUDGET"
   check "budget review-pr fix round: the fix is not pushed" bash -c "! git -C $T/remotes/tester/demo.git show fix/7-20260101-0000:src.txt | grep -q cleared"
   check "budget review-pr fix round: the push is a note" test "$(note_of push)" = 1
-  check "budget review-pr fix round: the review comment is not held, it goes out" gh_some '^gh pr comment 7'
+  check "budget review-pr fix round: the review comment is not held, it goes out" gh_some '^gh pr (review|comment) 7'
   case_done
 
   label="budget review-pr merge, under the cap, auto"

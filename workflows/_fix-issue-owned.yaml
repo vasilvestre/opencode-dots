@@ -44,6 +44,9 @@ states:
       allowed_tools: "Read,Grep,Glob,Write,Edit"
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/fix-issue-owned-fix.md"
+    # The agent works inside the checkout, so its tools and any MCP server see the
+    # repository rather than awf's own directory (awf after v0.13.1).
+    dir: "{{.env.STATE_DIR}}/fix/{{.inputs.repo}}/issue-{{.inputs.issue}}/work"
     timeout: 1500
     on_success: evidence_fix
     on_failure: error
