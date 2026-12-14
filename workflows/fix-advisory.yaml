@@ -78,14 +78,14 @@ states:
       waited=0
       while [ -d "$lock" ]; do
         age=$(( $(date +%s) - $(stat -c %Y "$lock") ))
-        [ "$age" -le 3600 ] || { echo "taking over a stale lock held for ${age}s"; rm -rf "$lock"; break; }
+        [ "$age" -le 3600 ] || { echo "taking over a stale lock held for ${age}s"; "${DOTS_HOME:-/work}/bin/wipe" "$lock"; break; }
         [ "$waited" -lt 300 ] || { echo "SKIP: another run holds $adv since ${age}s"; exit 0; }
         sleep 5
         waited=$((waited + 5))
       done
       mkdir -p "$lock"
 
-      rm -rf "$d"; mkdir -p "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"; mkdir -p "$d"
       ref="advisory:$adv@$repo"
       "${DOTS_HOME:-/work}/bin/repos" db work-items -ref "$ref" -json > "$d/item.json" \
         || { echo "SKIP: no work item $ref in dots.db"; exit 0; }
@@ -415,7 +415,7 @@ states:
       work=$(cat "$d/work_dir")
       orig=$(cat "$d/orig_branch")
       git -C "$work" switch --quiet "$orig" || echo "restore: could not return to $orig, the checkout is on $(cat "$d/branch")"
-      rmdir "$d.lock" 2>/dev/null || rm -rf "$d.lock"
+      rmdir "$d.lock" 2>/dev/null || "${DOTS_HOME:-/work}/bin/wipe" "$d.lock"
       echo "restore: $work is back on $orig"
     timeout: 120
     on_success: done
@@ -427,7 +427,7 @@ states:
     command: |
       set -eu
       d=${STATE_DIR:-/state}/advisory/{{.inputs.repo}}/{{.inputs.advisory}}
-      rm -rf "$d.lock"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d.lock"
       echo "skipped: nothing to do"
     timeout: 30
     on_success: done
@@ -457,7 +457,7 @@ states:
             "$(cat "$d/branch" 2>/dev/null || echo '?')" "$work" "$orig" "$work"
         fi
       } > "$d/stuck.md"
-      rm -rf "$d.lock"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d.lock"
       echo "stuck: $d/stuck.md"
     timeout: 60
     on_success: error
@@ -469,7 +469,7 @@ states:
     type: step
     command: |
       set -eu
-      rm -rf "${STATE_DIR:-/state}/advisory/{{.inputs.repo}}/{{.inputs.advisory}}.lock"
+      "${DOTS_HOME:-/work}/bin/wipe" "${STATE_DIR:-/state}/advisory/{{.inputs.repo}}/{{.inputs.advisory}}.lock"
       echo "released"
     timeout: 30
     on_success: error

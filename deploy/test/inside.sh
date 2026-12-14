@@ -41,7 +41,8 @@ run_user
 first_keys=$(su - dots -c "md5sum < ~/.config/dots/hub.env")
 run_user
 run_as_dots() { su - dots -c "export PATH=\$HOME/.local/bin:\$HOME/.opencode/bin:\$PATH; $*"; }
-check "awf 0.12.0" run_as_dots 'awf --version | grep -q 0.12.0'
+. /src/deploy/versions.env
+check "awf ${AWF_VERSION}" run_as_dots "awf --version | grep -q '${AWF_VERSION#v}'"
 check "opencode major 2" run_as_dots 'opencode --version | grep -q "v2\\."'
 check "repository cloned" test -d /home/dots/dots/.git
 check "workflows linked for awf" test -L /home/dots/.config/awf/workflows

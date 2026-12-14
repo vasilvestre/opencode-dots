@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# Offline checks for bin/team (docs/team.md). A temporary home holds a fake roster
+# and a temporary state: no repository, no network, no agent, no run started.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export DOTS_HOME=$work
+export STATE_DIR=$work/state
+export TEAM_DRY_RUN=1
+# The frame is a home directory, so the suite pins it: no test reads the real ~/.config/dots/frame.
+export DOTS_FRAME=$work/frame
+fail=0
+ok() { printf 'ok   %s\n' "$1"; }
+ko() { printf 'FAIL %s\n' "$1"; fail=1; }
+team() { "$root/bin/team" "$@"; }
+
+cat >"$work/team.yaml" <<'YAML'
+version: 1
+team: test
+channel: core
+cadence: 1m
+turn_cap: 100
+act: [review-pr, fix-ci]
+members:
+  - role: lead
+    may_act: [review-pr]
+  - role: back
+    repos: [acme/webapp]
+    may_act: [fix-ci, fix-issue]
+  - role: front
+    repos: [acme/webapp]
+    areas: ["ui/**"]
+  - role: po
+    human: true
+YAML
+
+# The agenda is ranked by facts the shell reads; a fixture replaces them so this stays offline.
+cat >"$work/agenda.json" <<'JSON'
+[{"rank": 55, "kind": "pr", "repo": "acme/webapp", "number": 7, "subject": "acme/webapp#7",
+  "title": "add the queue view", "age": 3, "why": "CI green, no review yet"}]
+JSON
+export TEAM_AGENDA_FIXTURE=$work/agenda.json
+
+# A message is stored once, as valid JSON, and read back in order.
+team say --role lead --kind say "the queue has no dependency field" >/dev/null \
+  && ok "say writes" || ko "say writes"
+team say --role back --kind verdict "not worth a new field" >/dev/null
+lines=$(wc -l <"$STATE_DIR/team/core.jsonl")
+[ "$lines" = 2 ] && ok "two lines" || ko "two lines ($lines)"
+if jq -e . "$STATE_DIR/team/core.jsonl" >/dev/null 2>&1; then ok "every line is JSON"; else ko "every line is JSON"; fi
+first=$(team tail --json | jq -r '.[0].role')
+[ "$first" = lead ] && ok "tail keeps the order" || ko "tail keeps the order ($first)"
+n=$(team tail --last 1 --json | jq 'length')
+[ "$n" = 1 ] && ok "tail --last" || ko "tail --last ($n)"
+
+# Ten writers at once still leave ten whole lines: the lock is shared.
+for i in $(seq 1 10); do team say --role back --kind say "concurrent $i" >/dev/null & done
+wait
+lines=$(wc -l <"$STATE_DIR/team/core.jsonl")
+[ "$lines" = 12 ] && ok "concurrent appends" || ko "concurrent appends ($lines)"
+# Talk must not drain the agenda: only a dispatched action does.
+team say --channel drain --role lead --kind say --subject acme/webapp#7 "talk only" >/dev/null
+out=$(team agenda)
+[ -n "$out" ] && ok "a say is not an action" || ko "a say is not an action"
+
+# A question to the person stays pending until a verdict answers it, so a channel cannot produce work
+# and leave its decisions open (theory 15 of the research log).
+team say --channel asks --role back --kind ask --to po "which repository first?" >/dev/null
+team pending --channel asks | grep -q 'which repository first' && ok "an ask waits for its verdict" || ko "an ask waits for its verdict"
+qid=$(team pending --channel asks | cut -f4)
+team say --channel asks --role po --kind verdict --reply-to "$qid" "the first one" >/dev/null
+[ -z "$(team pending --channel asks)" ] && ok "a verdict closes the ask" || ko "a verdict closes the ask"
+# A question the person asks is not one they owe an answer to: only a role's ask waits on them.
+team say --channel asks --role po --kind ask --to back "and the second one?" >/dev/null
+team pending --channel asks | grep -q 'and the second one' && ko "an ask from the person is not pending" || ok "an ask from the person is not pending"
+
+# A PROPOSE line becomes a proposal, and the list reads back.
+team propose --channel drain --role front --body "the page should show the agenda" >/dev/null
+team proposals | grep -q 'the page should show the agenda' && ok "a proposal is kept" || ko "a proposal is kept"
+team propose --role front --body "" 2>/dev/null && ko "an empty proposal is refused" || ok "an empty proposal is refused"
+
+# The ledger must read the lines the turns wrote, not a fixed shape.
+team ledger | grep -q '^ROLE' && ok "ledger prints its header" || ko "ledger prints its header"
+team ledger | grep -q "$(printf 'lead\t')" && ok "ledger counts a role" || ko "ledger counts a role"
+
+bad=$(jq -c . "$STATE_DIR/team/core.jsonl" >/dev/null 2>&1; echo $?)
+[ "$bad" = 0 ] && ok "concurrent lines are JSON" || ko "concurrent lines are JSON"
+
+# The dashboard locks the channel file itself (cmd/dashboard/teamchat.go), so both writers meet
+# on one lock. Hold it, and a message must wait.
+exec 8>>"$STATE_DIR/team/shared.jsonl"
+flock -x 8
+# 8>&- so the child does not inherit the held lock and wait on itself.
+team say --channel shared --role lead --kind say "held" >/dev/null 2>&1 8>&- &
+holder=$!
+sleep 0.5
+[ -s "$STATE_DIR/team/shared.jsonl" ] && ko "say waits for the channel lock" || ok "say waits for the channel lock"
+exec 8>&-
+wait "$holder"
+[ -s "$STATE_DIR/team/shared.jsonl" ] && ok "say writes once the lock is free" || ko "say writes once the lock is free"
+
+# A role may start only what the roster lists.
+team may-act back fix-ci >/dev/null && ok "may-act allows fix-ci" || ko "may-act allows fix-ci"
+if team may-act back review-pr >/dev/null 2>&1; then ko "may-act refuses review-pr"; else ok "may-act refuses review-pr"; fi
+team may-act front fix-ci >/dev/null && ok "a role without may_act takes the team list" || ko "a role without may_act takes the team list"
+if team may-act front fix-issue >/dev/null 2>&1; then ko "the team list is still a limit"; else ok "the team list is still a limit"; fi
+
+# One action per turn, and only an allowed one.
+echo '{"actions":[{"workflow":"fix-ci","inputs":{"repo":"acme/webapp","pr":"7"}}]}' >"$work/one.json"
+out=$(team act back "$work/one.json") && [ "$out" = "would run: fix-ci repo=acme/webapp pr=7" ] \
+  && ok "act starts an allowed workflow" || ko "act starts an allowed workflow ($out)"
+echo '{"actions":[{"workflow":"fix-ci","inputs":{}},{"workflow":"fix-issue","inputs":{}}]}' >"$work/two.json"
+if team act back "$work/two.json" >/dev/null 2>&1; then ko "act refuses two actions"; else ok "act refuses two actions"; fi
+echo '{"actions":[{"workflow":"review-pr","inputs":{}}]}' >"$work/no.json"
+if team act back "$work/no.json" >/dev/null 2>&1; then ko "act refuses a workflow outside may_act"; else ok "act refuses a workflow outside may_act"; fi
+
+# The cheap check: one turn, the first speaking role, and it stops on a question.
+out=$(team tick fresh)
+case $out in
+  *"role=lead"*) ok "tick picks the first speaking role" ;;
+  *) ko "tick picks the first speaking role ($out)" ;;
+esac
+team say --channel fresh --role lead --kind say "started" >/dev/null
+out=$(team tick fresh)
+case $out in
+  *"next turn after 1m"*) ok "tick respects the cadence" ;;
+  *) ko "tick respects the cadence ($out)" ;;
+esac
+team say --channel waiting --role back --kind ask "which repository first?" >/dev/null
+out=$(team tick waiting)
+case $out in
+  *"waiting for the PO"*) ok "tick stops on an ask" ;;
+  *) ko "tick stops on an ask ($out)" ;;
+esac
+
+# A human never speaks: the wrap after the last agent role goes to the next agent, never the person.
+sed -i.bak 's/^cadence: 1m/cadence: 0s/' "$work/team.yaml"
+team say --channel wrap --role back --kind say "my turn is over" >/dev/null
+out=$(team tick wrap)
+case $out in
+  *"role=front"*) ok "a human never speaks" ;;
+  *) ko "a human never speaks ($out)" ;;
+esac
+
+# The agenda, not the model, decides the item of the turn.
+rm -f "$STATE_DIR/team/seen.tsv"
+out=$(team tick fresh)
+case $out in
+  *"item=acme/webapp#7"*"why=CI green, no review yet"*) ok "tick takes the top agenda item" ;;
+  *) ko "tick takes the top agenda item ($out)" ;;
+esac
+
+# An item acted on, in a state the team cannot change, falls under a fresh track: otherwise a
+# pull request with no review decision outranks every proposal on every turn, forever.
+printf 'acme/webapp#7\tCI green, no review yet@0\n' >"$STATE_DIR/team/seen.tsv"
+out=$(team tick fresh)
+case $out in
+  *"item=proposal/"*) ok "an acted item drops under a fresh track" ;;
+  *) ko "an acted item drops under a fresh track ($out)" ;;
+esac
+
+# One subject, one channel: a turn writes where the item lives.
+[ "$(team channel acme/webapp#7)" = w-acme-webapp-7 ] && ok "a subject has its channel" \
+  || ko "a subject has its channel ($(team channel acme/webapp#7))"
+[ "$(team channel "")" = core ] && ok "no subject means core" || ko "no subject means core"
+
+# A subject the team already acted on stays quiet, so the queue drains.
+team say --channel w-acme-webapp-7 --role back --kind action --subject acme/webapp#7 --ref run-1 "started fix-ci" >/dev/null
+out=$(team agenda)
+case $out in
+  *acme/webapp#7*) ko "an item acted on is out of the agenda ($out)" ;;
+  *) ok "an item acted on is out of the agenda" ;;
+esac
+out=$(team agenda --all)
+[ -n "$out" ] && ok "--all still shows it" || ko "--all still shows it"
+
+# The shell's own action line carries a subject, and is not the topic of the channel.
+out=$(TEAM_CHANNEL=w-acme-webapp-7 team topic)
+[ -z "$out" ] && ok "an action line is not the topic" || ko "an action line is not the topic ($out)"
+
+# A person can still force a handled item back, by pinning it.
+TEAM_CHANNEL=w-acme-webapp-7 team topic acme/webapp#7 >/dev/null
+out=$(team agenda)
+[ -n "$out" ] && ok "a pinned item comes back" || ko "a pinned item comes back"
+TEAM_CHANNEL=w-acme-webapp-7 team topic clear >/dev/null
+
+# A track is drained by a close, not by a read: its fingerprint is the sentence the agenda puts in
+# its mouth, so demoting on it buried the team's backlog at rank 5 after a single look.
+team propose --channel tracks --role back --body "count the open tracks" >/dev/null
+tsub=$(team proposals | awk -F'\t' '$4 == "count the open tracks" { print $3 }' | tail -1)
+printf '%s\tthe team proposed it@0\n' "$tsub" >"$STATE_DIR/team/seen.tsv"
+tab=$'\t'
+out=$(team agenda --all)
+case $out in
+  *"35${tab}${tsub}"*) ok "a track keeps its rank after a look" ;;
+  *) ko "a track keeps its rank after a look ($out)" ;;
+esac
+rm -f "$STATE_DIR/team/seen.tsv"
+
+# The guard compares against the run record, not against a file the role rewrites.
+grep -q 'states.collect.Output' "$root/workflows/team-turn.yaml" && ok "the guard reads the run record" \
+  || ko "the guard reads the run record"
+grep -q 'cat "$d/roster.sha"' "$root/workflows/team-turn.yaml" && ko "no expectation left in the turn directory" \
+  || ok "no expectation left in the turn directory"
+
+# A question from the human role is not a stop: the turn answers it.
+team say --channel answered --role po --kind ask "did review-pr start?" >/dev/null
+out=$(team tick answered)
+case $out in
+  *"would run: team-turn"*) ok "tick answers the PO" ;;
+  *) ko "tick answers the PO ($out)" ;;
+esac
+
+# A person who names a member gets that member, even when the item would route elsewhere.
+team say --channel answered --role po --kind ask --to front "is the team page right?" >/dev/null
+out=$(team tick answered)
+case $out in
+  *"role=front"*) ok "a named member takes the turn" ;;
+  *) ko "a named member takes the turn ($out)" ;;
+esac
+team say --channel answered --role po --kind ask "thanks" >/dev/null
+
+# A dry run starts nothing, so it must not move the speaking order or the cadence clock that reads it:
+# two dry ticks on one channel name the same role (theory 11 of the research log).
+rm -f "$STATE_DIR/team/answered.last"
+a=$(team tick answered)
+b=$(team tick answered)
+case $a in
+  *"would run:"*) [ "$a" = "$b" ] && ok "a dry run does not move the turn clock" || ko "a dry run does not move the turn clock" ;;
+  *) ko "a dry run does not move the turn clock ($a)" ;;
+esac
+# With nothing from GitHub, the team takes one of its own proposals: a named track is work.
+echo '[]' >"$work/empty.json"
+out=$(TEAM_AGENDA_FIXTURE=$work/empty.json team tick quiet)
+case $out in
+  *"item=proposal/"*) ok "an idle team takes its own proposal" ;;
+  *) ko "an idle team takes its own proposal ($out)" ;;
+esac
+# With no proposal either, the agenda is empty and the turn does not start.
+rm -f "$STATE_DIR/team/proposals/proposals.jsonl"
+out=$(TEAM_AGENDA_FIXTURE=$work/empty.json team tick quiet)
+case $out in
+  *"nothing on the agenda"*) ok "an empty agenda starts no turn" ;;
+  *) ko "an empty agenda starts no turn ($out)" ;;
+esac
+[ ! -e "$STATE_DIR/team/quiet.jsonl" ] && ok "an empty agenda says nothing" || ko "an empty agenda says nothing"
+
+# Bad input is refused, not written.
+if team say --role Back --kind say "shout" >/dev/null 2>&1; then ko "role must be a lowercase word"; else ok "role must be a lowercase word"; fi
+if team say --role lead --kind shout "loud" >/dev/null 2>&1; then ko "unknown kind refused"; else ok "unknown kind refused"; fi
+if team say --role lead --kind say "   " >/dev/null 2>&1; then ko "empty message refused"; else ok "empty message refused"; fi
+
+
+# Every way into a turn runs the gate, not only tick.
+sed -i.bak 's/^turn_cap: 100/turn_cap: 0/' "$work/team.yaml"
+out=$(team due)
+case $out in
+  *"0 turns today"*) ok "due holds the day cap" ;;
+  *) ko "due holds the day cap ($out)" ;;
+esac
+if team due >/dev/null 2>&1; then ko "due refuses above the cap"; else ok "due refuses above the cap"; fi
+mv "$work/team.yaml.bak" "$work/team.yaml"
+team due >/dev/null 2>&1 && ok "due allows under the cap" || ko "due allows under the cap"
+grep -q 'team" due' "$root/workflows/team-turn.yaml" && ok "the turn runs the gate first" || ko "the turn runs the gate first"
+# A guild is a frame the run names, and a design turn draws instead of describing: the mock must be
+# rendered by a browser and attached before the message is posted, or the role can only talk.
+grep -q 'name: frame' "$root/workflows/team-turn.yaml" && ok "a turn can name a guild frame" || ko "a turn can name a guild frame"
+grep -q '^  render:' "$root/workflows/team-turn.yaml" && ok "a turn renders its mockups" || ko "a turn renders its mockups"
+grep -q 'images.md' "$root/workflows/team-turn.yaml" && ok "a rendered mockup reaches the message" || ko "a rendered mockup reaches the message"
+# Memory is useless if the tools never reach the turn: the workflow must grant them and the
+# agent must allow them, since a run nobody watches cannot answer a permission prompt.
+grep -q 'tower_memory_remember' "$root/workflows/team-turn.yaml" && ok "a turn receives the memory tools" || ko "a turn receives the memory tools"
+# The client defers every MCP server, so the tools exist only after a call the workflow must grant
+# and the agent must be allowed to make.
+grep -q 'mcp_enable' "$root/workflows/team-turn.yaml" && ok "a turn may connect the deferred memory" || ko "a turn may connect the deferred memory"
+grep -q 'action: mcp_enable' "$root/agent/agents/dots-worker.md" && ok "the agent may connect a deferred server" || ko "the agent may connect a deferred server"
+grep -q 'mcp_enable' "$root/prompts/team-turn.md" && ok "the prompt says the server starts disconnected" || ko "the prompt says the server starts disconnected"
+grep -q 'tower_tower_memory_remember' "$root/agent/agents/dots-worker.md" && ok "the agent may write memory without a prompt" || ko "the agent may write memory without a prompt"
+grep -q 'tower_memory_remember' "$root/prompts/team-turn.md" && ok "the prompt tells a role to keep facts" || ko "the prompt tells a role to keep facts"
+
+# The frame is the team's own roster and prompts, outside the checkout (docs/team.md).
+mkdir -p "$work/frame"
+sed 's/^turn_cap: 100/turn_cap: 0/' "$work/team.yaml" > "$work/frame/team.yaml"
+[ "$(team roster-path)" = "$work/frame/team.yaml" ] \
+  && ok "the frame roster wins over the checkout" || ko "the frame roster wins over the checkout"
+if team due >/dev/null 2>&1; then ko "the frame roster is the one read"; else ok "the frame roster is the one read"; fi
+rm -f "$work/frame/team.yaml"
+[ "$(team roster-path)" = "$work/team.yaml" ] && ok "no frame, the checkout roster is used" || ko "no frame, the checkout roster is used"
+team due >/dev/null 2>&1 && ok "the checkout roster is read without a frame" || ko "the checkout roster is read without a frame"
+[ -z "$(team frame prompts/team-turn.md)" ] && ok "no frame prompt, nothing to copy" || ko "no frame prompt, nothing to copy"
+# A role the roster does not name starts nothing, and an explicit `may_act: []` says the same on
+# purpose: a role name that no entry matches used to inherit the whole team list.
+team may-act nobody review-pr >/dev/null 2>&1 && ko "an unknown role starts nothing" || ok "an unknown role starts nothing"
+mkdir -p "$work/frame2" && sed 's/^  - role: front/  - role: front\n    may_act: []/' "$work/team.yaml" > "$work/frame2/team.yaml"
+DOTS_FRAME=$work/frame2 team may-act front review-pr >/dev/null 2>&1 \
+  && ko "may_act: [] starts nothing" || ok "may_act: [] starts nothing"
+DOTS_FRAME=$work/frame2 team may-act back fix-ci >/dev/null 2>&1 && ok "a role with its own list keeps it" || ko "a role with its own list keeps it"
+
+# A role may draft the prompt it runs under: the draft is a file, and the page is the only writer
+# that turns it into the prompt in force.
+printf '# a replacement\n' > "$work/draft.md"
+id=$(team prompt add back "the rule was ambiguous" "$work/draft.md" | awk '{ print $2 }')
+[ -s "$STATE_DIR/team/prompts/$id.md" ] && ok "a prompt draft is stored" || ko "a prompt draft is stored"
+team prompt list | grep -q "^$id	back	" && ok "a prompt draft is listed" || ko "a prompt draft is listed"
+
+mkdir -p "$work/frame/prompts" && printf 'tuned\n' > "$work/frame/prompts/team-turn.md"
+[ "$(team frame prompts/team-turn.md)" = "$work/frame/prompts/team-turn.md" ] \
+  && ok "a frame prompt is offered once written" || ko "a frame prompt is offered once written"
+
+# One role owns a subject: it closes it or hands it back, and another role cannot close it.
+team own acme/webapp#7 back >/dev/null
+[ "$(team owner acme/webapp#7)" = back ] && ok "a subject has an owner" || ko "a subject has an owner"
+team done --role front acme/webapp#7 >/dev/null 2>&1 && ko "a role closes only what it owns" || ok "a role closes only what it owns"
+team own acme/webapp#7 >/dev/null
+[ -z "$(team owner acme/webapp#7)" ] && ok "a handback clears the owner" || ko "a handback clears the owner"
+team own acme/webapp#7 back >/dev/null
+team done --role back acme/webapp#7 >/dev/null && ok "the owner closes its subject" || ko "the owner closes its subject"
+[ "$(team agenda --json | jq 'length')" = 0 ] && ok "a closed subject leaves the agenda" || ko "a closed subject leaves the agenda"
+team ledger | head -n1 | grep -q $'^USEFUL\t1\t' && ok "the ledger counts a closed subject" || ko "the ledger counts a closed subject ($(team ledger | head -n1))"
+grep -q '^HANDBACK:' "$root/prompts/team-turn.md" || grep -q 'HANDBACK:' "$root/prompts/team-turn.md" \
+  && ok "the prompt says how to close or hand back" || ko "the prompt says how to close or hand back"
+grep -q 'team-turn.{{.inputs.role}}.md' "$root/workflows/team-turn.yaml" \
+  && ok "a role can have its own prompt" || ko "a role can have its own prompt"
+
+# A proposal becomes an issue only through a person's command.
+team propose --role lead --body "measure the queue wait" >/dev/null
+n=$(wc -l <"$STATE_DIR/team/proposals/proposals.jsonl")
+team promote "proposal/core#$n" acme/webapp | grep -q '^would file: acme/webapp measure the queue wait' \
+  && ok "a proposal can be filed as an issue" || ko "a proposal can be filed as an issue"
+
+exit "$fail"

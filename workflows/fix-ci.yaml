@@ -76,7 +76,7 @@ states:
       base=${STATE_DIR:-/state}/ci-fix/$repo/pr$pr
       d=$base/{{.inputs.sha}}
       mkdir -p "$base"
-      rm -rf "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"
       mkdir -p "$d"
       [ -s "$base/worklog.md" ] && cp "$base/worklog.md" "$d/worklog.md" || true
 
@@ -216,6 +216,9 @@ states:
       # A free default model hits the shared rate limit within minutes.
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/fix-ci-fix.md"
+    # The agent works inside the checkout, so its tools and any MCP server see the
+    # repository rather than awf's own directory (awf after v0.13.1).
+    dir: "{{.env.STATE_DIR}}/ci-fix/{{.inputs.repo}}/pr{{.inputs.pr}}/{{.inputs.sha}}/work"
     timeout: 1500
     on_success: evidence_fix
     on_failure: error
@@ -244,6 +247,8 @@ states:
         exit 0
       fi
       branch=$(jq -r '.headRefName' "$d/meta.json")
+      # fetch computed this in its own shell, which does not survive to this step.
+      head_repo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
       me=$(gh api user --jq .login)
       orc=0
       reason=$("${DOTS_HOME:-/work}/bin/owns" "$d/meta.json" {{.inputs.repo}} "$me") || orc=$?
@@ -330,7 +335,7 @@ states:
       d=$base/{{.inputs.sha}}
       # The notes of this round become the input of the next one, if any.
       [ -s "$d/worklog.md" ] && cp "$d/worklog.md" "$base/worklog.md" || true
-      rm -rf "$d/work"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d/work"
       pr_url="https://github.com/$repo/pull/$pr"
       if [ -s "$d/pushed.sha" ]; then
         title=$(jq -r '.title // ""' "$d/meta.json")

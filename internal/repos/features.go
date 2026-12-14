@@ -40,6 +40,8 @@ type TendEntry struct {
 	Identity string
 	// Budget is the daily cap in USD, empty unless the repository sets the budget key.
 	Budget string
+	// Verify is the base64 verify block, empty unless the repository sets the key.
+	Verify string
 }
 
 // Output is everything the features add up to. Files carries extra generated

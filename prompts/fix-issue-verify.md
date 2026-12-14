@@ -10,6 +10,10 @@ tests and a real browser run against the patched code. Two things follow.
    "not_contains": "text that must be absent", "status": 200}`. Use paths only, never a full address. Only
    claim what the page really renders: a wrong check fails the verification and a person sees it.
 
+A ticket that only asks to verify something changes no file, and `checks.json` is then your whole work: write the
+checks that show the behaviour on the page, and when the report is a gap, the checks that show what is absent. This
+repository accepts that case (`unchanged` in its verify block), so a run with no edit is still tried in a browser.
+
 You cannot run the application or the browser yourself, and you must not claim you did. The verification
 result is added to the pull request text by a shell step after you stop. Say in answer.md what you expect
 it to show.

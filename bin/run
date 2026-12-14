@@ -5,6 +5,7 @@
 #
 #   bin/run WORKFLOW [key=value ...] [--follow]
 #   bin/run review-pr repo=owner/repo pr=123 --follow
+#   bin/run fix-issue repo=owner/repo issue=BAP-17 --follow   # a tracker key fills ticket too
 #   bin/run review-pr --here          # repo, pr, sha from the current checkout
 #
 # A pull request workflow needs the head commit: pass `pr` and `sha` is filled
@@ -30,11 +31,15 @@ wf=${args[0]:-}
 [ -n "$wf" ] || { echo "usage: bin/run WORKFLOW [key=value ...] [--follow] [--here]" >&2; exit 2; }
 
 inputs='{}'
+# A key typed on the command line wins, even when its value is empty: `autonomy=` is
+# how a run asks for no ceiling, and tend.list must not put one back.
+given=" "
 for pair in "${args[@]:1}"; do
   [[ $pair == *=* ]] || { echo "run: not key=value: $pair" >&2; exit 2; }
   key=${pair%%=*}
+  given="$given$key "
   case "$key" in
-    repo|pr|issue|sha|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|upstream|advisory|provider) ;;
+    repo|pr|issue|sha|ticket|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|self_review|upstream|advisory|provider|channel|role|item|why|theory|frame) ;;
     *) echo "run: unknown input: $key (see docs/workflows.md)" >&2; exit 2 ;;
   esac
   # An agent that reads a workflow's documentation can mistake prose for an input and post it.
@@ -42,15 +47,37 @@ for pair in "${args[@]:1}"; do
   # the value that was wrong instead of failing later in the guard.
   value=${pair#*=}
   case "$key" in
-    pr|issue) [[ $value =~ ^[0-9]+$ ]] \
-      || { echo "run: $key must be a number, got '$value'" >&2; exit 2; } ;;
+    pr) [[ $value =~ ^[0-9]+$ ]] \
+      || { echo "run: pr must be a number, got '$value'" >&2; exit 2; } ;;
+    # A tracker key stands in for the issue number when a workflow reads the item from Jira or
+    # another tracker (`ticket`), so fix-issue accepts issue=BAP-17 as well as issue=17.
+    issue) [[ $value =~ ^[0-9]+$ || $value =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ ]] \
+      || { echo "run: issue must be a number or a tracker key, got '$value'" >&2; exit 2; } ;;
+    ticket) [[ $value =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ ]] \
+      || { echo "run: ticket must be a tracker key like BAP-17, got '$value'" >&2; exit 2; } ;;
     repo) [[ $value =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
       || { echo "run: repo must be owner/name, got '$value'" >&2; exit 2; } ;;
     sha) [[ $value =~ ^[0-9a-fA-F]{7,40}$ ]] \
       || { echo "run: sha must be a commit id, got '$value'" >&2; exit 2; } ;;
+    self_review) [[ $value =~ ^(on|off)?$ ]] \
+      || { echo "run: self_review must be on or off, got '$value'" >&2; exit 2; } ;;
   esac
   inputs=$(printf '%s' "$inputs" | jq -c --arg k "$key" --arg v "${pair#*=}" '. + {($k): $v}')
 done
+
+# A tracker key in `issue` also needs `ticket`: the workflow reads the item from the tracker and
+# keeps `issue` for its paths. Someone who types only the key means both, so fill it and say so.
+keyed=$(printf '%s' "$inputs" | jq -r 'if has("ticket") then "" else (.issue // "") end | select(test("^[A-Z][A-Z0-9_]*-[0-9]+$"))')
+if [ -n "$keyed" ]; then
+  echo "run: issue $keyed is a tracker key, so ticket=$keyed" >&2
+  inputs=$(printf '%s' "$inputs" | jq -c --arg t "$keyed" '. + {ticket:$t}')
+fi
+
+# A fix run reviews its own change before publishing, unless the caller says otherwise; bin/jira-take
+# asks the same way. `self_review=off` publishes what the agent wrote without the second pass.
+if [ "$wf" = fix-issue ] && [ "$(printf '%s' "$inputs" | jq -r 'has("self_review")')" = false ]; then
+  inputs=$(printf '%s' "$inputs" | jq -c '. + {self_review:"on"}')
+fi
 
 api=${AWF_URL:-http://127.0.0.1:2511}
 
@@ -106,12 +133,57 @@ if [ "$(printf '%s' "$inputs" | jq -r '.sha // ""')" = "" ]; then
   fi
 fi
 
-body=$(jq -nc --argjson in "$inputs" '{inputs: $in}')
+# A workflow needs its repository, and the operator is usually standing in the
+# checkout it means. gh answers for that directory, so `bin/run fix-ci pr=19`
+# works without typing repo. Best effort: publish-held takes no repo at all.
+if [ "$(printf '%s' "$inputs" | jq -r '.repo // ""')" = "" ]; then
+  root=$(cd "$start_dir" && git rev-parse --show-toplevel 2>/dev/null || true)
+  if [ -n "$root" ]; then
+    guess=$(cd "$root" && gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null | tail -n 1 || true)
+    if [[ $guess =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+      inputs=$(printf '%s' "$inputs" | jq -c --arg r "$guess" '.repo //= $r')
+      echo "run: repo=$guess, read from $start_dir" >&2
+    fi
+  fi
+fi
 
+# The watcher and bin/tend read repos.yaml; this script does not. Without this, a
+# manual run sent no ceiling, so a repository set to `observe` could still push and
+# merge. tend.list is generated from repos.yaml, so take what it already holds.
+if [ -f tend.list ]; then
+  repo=$(printf '%s' "$inputs" | jq -r '.repo // ""')
+  list_line=$(awk -v r="$repo" 'r != "" && $1 == r { print; exit }' tend.list 2>/dev/null || true)
+  for field in $list_line; do
+    case "$field" in
+      autonomy=*|identity=*|verify=*)
+        key=${field%%=*}
+        case "$given" in *" $key "*) continue ;; esac
+        inputs=$(printf '%s' "$inputs" | jq -c --arg k "$key" --arg v "${field#*=}" \
+          'if (.[$k] // "") == "" then .[$k] = $v else . end')
+        echo "run: $key=${field#*=} from tend.list" >&2
+        ;;
+    esac
+  done
+fi
+
+body=$(jq -nc --argjson in "$inputs" '{inputs: $in}')
 # awf is the authority on where a workflow lives: a local one sits under global, an installed
 # pack under the pack's scope. Asking it also names an unknown workflow before spending a run.
 scope=$(curl -sf "$api/api/workflows" | jq -r --arg w "$wf" '[.body.workflows[]? | select(.name == $w)][0].scope // empty' 2>/dev/null || true)
-[ -n "$scope" ] || { echo "run: awf does not list workflow $wf: is awf serve running (curl -s $api/api/workflows)?" >&2; exit 1; }
+# awf serve runs a pack workflow but does not list it: on v0.13.1 a pack run completed while the
+# list held the global workflows only. A pack also repeats the global names, so the list alone would
+# answer `global` for `review-pr` and the tuned copy would never run. `bin/pack path` says which
+# scope the machine is set to, and an installed file proves the pack holds it.
+packpath=$(bin/pack path "$wf" 2>/dev/null || true)
+case $packpath in
+  ''|local/*) : ;;
+  *)
+    pack=${packpath%%/*}
+    packs=${DOTS_PACK_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/awf/workflow-packs}
+    [ -f "$packs/$pack/workflows/${wf#_}.yaml" ] && scope=$pack
+    ;;
+esac
+[ -n "$scope" ] || { echo "run: awf does not list workflow $wf: is awf serve running (curl -s $api/api/workflows), or is it in the pack DOTS_PACK names?" >&2; exit 1; }
 
 if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$api/api/workflows/$scope/$wf/run" \
     -H 'Content-Type: application/json' -d "$body"); then

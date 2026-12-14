@@ -73,7 +73,7 @@ states:
       # wipe below recreates the directory: hold the file aside.
       keep=$(mktemp)
       [ -s "$d/worklog.md" ] && cp "$d/worklog.md" "$keep" || true
-      rm -rf "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"
       mkdir -p "$d"
       printf '%s\n' "{{.inputs.repo}}" > "$d/repo"
       [ -s "$keep" ] && mv "$keep" "$d/worklog.md" || rm -f "$keep"
@@ -186,6 +186,9 @@ states:
       # A free default model hits the shared rate limit within minutes.
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/reply-pr-reply.md"
+    # The agent works inside the checkout, so its tools and any MCP server see the
+    # repository rather than awf's own directory (awf after v0.13.1).
+    dir: "{{.env.STATE_DIR}}/replies/pr{{.inputs.pr}}/work"
     timeout: 900
     on_success: evidence_reply
     on_failure: error
@@ -307,8 +310,10 @@ states:
       # Autonomy ceiling (ADR 0040): bin/publish-gate decides, an empty input is legacy.
       if [ -n "{{.inputs.autonomy}}" ] || [ -n "{{.inputs.sandbox}}" ]; then
         grc=0
-        AUTONOMY="{{.inputs.autonomy}}" GATE_REF="{{.inputs.repo}}#{{.inputs.pr}}" GATE_ARTIFACT="$reply" GATE_REPO="{{.inputs.repo}}" \
+        AUTONOMY="{{.inputs.autonomy}}" GATE_REF="{{.inputs.repo}}#{{.inputs.pr}}" GATE_ARTIFACT="$reply" GATE_REPO="{{.inputs.repo}}" GATE_POINTER="$d/pointer.md" \
           "${DOTS_HOME:-/work}/bin/publish-gate" comment || grc=$?
+        # A class 3 reply is a note; the gate leaves its own pointer to say so.
+        if [ "$grc" = 4 ] && [ -s "$d/pointer.md" ]; then reply="$d/pointer.md"; grc=0; fi
         [ "$grc" = 0 ] || { echo "autonomy: reply not published (gate $grc)"; touch "$d/gated"; exit 0; }
       fi
       gh pr comment {{.inputs.pr}} --repo {{.inputs.repo}} --body-file "$reply"

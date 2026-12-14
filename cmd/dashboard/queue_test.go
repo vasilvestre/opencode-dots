@@ -35,7 +35,13 @@ func workerDo(r *rig, method, path, secret, body string) *httptest.ResponseRecor
 
 func enqueueRun(t *testing.T, r *rig, repo string) string {
 	t.Helper()
-	body := `{"inputs":{"repo":"` + repo + `","pr":"7","sha":"abc"}}`
+	return enqueueRunPR(t, r, repo, "7")
+}
+
+// enqueueRunPR posts a run of a given pull request: two calls with one set of inputs are one job.
+func enqueueRunPR(t *testing.T, r *rig, repo, pr string) string {
+	t.Helper()
+	body := `{"inputs":{"repo":"` + repo + `","pr":"` + pr + `","sha":"abc"}}`
 	rec := ask(r.h, "POST", "/queue/api/workflows/local/review-pr/run", "owner", "", body)
 	if rec.Code != 202 {
 		t.Fatalf("enqueue = %d %s", rec.Code, rec.Body)
@@ -203,7 +209,7 @@ func TestQueueShowsRunsLikeAnAwfExecutor(t *testing.T) {
 	ada, _ := issueToken(t, r, `{"label":"ada"}`)
 	running := enqueueRun(t, r, openRepo)
 	workerDo(r, "POST", "/api/jobs/"+running+"/claim", ada, "")
-	ended := enqueueRun(t, r, openRepo)
+	ended := enqueueRunPR(t, r, openRepo, "8")
 	workerDo(r, "POST", "/api/jobs/"+ended+"/claim", ada, "")
 	workerDo(r, "POST", "/api/jobs/"+ended+"/finish", ada, `{"status":"done"}`)
 
@@ -218,7 +224,7 @@ func TestQueueShowsRunsLikeAnAwfExecutor(t *testing.T) {
 		Body struct{ Entries []map[string]any }
 	}
 	json.Unmarshal(r.owner("/queue/api/history").Body.Bytes(), &h)
-	if len(h.Body.Entries) != 1 || h.Body.Entries[0]["status"] != "completed" || h.Body.Entries[0]["target"] != openRepo+"#7" {
+	if len(h.Body.Entries) != 1 || h.Body.Entries[0]["status"] != "completed" || h.Body.Entries[0]["target"] != openRepo+"#8" {
 		t.Fatalf("history = %v", h.Body.Entries)
 	}
 	if got := ask(r.h, "GET", "/queue/api/history", "visitor", "", "").Code; got != 401 && got != 403 {

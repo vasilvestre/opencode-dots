@@ -44,6 +44,13 @@ It shows:
 - a Workflows tab: a workflow drawn as a diagram, with a detail panel per step,
   plus an editor linked to the diagram that
   saves, validates and runs the file without leaving the page
+- a launcher on every view: a button in the corner, then a repository, a task and
+  what the task works on. The target list is the Jira tickets `bin/jira-poll`
+  recorded for the repository's `jira:` project, then the open issues and pull
+  requests from `gh`; a click fills the run dialog with `repo`, `issue` or `pr`,
+  and `ticket`. The dialog also gets the repository's own run inputs from
+  `tend.list` (autonomy, identity, verify), which the page would otherwise drop
+  because it posts to awf directly. Nothing starts before Run.
 - a Settings tab: the local configs in the same editor, plus Model defaults for
   global presets and per-role overrides, the Discord webhook, the desktop
   notification switch and the theme

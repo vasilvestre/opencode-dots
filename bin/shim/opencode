@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Shim for awf's opencode provider, which has no `agent` option: without it
-# every workflow step runs the user's default agent (an orchestrator that
-# delegates and loops). `opencode run` becomes `opencode run --agent dots-worker`.
+# Shim for awf's opencode provider: without it, a workflow step that names no agent
+# runs the user's default one (an orchestrator that delegates and loops).
+# `opencode run` becomes `opencode run --agent dots-worker`, unless the step already
+# chose an agent with `options.agent` (awf 0.13 and later): a repeated flag is refused.
 #
 # Optional fallback (P3). With DOTS_MODEL_FALLBACKS="provider/model,provider/model" in the
 # environment, a run that fails because the model is out of quota or rate limited is run
@@ -22,11 +23,21 @@ if [ "${1:-}" != run ]; then
 fi
 shift
 agent=${DOTS_AGENT:-dots-worker}
+# awf can name the agent itself (options.agent): opencode refuses a repeated --agent,
+# so ours is added only when the caller gave none.
+agent_arg=(--agent "$agent")
+for a in "$@"; do
+  if [ "$a" = --agent ] || [[ $a == --agent=* ]]; then agent_arg=(); fi
+done
 fallbacks=${DOTS_MODEL_FALLBACKS:-}
 private=()
 if [ "${DOTS_OPENCODE_STANDALONE:-0}" = 1 ]; then private=(--standalone); fi
+# awf adds --standalone too when a step carries permissions.
+for a in "$@"; do
+  if [ "$a" = --standalone ]; then private=(); fi
+done
 if [ -z "$fallbacks" ]; then
-  exec "$real" run --agent "$agent" ${private[@]+"${private[@]}"} "$@"
+  exec "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${private[@]+"${private[@]}"} "$@"
 fi
 
 # Find the model of this run: `--model X`, `-m X` or `--model=X`. With none, there is
@@ -41,7 +52,7 @@ for i in "${!args[@]}"; do
   esac
 done
 if [ "$idx" -lt 0 ] || [ "$idx" -ge "${#args[@]}" ]; then
-  exec "$real" run --agent "$agent" ${private[@]+"${private[@]}"} "$@"
+  exec "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${private[@]+"${private[@]}"} "$@"
 fi
 if [ "$kind" = joined ]; then first=${args[$idx]#--model=}; else first=${args[$idx]}; fi
 
@@ -60,7 +71,7 @@ for n in "${!models[@]}"; do
   if [ "$kind" = joined ]; then args[idx]="--model=${models[$n]}"; else args[idx]=${models[$n]}; fi
   # A failing opencode must not stop the script here: its status is read from PIPESTATUS.
   set +eo pipefail
-  "$real" run --agent "$agent" ${private[@]+"${private[@]}"} "${args[@]}" 2>"$err" | tee "$out"
+  "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${private[@]+"${private[@]}"} "${args[@]}" 2>"$err" | tee "$out"
   rc=${PIPESTATUS[0]}
   set -eo pipefail
   cat "$err" >&2

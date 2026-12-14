@@ -60,7 +60,7 @@ states:
       # The code checkout is best effort: an unavailable credential helper leaves the agent the item text alone.
       gh auth setup-git || echo "no credential helper for the code checkout"
       d=${STATE_DIR:-/state}/classify/{{.inputs.repo}}/work-{{.inputs.key}}
-      rm -rf "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"
       rm -f "${STATE_DIR:-/state}/classify/{{.inputs.repo}}/{{.inputs.key}}.agent_failed"
       mkdir -p "$d"
       # The agent reads the code of the default branch, not a stale or empty clone: tend clones
@@ -195,7 +195,7 @@ states:
         echo "$repo $key: level $new unchanged"
       fi
       [ -z "$hits" ] || echo "floor: $hits"
-      rm -rf "$w"
+      "${DOTS_HOME:-/work}/bin/wipe" "$w"
     timeout: 60
     on_success: done
     on_failure: error

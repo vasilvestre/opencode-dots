@@ -12,6 +12,7 @@ rules for editing them.
 | `fix-issue.yaml` | `awf-gh`: issue-labeled | yes, one branch; on my fork when I cannot write upstream |
 | `fix-ci.yaml` | `awf-gh`: checks-failed | yes, on your own PR branch |
 | `rebase-pr.yaml` | `bin/rebase-conflicts` (tick) | yes, force-with-lease on your own PR branch |
+| `squash-pr.yaml` | by hand (`bin/run squash-pr repo=… pr=…`) | yes, force-with-lease on your own PR branch; shell only, no agent step |
 | `ask-pr.yaml` | the dashboard's Ask button, one per message | no |
 | `fix-advisory.yaml` | `bin/advisory-take`, one per open advisory work item | yes, on a branch of the default branch |
 
@@ -69,6 +70,10 @@ rules for editing them.
 - The agent writes files. A later shell step commits, pushes, comments or
   merges. Do not give the model a push.
 - Name the exact files the agent may write, and forbid everything else.
+- An agent step that works on a run's checkout sets `dir:` to that worktree, so
+  opencode loads the repository's own `AGENTS.md` and an MCP server indexes the
+  repository instead of awf's directory. Leave `dir:` off when the checkout is
+  optional (`_classify-item`, `ask-pr`): a missing directory fails the step.
 - Prompts that must stay short are capped: `lessons.md` 15 lines, `memory.md`
   25 lines, `worklog.md` 25 lines.
 - `worklog.md` is the memory of earlier runs on the same pull request or issue.
@@ -111,8 +116,8 @@ rules for editing them.
   a record of a fix; neither counts as a finding.
 - `review-pr` runs drop themselves when the pull request head no longer matches
   the input sha (`guard` at the start, and again before `push` and merge), so a
-  force-push never leaves two runs acting on two commits. On `hold` for my own `fix/*`
-  pull request that closes an issue, the `address` step clears the findings and
+  force-push never leaves two runs acting on two commits. On `hold` for a pull
+  request of mine, the `address` step clears the findings and
   `push` commits them, capped by `MAX_FIX_REVIEW_ATTEMPTS` (default 3) counted in
   `reviews/pr<pr>/attempts`. The next `pr-updated` starts a fresh review, so the
   loop ends in a merge or in `stuck.md` plus a Discord notice. A finding that
@@ -123,6 +128,8 @@ rules for editing them.
 - `review-pr` also stops on a pull request that is `MERGED` or `CLOSED`
   (`guard`, `gate`, `post`, `automerge`; each one `gh pr view --json state`).
   An unknown state (gh failure) counts as open.
+- Ownership: `fetch` asks `bin/owns` and nothing else. The branch name and the
+  body grant nothing, so `feat/`, `chore/` and `fix/` behave the same. ADR 0077.
 - Delegation: `fetch` also reads exact `/dots take` / `/dots stop` lines (comments
   or body) written by a delegate, last one wins, and sets `owned` to `ok` for a
   delegate's non-main pull request. `decide` no longer checks `fix/*` or `Closes #N`; `fetch`

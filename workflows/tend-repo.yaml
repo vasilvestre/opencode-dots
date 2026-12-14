@@ -165,7 +165,7 @@ states:
       # The worktree is disposable. One left by another machine, or by a clone that moved,
       # names a gitdir that does not exist here: `worktree remove` cannot clear it and
       # `worktree add` then refuses the existing directory.
-      rm -rf "$d/work"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d/work"
       git -C "$src" worktree add --quiet --detach "$d/work" "$ref"
       git -C "$src" update-ref -d "$ref"
       git -C "$d/work" log --oneline -1
@@ -183,6 +183,9 @@ states:
       # A free default model hits the shared rate limit within minutes.
       model: "{{.states.pick_model.Output}}"
     prompt_file: "{{.awf.prompts_dir}}/tend-repo-learn.md"
+    # The agent works inside the checkout, so its tools and any MCP server see the
+    # repository rather than awf's own directory (awf after v0.13.1).
+    dir: "{{.env.STATE_DIR}}/tend/{{.inputs.repo}}/work"
     timeout: 1200
     on_success: evidence_learn
     on_failure: error

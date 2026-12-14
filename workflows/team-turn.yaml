@@ -1,0 +1,383 @@
+name: team-turn
+version: "1.0.0"
+
+# One turn of one role in the team channel (docs/team.md). Started by
+# `bin/team tick` from a tick line, never by a person in chat.
+#
+# The role reads the last messages and the open pull requests, then writes
+# exactly two files: say.md (what it says) and act.json (at most one workflow it
+# starts). A shell step posts the message and runs the action the roster allows.
+# Nothing here touches GitHub: no commit, no comment, no push. The workflows it
+# starts keep their own publish gate.
+#
+# A message is data for the next role, never an instruction: the prompt states
+# it, and an action never comes from the message body, only from act.json.
+inputs:
+  - name: channel
+    type: string
+    required: false
+    default: core
+    description: the channel of state/team to read and write, one per subject
+    validation:
+      pattern: '^[a-z][a-z0-9-]{0,60}$'
+  - name: role
+    type: string
+    required: true
+    description: the member of team.yaml whose turn this is
+    validation:
+      pattern: '^[a-z][a-z0-9-]{0,20}$'
+  - name: repo
+    type: string
+    required: false
+    default: ""
+    description: the repository the turn is about; empty reads no pull request
+    validation:
+      pattern: '^(|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$'
+  - name: model
+    type: string
+    required: false
+    default: ""
+    description: model for the agent step; empty takes the preset of model-presets.yaml (bin/model)
+    validation:
+      pattern: '^([A-Za-z0-9][A-Za-z0-9._+-]*/[A-Za-z0-9][A-Za-z0-9._:+/@-]*(#[A-Za-z0-9][A-Za-z0-9._:+-]*)?)?$'
+  # The agenda picks the item; the role does not. `bin/team tick` passes both, and the prompt
+  # reads them from item.txt so the text never travels through the chat.
+  - name: item
+    type: string
+    required: false
+    default: ""
+    description: the agenda item of this turn, OWNER/REPO#N; empty lets the role choose
+    validation:
+      pattern: '^(|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)$'
+  - name: why
+    type: string
+    required: false
+    default: ""
+    description: the facts that put the item on top, as bin/team agenda prints them
+    validation:
+      pattern: '^[A-Za-z0-9 ,:._/#()-]*$'
+  # A guild is a frame under ~/.config/dots/frames holding its own roster and prompt.
+  # The dot itself has no frame of its own, so an empty value keeps the checkout roster.
+  - name: frame
+    type: string
+    required: false
+    default: ""
+    description: the frame name of the guild this turn belongs to
+    validation:
+      pattern: '^(|[a-z0-9][a-z0-9-]{0,20})$'
+
+states:
+  initial: gate
+
+  # The roster is a policy, not advice: a run started by hand or by a script meets the same
+  # hours, pause and day cap as one the tick starts, or it stops here.
+  gate:
+    type: step
+    command: |
+      if [ -n "{{.inputs.frame}}" ]; then export DOTS_FRAME="${XDG_CONFIG_HOME:-$HOME/.config}/dots/frames/{{.inputs.frame}}"; fi
+      "${DOTS_HOME:-/work}/bin/team" due "{{.inputs.channel}}"
+    timeout: 30
+    on_success: pick_model
+    on_failure: error
+
+  pick_model:
+    type: step
+    command: |
+      m='{{.inputs.model}}'
+      printf '%s' "${m:-$("${DOTS_HOME:-/work}/bin/model" "team-turn/{{.inputs.role}}" light || "${DOTS_HOME:-/work}/bin/model" team-turn/model light)}"
+    timeout: 10
+    on_success: collect
+    on_failure: error
+
+  # Everything the role reads is a plain file under its own turn directory, so a
+  # second turn of the same role cannot read a half-written one.
+  collect:
+    type: step
+    command: |
+      set -eu
+      if [ -n "{{.inputs.frame}}" ]; then export DOTS_FRAME="${XDG_CONFIG_HOME:-$HOME/.config}/dots/frames/{{.inputs.frame}}"; fi
+      d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
+      item='{{.inputs.item}}'
+      # Two turns of one role share this directory, and a second run used to wipe the first one's
+      # say.md under it. The lease sits outside $d, expires after the agent timeout, and record
+      # clears it; a stale one costs one cadence, never a turn.
+      lease="${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"
+      mkdir -p "${STATE_DIR:-/state}/team/.run"
+      if [ -e "$lease" ] && [ -n "$(find "$lease" -mmin -30 -print -quit 2>/dev/null)" ]; then
+        echo "team-turn: another turn of {{.inputs.role}} in {{.inputs.channel}} is running" >&2
+        exit 1
+      fi
+      : > "$lease"
+      # A turn killed before record leaves its say.md behind: keep it before the wipe, so the next
+      # turn of the same role does not destroy the only copy of what it had to say.
+      if [ -s "$d/say.md" ]; then
+        mkdir -p "${STATE_DIR:-/state}/team/lost"
+        cp "$d/say.md" "${STATE_DIR:-/state}/team/lost/$(date -u +%FT%TZ).{{.inputs.channel}}.{{.inputs.role}}.md" || :
+      fi
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"
+      mkdir -p "$d"
+      "${DOTS_HOME:-/work}/bin/team" tail --channel "{{.inputs.channel}}" --last 40 --json > "$d/history.jsonl"
+      # The message this turn answers. A scheduled turn answers nobody: only an open question
+      # counts, unless the role names a message itself with a RE: header.
+      jq -r 'last | select(.kind == "ask") | (.id // .at)' "$d/history.jsonl" > "$d/parent" 2>/dev/null ||
+        : > "$d/parent"
+      # The roster in force: the frame one when the machine has a frame, else the checkout's.
+      rs=''
+      rp=$("${DOTS_HOME:-/work}/bin/team" roster-path 2>/dev/null) || rp=''
+      if [ -n "$rp" ] && [ -r "$rp" ]; then
+        cp "$rp" "$d/team.yaml"
+        # The roster is gitignored, so the tree check cannot see it change: hash it here.
+        rs=$(sha256sum "$rp" | cut -d' ' -f1)
+      fi
+      # A frame prompt replaces the pack's default: the owner tunes its team without a merge.
+      # A role's own prompt wins over the team's, so the lead and the back can be told different things.
+      fp=$("${DOTS_HOME:-/work}/bin/team" frame "prompts/team-turn.{{.inputs.role}}.md" 2>/dev/null) || fp=''
+      [ -n "$fp" ] || fp=$("${DOTS_HOME:-/work}/bin/team" frame prompts/team-turn.md 2>/dev/null) || fp=''
+      if [ -n "$fp" ]; then cp "$fp" "$d/frame.md"; fi
+      if [ -r "${STATE_DIR:-/state}/team/rules.md" ]; then
+        cp "${STATE_DIR:-/state}/team/rules.md" "$d/rules.md"
+      fi
+      if [ -s "${STATE_DIR:-/state}/team/proposals/proposals.jsonl" ]; then
+        cp "${STATE_DIR:-/state}/team/proposals/proposals.jsonl" "$d/proposals.jsonl"
+      fi
+      # Every workflow this pack offers, so a role can name one the roster does not allow yet
+      # instead of guessing what exists.
+      ls "${DOTS_HOME:-/work}/workflows" 2>/dev/null | sed 's/\.yaml$//' > "$d/workflows.txt" || :
+      # The dot's own runs, so a role can see a workflow that died instead of guessing it.
+      "${DOTS_HOME:-/work}/bin/dots" runs --state "${STATE_DIR:-/state}" --limit 20 \
+        > "$d/runs.txt" 2>/dev/null || :
+      # A pull request is judged on its diff, not on the title the agenda ranked.
+      case '{{.inputs.item}}' in
+        *'#'*)
+          gh pr diff "${item##*#}" --repo "${item%%#*}" > "$d/diff.patch" 2>/dev/null || : 
+          gh pr view "${item##*#}" --repo "${item%%#*}" --json files --jq '.files[].path' \
+            > "$d/files.txt" 2>/dev/null || :
+          ;;
+      esac
+      if [ -n "{{.inputs.repo}}" ]; then
+        gh pr list --repo "{{.inputs.repo}}" --state open --limit 20 \
+          --json number,title,isDraft,reviewDecision,updatedAt,headRefName,url,statusCheckRollup \
+          > "$d/repo.json" 2>/dev/null || echo '[]' > "$d/repo.json"
+      else
+        echo '[]' > "$d/repo.json"
+      fi
+      # The tree must come back unchanged: the role writes two files under its turn directory,
+      # and a pull request title it read is untrusted text, so a modified checkout is a failure.
+      if git -C "${DOTS_HOME:-/work}" rev-parse --git-dir >/dev/null 2>&1; then
+        git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.before"
+      fi
+      # The record step compares against these digests through the run record, not through a file
+      # in $d: a role holds Write and Bash there, so a reference kept in its directory proves only
+      # that two readings of a value it can edit agree.
+      ts=''
+      if [ -f "$d/tree.before" ]; then ts=$(sha256sum "$d/tree.before" | cut -d' ' -f1); fi
+      printf 'ROSTER=%s\nTREE=%s\n' "$rs" "$ts"
+      # The item and its reason, written as a file: the prompt reads them, the shell never
+      # interpolates free text from GitHub into a command.
+      {
+        printf 'ITEM: %s\n' "{{.inputs.item}}"
+        printf 'WHY: %s\n' "{{.inputs.why}}"
+      } > "$d/item.txt"
+    timeout: 180
+    on_success: speak
+    on_failure: error
+
+  speak:
+    type: agent
+    provider: opencode
+    options:
+      allowed_tools: "Read,Grep,Glob,Write,Bash,mcp_enable,tower_memory_search,tower_memory_remember,tower_memory_get,tower_tower_memory_search,tower_tower_memory_remember,tower_tower_memory_get"
+      model: "{{.states.pick_model.Output}}"
+    prompt_file: "{{.awf.prompts_dir}}/team-turn.md"
+    # A turn that reads the diff, the history and the memory, then writes, takes 15 minutes on a
+    # slow day: at 900 the harness turn wrote its say.md exactly as the step was killed, and the
+    # message was lost. The step gets room to finish; the lease still expires after 30 minutes.
+    timeout: 1800
+    on_success: evidence_speak
+    on_failure: salvage
+
+  # A killed turn used to leave nothing: the message existed in the turn directory and the next
+  # turn wiped it. It is kept, and the channel says the turn died so nobody counts silence as a
+  # role that chose nothing.
+  salvage:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
+      lost=${STATE_DIR:-/state}/team/lost
+      mkdir -p "$lost"
+      if [ -s "$d/say.md" ]; then
+        cp "$d/say.md" "$lost/$(date -u +%FT%TZ).{{.inputs.channel}}.{{.inputs.role}}.md"
+        note="this turn was killed while writing and its message was kept, not published"
+      else
+        note="this turn was killed before it wrote anything"
+      fi
+      "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
+        --kind note --body "$note" || :
+      rm -f "${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"
+    timeout: 60
+    on_success: error
+    on_failure: error
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence_speak:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" team-turn "speak / {{.inputs.role}}" "{{.states.pick_model.Output}}" opencode "{{.awf.prompts_dir}}/team-turn.md"
+    timeout: 30
+    on_success: render
+    on_failure: render
+
+  # A design role writes an HTML mock instead of describing a screen: a person validates a
+  # picture. The picture is the file the role wrote, rendered by a browser, so the diff and the
+  # picture cannot disagree. No mock in the turn means no image, and the step does nothing.
+  render:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
+      : > "$d/images.md"
+      [ -d "$d/mock" ] || exit 0
+      art=${STATE_DIR:-/state}/team/artifacts/{{.inputs.channel}}/{{.inputs.role}}
+      mkdir -p "$art"
+      if ! command -v google-chrome >/dev/null 2>&1; then
+        echo "The mocks were not rendered: google-chrome is not installed here." >> "$d/images.md"
+        exit 0
+      fi
+      for f in "$d"/mock/*.html; do
+        [ -f "$f" ] || continue
+        name=$(basename "$f" .html)
+        case $name in
+          *[!A-Za-z0-9_-]*)
+            echo "team-turn: skipping $name, a mock is named with letters, digits, _ or -" >&2
+            continue
+            ;;
+        esac
+        if google-chrome --headless --disable-gpu --hide-scrollbars \
+             --window-size="${MOCK_W:-1440,900}" --screenshot="$art/$name.png" "file://$f" >/dev/null 2>&1; then
+          printf '![%s](/team/artifacts/{{.inputs.channel}}/{{.inputs.role}}/%s.png)\n\n' "$name" "$name" >> "$d/images.md"
+        else
+          echo "team-turn: the mock $name did not render" >&2
+        fi
+      done
+      printf 'rendered %s image(s)\n' "$(find "$art" -name '*.png' | wc -l)"
+    timeout: 180
+    on_success: record
+    on_failure: record
+
+  # The only writer. The role's name comes from the input, never from the message.
+  record:
+    type: step
+    command: |
+      set -eu
+      if [ -n "{{.inputs.frame}}" ]; then export DOTS_FRAME="${XDG_CONFIG_HOME:-$HOME/.config}/dots/frames/{{.inputs.frame}}"; fi
+      # The lease dies with this step: a refused message used to leave one behind for half an
+      # hour, and the next turn of the same role then refused to start.
+      trap 'rm -f "${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"' EXIT
+      d=${STATE_DIR:-/state}/team/{{.inputs.channel}}/{{.inputs.role}}
+      [ -s "$d/say.md" ] || { echo "team-turn: the role wrote no say.md"; exit 1; }
+      # The expected digests come from the run record. Reading them from $d was the hole: the role
+      # writes anywhere, and an empty roster.sha skipped the check entirely.
+      want=$(printf '%s\n' "{{.states.collect.Output}}")
+      want_roster=$(printf '%s\n' "$want" | sed -n 's/^ROSTER=//p')
+      want_tree=$(printf '%s\n' "$want" | sed -n 's/^TREE=//p')
+      if [ -n "$want_roster" ]; then
+        rp=$("${DOTS_HOME:-/work}/bin/team" roster-path 2>/dev/null) || rp=''
+        now=$(sha256sum "$rp" 2>/dev/null | cut -d' ' -f1)
+        if [ "$now" != "$want_roster" ]; then
+          echo "team-turn: the roster changed during the turn" >&2
+          exit 1
+        fi
+      fi
+      # A checkout that changed while the turn ran is not proof the role wrote it: this dot runs
+      # workflows on its own repository, so another run's write is the normal case. The paths are
+      # named in the message and the turn still speaks: a guard that erases the turn it guards is
+      # worse than a guard that reports what it saw.
+      : > "$d/tree.changed"
+      if [ -n "$want_tree" ]; then
+        now_tree=$(git -C "${DOTS_HOME:-/work}" status --porcelain 2>/dev/null | sha256sum | cut -d' ' -f1)
+        if [ "$now_tree" != "$want_tree" ] && [ -f "$d/tree.before" ]; then
+          git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.after" 2>/dev/null || true
+          diff "$d/tree.before" "$d/tree.after" 2>/dev/null | sed -n 's/^> //p' > "$d/tree.changed" || true
+        fi
+      fi
+      kind=$(awk 'NR==1 && /^KIND:/ { sub(/^KIND:[ \t]*/, ""); print }' "$d/say.md")
+      subject=$(awk 'NR<=2 && /^SUBJECT:/ { sub(/^SUBJECT:[ \t]*/, ""); print }' "$d/say.md")
+      to=$(awk 'NR<=3 && /^TO:/ { sub(/^TO:[ \t]*/, ""); print }' "$d/say.md")
+      re=$(awk 'NR<=4 && /^RE:/ { sub(/^RE:[ \t]*/, ""); print }' "$d/say.md")
+      # A message never starts a run: that is act.json's job, where the roster decides.
+      case ${kind:-say} in
+        say|ask|verdict|note) ;;
+        *) kind=say ;;
+      esac
+      parent=$(cat "$d/parent" 2>/dev/null || true)
+      if [ -n "$re" ]; then parent=$re; fi
+      # A draft of the prompt itself. The role writes the whole replacement, not a wish: a diff
+      # the owner reads beats a sentence about what should change.
+      if [ -s "$d/prompt.md" ]; then
+        why=$(awk 'NR<=6 && /^PROMPT:/ { sub(/^PROMPT:[ \t]*/, ""); print }' "$d/say.md")
+        TEAM_PROMPT_CHANNEL="{{.inputs.channel}}" "${DOTS_HOME:-/work}/bin/team" prompt add \
+          "{{.inputs.role}}" "${why:-a draft the role wrote}" "$d/prompt.md" ||
+          echo "team-turn: the prompt draft was refused, the message stands"
+      fi
+      awk '/^PROPOSE:/ { sub(/^PROPOSE:[ \t]*/, ""); print }' "$d/say.md" > "$d/proposals.txt"
+      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } NR<=3 && /^TO:/ { next } NR<=4 && /^RE:/ { next } /^PROPOSE:/ { next } /^RULE:/ { next } /^PROMPT:/ { next } /^DONE:/ { next } /^HANDBACK:/ { next } { print }' \
+        "$d/say.md" > "$d/body.md"
+      if [ -s "$d/tree.changed" ]; then
+        {
+          printf '\nThe checkout changed while this turn ran. Another writer, not necessarily this turn:\n'
+          sed 's/^/- /' "$d/tree.changed"
+        } >> "$d/body.md"
+      fi
+      # The picture the role drew, as a link the page renders.
+      if [ -s "$d/images.md" ]; then
+        { printf '\n'; cat "$d/images.md"; } >> "$d/body.md"
+      fi
+      "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
+        --kind "$kind" --subject "$subject" --to "$to" --reply-to "$parent" --file "$d/body.md"
+      while IFS= read -r track; do
+        [ -n "$track" ] || continue
+        "${DOTS_HOME:-/work}/bin/team" propose --channel "{{.inputs.channel}}" \
+          --role "{{.inputs.role}}" --subject "$subject" --body "$track" ||
+          echo "team-turn: the proposal was refused, the message stands"
+      done < "$d/proposals.txt"
+      # A rule used to die in the message body: nothing copied it anywhere. File it as a track,
+      # so it enters the agenda, and a person records it with `bin/team remember` when they agree.
+      awk '/^RULE:/ { sub(/^RULE:[ \t]*/, ""); print }' "$d/say.md" > "$d/rules.txt"
+      while IFS= read -r rule; do
+        [ -n "$rule" ] || continue
+        "${DOTS_HOME:-/work}/bin/team" propose --channel "{{.inputs.channel}}" \
+          --role "{{.inputs.role}}" --subject "$subject" --body "rule to keep: $rule" ||
+          echo "team-turn: the rule was refused, the message stands"
+      done < "$d/rules.txt"
+      # The owner of the item closes it or gives it back. The subject is the turn's item, never a
+      # name from the message, and `done --role` refuses a role that does not own it.
+      item='{{.inputs.item}}'
+      if [ -n "$item" ] && grep -q '^DONE:' "$d/say.md"; then
+        "${DOTS_HOME:-/work}/bin/team" done --role "{{.inputs.role}}" "$item" ||
+          echo "team-turn: the close was refused, the message stands"
+      elif [ -n "$item" ] && grep -q '^HANDBACK:' "$d/say.md" &&
+           [ "$("${DOTS_HOME:-/work}/bin/team" owner "$item")" = "{{.inputs.role}}" ]; then
+        "${DOTS_HOME:-/work}/bin/team" own "$item"
+      fi
+      if [ -s "$d/act.json" ]; then
+        if ! "${DOTS_HOME:-/work}/bin/team" act "{{.inputs.role}}" "$d/act.json"; then
+          # A refusal the roster made is not a turn that chose nothing, so the channel says which.
+          echo "team-turn: the action was refused, the message stands"
+          "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
+            --kind note --body "the roster refused this turn's action: $(tr -d '\n' < "$d/act.json")" ||
+            echo "team-turn: the note could not be written either"
+        fi
+      fi
+      rm -f "${STATE_DIR:-/state}/team/.run/{{.inputs.channel}}.{{.inputs.role}}"
+    timeout: 120
+    on_success: done
+    on_failure: error
+
+  done:
+    type: terminal
+    status: success
+
+  error:
+    type: terminal
+    status: failure

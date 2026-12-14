@@ -22,6 +22,7 @@ what is not.
 | [decisions-to-take.md](decisions-to-take.md) | What is decided, what is open, what only the owner can do |
 | [workflows.md](workflows.md) | Each workflow: trigger, inputs, steps, a skeleton to write your own |
 | [store.md](store.md) | The control-plane database: work items, claims, links, audit, workers |
+| [team.md](team.md) | A team of roles that talk in one channel, and the page that shows a day of it |
 | [memory.md](memory.md) | Why the memory is split in three, with the measurements |
 
 ## I want to set a machine up

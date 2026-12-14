@@ -20,6 +20,9 @@ Read these with your read tool:
   and this is the report. Your edits are still in the checkout: find the cause of the failure and
   fix it there instead of starting over, then rewrite fix.md, answer.md, worklog.md and checks.json.
   Never claim something the report disproves.
+- review-feedback.md in the same directory, if it exists: the change was reviewed before publishing
+  and this is what the review found. Correct those findings in the checkout, then rewrite fix.md and
+  answer.md to match. It is not a verification failure: nothing ran, someone read the diff.
 
 When a tower memory tool is available, also search it for
 "{{.inputs.repo}}#{{.inputs.issue}}" and open the hits that matter with

@@ -1,0 +1,97 @@
+# One review pass over a change: the shared agent step of review-pr and the self-review of fix-issue.
+#
+# Hidden on purpose (ADR 0021): only another workflow calls it, and it posts, pushes and merges
+# nothing. The caller prepares the run directory and the checkout, resolves the model with
+# bin/model, and decides what a finding means: sending an agent back, holding a merge, stopping.
+# The prompt is the caller's, so each reviewer keeps its own definition of a finding.
+name: _review
+version: "1.0.0"
+inputs:
+  - name: repo
+    type: string
+    required: true
+  - name: workflow
+    type: string
+    required: true
+    description: the caller, written in the evidence row (fix-issue, review-pr)
+  - name: run
+    type: string
+    required: true
+    description: the run directory the prompt tells the agent to write review.md and its verdict into
+  - name: dir
+    type: string
+    required: true
+    description: the checkout the agent reads, usually <run>/work
+  - name: prompt
+    type: string
+    required: true
+    description: prompt file under prompts/, for example review-pr-review.md
+  - name: model
+    type: string
+    required: true
+    description: resolved by the caller's own pick step, so each caller keeps its model role
+  - name: provider
+    type: string
+    required: false
+    default: opencode
+    description: opencode, or claude when the run asked for it
+    validation:
+      pattern: '^(opencode|claude)$'
+  # The caller's own inputs, so its prompt file renders: this workflow has no context of the
+  # caller, and a prompt that reads {{.inputs.pr}} needs the value here. Pass the ones the
+  # prompt uses; the rest stay empty.
+  - name: pr
+    type: string
+    required: false
+    default: ""
+  - name: sha
+    type: string
+    required: false
+    default: ""
+  - name: issue
+    type: string
+    required: false
+    default: ""
+  - name: ticket
+    type: string
+    required: false
+    default: ""
+
+states:
+  initial: review
+
+  review:
+    type: agent
+    provider: "{{.inputs.provider}}"
+    options:
+      # Claude Code refuses a write outside its working directory unless the tool is allowed;
+      # the review files live in the run directory, next to the checkout. Other providers ignore it.
+      allowed_tools: "Read,Grep,Glob,Write,Edit"
+      model: "{{.inputs.model}}"
+    prompt_file: "{{.awf.prompts_dir}}/{{.inputs.prompt}}"
+    # The agent works inside the checkout, so its tools and any MCP server see the repository
+    # rather than awf's own directory (awf after v0.13.1).
+    dir: "{{.inputs.dir}}"
+    # A real review on a large repository reads the diff and the files it names: 10 minutes was
+    # spent on a 65-line diff, and a second pass over the same change needed more. A review that
+    # exhausts this budget is a review nobody can use, so the caller treats it as no verdict.
+    timeout: 1500
+    on_success: evidence
+    on_failure: error
+
+  # ADR 0065: one row per agent step for the evidence export; it never fails the run.
+  evidence:
+    type: step
+    command: |
+      "${DOTS_HOME:-/work}/bin/evidence-record" "{{.inputs.repo}}" "{{.inputs.workflow}}" review "{{.inputs.model}}" "{{.inputs.provider}}" "{{.awf.prompts_dir}}/{{.inputs.prompt}}"
+    timeout: 30
+    on_success: done
+    on_failure: done
+
+  done:
+    type: terminal
+    status: success
+
+  error:
+    type: terminal
+    status: failure

@@ -61,7 +61,7 @@ states:
       repos="${REPOS_BIN:-${DOTS_HOME:-/work}/bin/repos}"
       [ -x "$repos" ] || { echo "$repos is missing: run make repos" >&2; exit 1; }
       d=${STATE_DIR:-/state}/links/{{.inputs.workspace}}
-      rm -rf "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"
       mkdir -p "$d/queue" "$d/work"
       "$repos" db link candidates -workspace {{.inputs.workspace}} -max {{.inputs.max_pairs}} -out "$d/queue"
     timeout: 120
@@ -86,7 +86,7 @@ states:
       set -eu
       d=${STATE_DIR:-/state}/links/{{.inputs.workspace}}
       first=$(ls "$d/queue" | sort | head -n 1)
-      rm -rf "$d/work"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d/work"
       mkdir -p "$d/work"
       mv "$d/queue/$first" "$d/work/current.json"
       echo "${first%.json}" > "$d/work/name"

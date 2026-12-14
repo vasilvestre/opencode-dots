@@ -24,6 +24,9 @@ n=0
 # run NAME ANSWER_JSON ITEM_FILE_OR_TEXT [DOTS_HOME]; sets rc, out, state, key, res, hist.
 run() {
   local answer=$2 item=$3 floor=${4:-$root}
+  # The record step hands its scratch tree back with bin/wipe, which lives in the
+  # repo: a hand-made DOTS_HOME (a floor only) needs that one script too.
+  [ "$floor" = "$root" ] || { mkdir -p "$floor/bin"; ln -sf "$root/bin/wipe" "$floor/bin/wipe"; }
   n=$((n + 1))
   state=$tmp/state$n
   key=k$n
