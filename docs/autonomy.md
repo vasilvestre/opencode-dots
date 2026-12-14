@@ -44,7 +44,12 @@ nothing changes. A dependency bot needs no marker, and `GATE_MERGE_SCOPE=all` sk
 the check along with the rest of the scope.
 
 Class 3 (human diagnosis) yields a note only for every action at every non-empty
-ceiling. Class 2 is never merged by the dot. An empty `ITEM_CLASS` means "not
+ceiling. The one exception is a comment at `act` or `auto`: when the workflow names
+a file in `GATE_POINTER`, the gate writes a short pointer there, saying an analysis
+waits in the notes, and returns 4. The workflow posts that pointer instead of its
+own text, so the analysis itself never goes out. The gate owns the wording; a
+workflow that passes no `GATE_POINTER` stays silent. Class 2 is never merged by the
+dot. An empty `ITEM_CLASS` means "not
 classified": only the ceiling counts. An empty `AUTONOMY` is the legacy case and
 allows everything, exactly as before the gate existed.
 
