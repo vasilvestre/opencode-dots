@@ -308,4 +308,25 @@ mkdir -p "$work/frame/prompts" && printf 'tuned\n' > "$work/frame/prompts/team-t
 [ "$(team frame prompts/team-turn.md)" = "$work/frame/prompts/team-turn.md" ] \
   && ok "a frame prompt is offered once written" || ko "a frame prompt is offered once written"
 
+# One role owns a subject: it closes it or hands it back, and another role cannot close it.
+team own acme/webapp#7 back >/dev/null
+[ "$(team owner acme/webapp#7)" = back ] && ok "a subject has an owner" || ko "a subject has an owner"
+team done --role front acme/webapp#7 >/dev/null 2>&1 && ko "a role closes only what it owns" || ok "a role closes only what it owns"
+team own acme/webapp#7 >/dev/null
+[ -z "$(team owner acme/webapp#7)" ] && ok "a handback clears the owner" || ko "a handback clears the owner"
+team own acme/webapp#7 back >/dev/null
+team done --role back acme/webapp#7 >/dev/null && ok "the owner closes its subject" || ko "the owner closes its subject"
+[ "$(team agenda --json | jq 'length')" = 0 ] && ok "a closed subject leaves the agenda" || ko "a closed subject leaves the agenda"
+team ledger | head -n1 | grep -q $'^USEFUL\t1\t' && ok "the ledger counts a closed subject" || ko "the ledger counts a closed subject ($(team ledger | head -n1))"
+grep -q '^HANDBACK:' "$root/prompts/team-turn.md" || grep -q 'HANDBACK:' "$root/prompts/team-turn.md" \
+  && ok "the prompt says how to close or hand back" || ko "the prompt says how to close or hand back"
+grep -q 'team-turn.{{.inputs.role}}.md' "$root/workflows/team-turn.yaml" \
+  && ok "a role can have its own prompt" || ko "a role can have its own prompt"
+
+# A proposal becomes an issue only through a person's command.
+team propose --role lead --body "measure the queue wait" >/dev/null
+n=$(wc -l <"$STATE_DIR/team/proposals/proposals.jsonl")
+team promote "proposal/core#$n" acme/webapp | grep -q '^would file: acme/webapp measure the queue wait' \
+  && ok "a proposal can be filed as an issue" || ko "a proposal can be filed as an issue"
+
 exit "$fail"

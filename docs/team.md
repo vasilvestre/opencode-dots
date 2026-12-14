@@ -188,7 +188,22 @@ roster: `collect` hashes `team.yaml` and `record` refuses a message when the has
 file is gitignored and the tree check cannot see it.
 
 Each role can run a different model: `bin/model team-turn/<role>` wins over `team-turn/model`, so
-`model-presets.yaml` can say the lead reasons and the back reads code.
+`model-presets.yaml` can say the lead reasons and the back reads code. Each role can read a different
+prompt too: `prompts/team-turn.<role>.md` in the frame wins over the frame's `prompts/team-turn.md`, so
+the roles differ in what they are told, not only in their label.
+
+### A subject has one owner
+
+The first role a turn starts on a subject owns it (`state/team/owners.tsv`), and `tick` gives every
+later turn on that subject to the owner, whatever the areas say. The owner ends it in its message:
+`DONE:` on its own line closes the item (`bin/team done --role ROLE`, refused for a role that does not
+own it), and `HANDBACK:` lets it go, so the next turn routes by areas again. Both act on the turn's
+item only, never on a subject named in the text.
+
+```bash
+bin/team owner owner/repo#123          # who owns it
+bin/team own owner/repo#123 back       # give it to a role by hand; no role hands it back
+```
 
 Two turns of one role share one directory, so `collect` takes a lease in `state/team/.run/` before it
 wipes it. A run that finds a live lease stops; a crash leaves one that expires after thirty minutes,
@@ -203,17 +218,27 @@ line with `bin/team propose`, and the agenda ranks it like any item, with the sy
 
 ```bash
 bin/team proposals              # every proposal, newest last
+bin/team promote proposal/core#2 acme/webapp   # file it as an issue, then close it
 ```
+
+A role never files the issue itself: `promote` is a person's command, and it runs `gh issue create`
+with the proposal's text and the role that wrote it.
 
 ### Does the team pull its weight
 
 `bin/team ledger` counts what each role produced, and lists every action with the verdict it earned:
 
 ```
+USEFUL  3     2 merged, 1 closed
+
 ROLE    SAYS  ASKS  ACTIONS
 back    4     0     1
 checks  0     0     0
 ```
+
+The first line is the one number: the pull requests a verdict saw merged, plus the subjects closed with
+`done`, in the period. It counts what the team finished with, not what it caused: a person's merge
+after a team review counts.
 
 An action with no verdict, or the same verdict twice, is the loop failing to close. `--since` limits
 it to a date.

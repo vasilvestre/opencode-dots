@@ -130,7 +130,9 @@ states:
         rs=$(sha256sum "$rp" | cut -d' ' -f1)
       fi
       # A frame prompt replaces the pack's default: the owner tunes its team without a merge.
-      fp=$("${DOTS_HOME:-/work}/bin/team" frame prompts/team-turn.md 2>/dev/null) || fp=''
+      # A role's own prompt wins over the team's, so the lead and the back can be told different things.
+      fp=$("${DOTS_HOME:-/work}/bin/team" frame "prompts/team-turn.{{.inputs.role}}.md" 2>/dev/null) || fp=''
+      [ -n "$fp" ] || fp=$("${DOTS_HOME:-/work}/bin/team" frame prompts/team-turn.md 2>/dev/null) || fp=''
       if [ -n "$fp" ]; then cp "$fp" "$d/frame.md"; fi
       if [ -r "${STATE_DIR:-/state}/team/rules.md" ]; then
         cp "${STATE_DIR:-/state}/team/rules.md" "$d/rules.md"
@@ -319,7 +321,7 @@ states:
           echo "team-turn: the prompt draft was refused, the message stands"
       fi
       awk '/^PROPOSE:/ { sub(/^PROPOSE:[ \t]*/, ""); print }' "$d/say.md" > "$d/proposals.txt"
-      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } NR<=3 && /^TO:/ { next } NR<=4 && /^RE:/ { next } /^PROPOSE:/ { next } /^RULE:/ { next } /^PROMPT:/ { next } { print }' \
+      awk 'NR==1 && /^KIND:/ { next } NR<=2 && /^SUBJECT:/ { next } NR<=3 && /^TO:/ { next } NR<=4 && /^RE:/ { next } /^PROPOSE:/ { next } /^RULE:/ { next } /^PROMPT:/ { next } /^DONE:/ { next } /^HANDBACK:/ { next } { print }' \
         "$d/say.md" > "$d/body.md"
       if [ -s "$d/tree.changed" ]; then
         {
@@ -348,6 +350,16 @@ states:
           --role "{{.inputs.role}}" --subject "$subject" --body "rule to keep: $rule" ||
           echo "team-turn: the rule was refused, the message stands"
       done < "$d/rules.txt"
+      # The owner of the item closes it or gives it back. The subject is the turn's item, never a
+      # name from the message, and `done --role` refuses a role that does not own it.
+      item='{{.inputs.item}}'
+      if [ -n "$item" ] && grep -q '^DONE:' "$d/say.md"; then
+        "${DOTS_HOME:-/work}/bin/team" done --role "{{.inputs.role}}" "$item" ||
+          echo "team-turn: the close was refused, the message stands"
+      elif [ -n "$item" ] && grep -q '^HANDBACK:' "$d/say.md" &&
+           [ "$("${DOTS_HOME:-/work}/bin/team" owner "$item")" = "{{.inputs.role}}" ]; then
+        "${DOTS_HOME:-/work}/bin/team" own "$item"
+      fi
       if [ -s "$d/act.json" ]; then
         if ! "${DOTS_HOME:-/work}/bin/team" act "{{.inputs.role}}" "$d/act.json"; then
           # A refusal the roster made is not a turn that chose nothing, so the channel says which.

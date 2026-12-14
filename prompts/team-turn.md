@@ -162,6 +162,10 @@ When the wording is what costs the team, do not describe the change: write the r
 - A conclusion worth keeping, beyond this item, goes in your message under `RULE:` on its own line.
   The shell files each one as a track, so it enters the agenda; a person records it with
   `bin/team remember` when they agree. Nothing you write changes the roster.
+- The first role that takes an item owns it, and every later turn on it is yours until you let it
+  go. When the item needs nothing more from the team, write `DONE:` on its own line: the shell
+  closes it and the agenda forgets it. When it belongs to another role, write `HANDBACK:` on its own
+  line and say who in `TO:`. Only the owner can do either, and only for this turn's item.
 - A track the team could take next, beyond this item, goes under `PROPOSE:` on its own line: one
   sentence, with the file or the measure that would settle it. The shell files it, and every later
   turn reads the list at `{{.env.STATE_DIR}}/team/{{.inputs.channel}}/{{.inputs.role}}/proposals.jsonl`.

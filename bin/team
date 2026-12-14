@@ -19,6 +19,9 @@
 #   bin/team prompt add ROLE WHY F  a draft of the team prompt; the page shows its diff
 #   bin/team prompt list            every draft, newest last
 #   bin/team ledger [--since ISO]   what the team produced, per role and per action
+#   bin/team done [--role R] SUBJECT   close a subject; a role may close only what it owns
+#   bin/team own SUBJECT [ROLE]     give a subject to one role; no ROLE hands it back
+#   bin/team promote SUBJECT REPO   file a proposal as an issue of REPO, then close it (a person)
 #   bin/team channels               list the channels with a message
 #   bin/team roster-path            the roster in force: the frame one, else the checkout one
 #   bin/team frame [REL]            the frame directory, or the file REL in it when it exists
@@ -47,7 +50,7 @@ dir=$state/team
 pfile=$dir/proposals/proposals.jsonl
 
 usage() {
-  sed -n '2,21s/^# \{0,1\}//p' "$0"
+  sed -n '2,24s/^# \{0,1\}//p' "$0"
 }
 
 default_channel() { awk '/^channel:/{print $2; exit}' "$roster" 2>/dev/null; }
@@ -196,13 +199,51 @@ done_list() { # every subject a person closed, one per line
   return 0
 }
 
-done_() { # SUBJECT: close it, so the agenda forgets it
+done_() { # [--role R] SUBJECT: close it, so the agenda forgets it
+  local role=''
+  if [ "${1-}" = --role ]; then role=${2:?team done: --role needs a name}; shift 2; fi
   local subject=${1:?team done: needs a subject}
   [[ $subject =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$ ]] ||
     { echo "team done: $subject is not owner/repo#n" >&2; exit 2; }
+  # A role closes only what it owns: an item it never took is another role's to finish.
+  if [ -n "$role" ] && [ "$(owner_of "$subject")" != "$role" ]; then
+    echo "team done: $role does not own $subject" >&2
+    exit 1
+  fi
   mkdir -p "$dir"
-  printf '%s\t%s\n' "$subject" "$(date -u +%FT%T.%3NZ)" >>"$dir/done.tsv"
+  printf '%s\t%s\t%s\n' "$subject" "$(date -u +%FT%T.%3NZ)" "${role:-person}" >>"$dir/done.tsv"
   printf 'done: %s\n' "$subject"
+}
+
+owner_of() { # SUBJECT: the role that owns it, or nothing; the last line wins
+  [ -s "$dir/owners.tsv" ] || return 0
+  awk -F'\t' -v s="$1" '$1 == s { o = $2 } END { if (o != "") print o }' "$dir/owners.tsv"
+}
+
+own_() { # SUBJECT [ROLE]: one role owns a subject until it hands it back or closes it
+  local subject=${1:?team own: needs a subject} role=${2-}
+  [[ $subject =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$ ]] ||
+    { echo "team own: $subject is not owner/repo#n" >&2; exit 2; }
+  [ -z "$role" ] || [[ $role =~ ^[a-z][a-z0-9-]{0,20}$ ]] || { echo "team own: $role is not a role" >&2; exit 2; }
+  mkdir -p "$dir"
+  printf '%s\t%s\n' "$subject" "$role" >>"$dir/owners.tsv"
+  printf 'own: %s %s\n' "$subject" "${role:-nobody}"
+}
+
+promote_() { # SUBJECT REPO: a proposal becomes an issue, filed by the person who runs this
+  local subject=${1:?team promote: needs proposal/<channel>#n} repo=${2:?team promote: needs owner/repo}
+  [[ $subject =~ ^proposal/[a-z0-9-]+#([0-9]+)$ ]] || { echo "team promote: $subject is not a proposal" >&2; exit 2; }
+  local n=${BASH_REMATCH[1]} line text role
+  [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "team promote: $repo is not owner/repo" >&2; exit 2; }
+  line=$(sed -n "${n}p" "$pfile" 2>/dev/null)
+  [ -n "$line" ] || { echo "team promote: no proposal $n" >&2; exit 1; }
+  text=$(printf '%s' "$line" | jq -r '.text')
+  role=$(printf '%s' "$line" | jq -r '.role')
+  if [ "${TEAM_DRY_RUN:-}" = 1 ]; then printf 'would file: %s %s\n' "$repo" "${text:0:80}"; return 0; fi
+  # ponytail: the title is the first 80 characters; a person edits it on GitHub when it reads badly.
+  gh issue create --repo "$repo" --title "${text:0:80}" \
+    --body "$(printf '%s\n\nProposed by the team role `%s` (%s).' "$text" "$role" "$subject")"
+  done_ "$subject"
 }
 
 pins() { # every subject a person pinned, one per line, whatever the channel
@@ -875,7 +916,10 @@ tick() {
     now=$(date -u +%s)
     ((now - then >= secs)) || { echo "team: next turn after $cadence"; return 0; }
   fi
-  role=$(role_for_item "$subject" "$kind" "$repo" "${number:-0}" 2>/dev/null || true)
+  # The role that took a subject keeps it until it hands it back or closes it: a subject shared by
+  # whoever the areas pick next is a subject nobody finishes.
+  role=$(owner_of "$subject")
+  [ -n "$role" ] || role=$(role_for_item "$subject" "$kind" "$repo" "${number:-0}" 2>/dev/null || true)
   # A person who names a member gets that member. The addressee is data, so the team does not have
   # to guess which role a question was for.
   if [ "$from_human" = 1 ] && [ -n "$last_to" ] && roster_roles | awk -F'\t' -v r="$last_to" '$1 == r { found = 1 } END { exit !found }'; then
@@ -912,6 +956,7 @@ tick() {
   a+=(item="$subject" why="$why")
   local out
   out=$("$root/bin/run" team-turn "${a[@]}") || return 1
+  if [ -n "$subject" ] && [ -z "$(owner_of "$subject")" ]; then own_ "$subject" "$role" >/dev/null; fi
   # The drain key the agenda reads, written once the turn started, so an item the scheduler took
   # does not come back first every cadence, and a refused dispatch demotes nothing.
   if [ -n "$subject" ] && [ -n "$why" ]; then
@@ -932,11 +977,21 @@ ledger_() {
   files=("$dir"/*.jsonl)
   shopt -u nullglob
   ((${#files[@]})) || { echo "team: no message yet"; return 0; }
-  cat "${files[@]}" | jq -Rc 'fromjson? // empty' | jq -rs --arg since "$since" '
+  # One number first: what the team finished. A pull request a verdict saw merged, and a subject
+  # closed with `done`. Talk and runs do not count; a person's merge after a review does, so it
+  # reads "finished with the team", not "caused by the team".
+  local closed=0
+  if [ -s "$dir/done.tsv" ]; then
+    closed=$(awk -F'\t' -v s="$since" 's == "" || $2 >= s' "$dir/done.tsv" | cut -f1 | sort -u | wc -l)
+  fi
+  cat "${files[@]}" | jq -Rc 'fromjson? // empty' | jq -rs --arg since "$since" --argjson closed "$closed" '
     [ .[] | select($since == "" or .at >= $since) ] as $m
+    | ([ $m[] | select(.kind == "verdict" and (.body | test("MERGED"))) | .subject ] | unique | length) as $merged
     | ($m | map(select(.kind == "action"))) as $acts
     | ($m | map(select(.kind == "verdict"))) as $vs
-    | ( "ROLE\tSAYS\tASKS\tACTIONS",
+    | "USEFUL\t\($merged + $closed)\t\($merged) merged, \($closed) closed",
+      "",
+      ( "ROLE\tSAYS\tASKS\tACTIONS",
         ( $m | group_by(.role)[]
           | [ .[0].role,
               (map(select(.kind == "say")) | length),
@@ -968,6 +1023,9 @@ case $cmd in
   agenda) agenda "$@" ;;
   channel) channel_for "${1:-}" ;;
   done) done_ "$@" ;;
+  own) own_ "$@" ;;
+  owner) owner_of "${1:?team owner: needs a subject}" ;;
+  promote) promote_ "$@" ;;
   remember) remember_ "$@" ;;
   topic) topic_ "$@" ;;
   verify) verify_ "$@" ;;
