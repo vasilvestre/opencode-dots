@@ -16,6 +16,9 @@
 #                  (or notes/artifacts/...): `artifact:` names the copy, `source:` the original
 #                  (cap GATE_ARTIFACT_CAP bytes, default 5242880; above it no copy is made).
 #   GATE_DRY_RUN  true: keep the same decision but write no note or held record.
+#   GATE_POINTER  a path where a class 3 comment writes a short pointer text. The workflow
+#                  posts that file instead of its own artifact; the analysis still stays in
+#                  the notes (docs/autonomy.md).
 #   GATE_BRANCH, GATE_BASE, GATE_PUSH_REPO, GATE_TITLE, GATE_CLOSES
 #                  optional: written into a held record as `branch`, `base`, `push-repo`,
 #                  `title`, `closes` so workflows/publish-held.yaml can release it
@@ -215,7 +218,22 @@ if [ "$level" = auto ]; then
 fi
 
 # Class 3 is a human diagnosis whatever the ceiling: an analysis, never a publication.
+# The one word that may go out is a pointer: it says an analysis waits in the notes and
+# carries none of it. The gate writes that text, the workflow posts it, so a workflow
+# never decides what goes out.
 if [ "$class" = 3 ]; then
+  if [ "$action" = comment ] && [ -n "${GATE_POINTER:-}" ] && [ "${GATE_DRY_RUN:-}" != true ]; then
+    case "$level" in
+      act|auto)
+        printf '%s\n' \
+          '<!-- dots:class3-pointer -->' \
+          'Class 3 (a human diagnosis): the dot wrote an analysis of this and may not publish it. Nothing is pushed.' \
+          '' \
+          'It waits in the dot notes (the autonomy view in the dashboard).' >"$GATE_POINTER"
+        echo "publish-gate: comment on $ref: class 3, a pointer only (the analysis stays in the notes)" >&2
+        ;;
+    esac
+  fi
   note "class 3, a human diagnosis"
 fi
 
