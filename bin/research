@@ -148,6 +148,14 @@ due() {
 
 tick() {
   due || return 0
+  # A turn already in flight owns the slot: the lease is what collect and record hold, so picking
+  # a role now is how two turns raced one theory while a tester was still writing its verdict.
+  local running
+  running=$(find "$dir/.run" -type f -mmin -30 -print -quit 2>/dev/null || true)
+  if [ -n "$running" ]; then
+    echo "research: a turn is still running"
+    return 1
+  fi
   local cadence secs then
   cadence=$(roster_value cadence); cadence=${cadence:-30m}
   case $cadence in

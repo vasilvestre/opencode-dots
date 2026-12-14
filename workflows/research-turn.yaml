@@ -102,6 +102,28 @@ states:
     prompt_file: "{{.awf.prompts_dir}}/research-turn.md"
     timeout: 1800
     on_success: evidence_speak
+    on_failure: salvage
+
+  # A killed turn keeps the text it wrote: collect wipes the directory, so the next tick would
+  # delete the only sentence the role produced.
+  salvage:
+    type: step
+    command: |
+      set -eu
+      d=${STATE_DIR:-/state}/research/{{.inputs.channel}}/{{.inputs.role}}
+      lost=${STATE_DIR:-/state}/research/lost
+      mkdir -p "$lost"
+      if [ -s "$d/say.md" ]; then
+        cp "$d/say.md" "$lost/$(date -u +%FT%TZ).{{.inputs.channel}}.{{.inputs.role}}.md"
+        note="this research turn was killed while writing and its text was kept, not published"
+      else
+        note="this research turn was killed before it wrote anything"
+      fi
+      "${DOTS_HOME:-/work}/bin/team" say --channel "{{.inputs.channel}}" --role "{{.inputs.role}}" \
+        --kind note --body "$note" || :
+      rm -f "${STATE_DIR:-/state}/research/.run/{{.inputs.channel}}.{{.inputs.role}}"
+    timeout: 60
+    on_success: error
     on_failure: error
 
   evidence_speak:
@@ -135,15 +157,16 @@ states:
           exit 1
         fi
       fi
+      : > "$d/tree.changed"
       if [ -n "$want_tree" ]; then
         now_tree=$(git -C "${DOTS_HOME:-/work}" status --porcelain 2>/dev/null | sha256sum | cut -d' ' -f1)
         if [ "$now_tree" != "$want_tree" ]; then
-          echo "research-turn: the checkout changed during the turn:" >&2
+          # The person saves files in this checkout too. Reporting the paths is enough; failing
+          # here killed a research turn every time a human touched the repository.
           if [ -f "$d/tree.before" ]; then
             git -C "${DOTS_HOME:-/work}" status --porcelain > "$d/tree.after" 2>/dev/null || true
-            diff "$d/tree.before" "$d/tree.after" >&2 || true
+            diff "$d/tree.before" "$d/tree.after" 2>/dev/null | sed -n 's/^> //p' > "$d/tree.changed" || true
           fi
-          exit 1
         fi
       fi
       field() { awk -v k="$1:" '$1 == k { sub(/^[^:]*:[ \t]*/, ""); print; exit }' "$d/say.md"; }
@@ -159,6 +182,12 @@ states:
       esac
       awk '/^EVIDENCE:/ { sub(/^EVIDENCE:[ \t]*/, ""); print }' "$d/say.md" > "$d/evidence.txt"
       awk '/^(THEORY|TEST|VERDICT|EVIDENCE|KIND|SUBJECT):/ { next } { print }' "$d/say.md" > "$d/body.md"
+      if [ -s "$d/tree.changed" ]; then
+        {
+          printf '\nThe checkout changed while this turn ran. Another writer, not necessarily this turn:\n'
+          sed 's/^/- /' "$d/tree.changed"
+        } >> "$d/body.md"
+      fi
       kind=say
       subject=''
       if [ -n "{{.inputs.theory}}" ]; then

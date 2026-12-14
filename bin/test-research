@@ -80,6 +80,19 @@ case $out in
   *) ko "tick respects the day cap ($out)" ;;
 esac
 
+# A turn in flight owns the next slot, and a killed turn keeps its text.
+sed -i.bak 's/^theory_cap: .*/theory_cap: 10/' "$work/research.yaml"
+mkdir -p "$STATE_DIR/research/.run" && : >"$STATE_DIR/research/.run/research.observer"
+rm -f "$STATE_DIR/research/last"
+out=$(research tick)
+case $out in
+  *"a turn is still running"*) ok "a turn in flight blocks the next tick" ;;
+  *) ko "a turn in flight blocks the next tick ($out)" ;;
+esac
+rm -f "$STATE_DIR/research/.run/research.observer"
+grep -q '^  salvage:' "$root/workflows/research-turn.yaml" && ok "a killed research turn keeps its text" || ko "a killed research turn keeps its text"
+grep -q 'tree.changed' "$root/workflows/research-turn.yaml" && ok "a checkout moved by a person is reported, not fatal" || ko "a checkout moved by a person is reported, not fatal"
+
 # The person is told once, not on every tick: the first alert only remembers where the store stands.
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> %s/notes\n' "$work" >"$work/notify"
 chmod +x "$work/notify"
