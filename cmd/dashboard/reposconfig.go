@@ -83,6 +83,9 @@ type repoRow struct {
 	Jira       []string `json:"jira,omitempty"`
 	Sentry     []string `json:"sentry,omitempty"`
 	Advisories bool     `json:"advisories,omitempty"`
+	// Origins says where the row comes from: "local", "worker" (this machine's worker serves it)
+	// or the name of an instance of settings.executors. A row with no "local" is read-only here.
+	Origins []string `json:"origins"`
 }
 
 // sandbox is the part of the `sandbox` block the page edits: the test command. The rest of the
@@ -109,6 +112,8 @@ type reposConfig struct {
 	// Settings is the machine's own block of repos.yaml (watcher knobs, trust, executors).
 	Settings repos.Settings       `json:"settings"`
 	Forms    map[string]watchForm `json:"forms"`
+	// Instances are the other dashboards this one reaches: whether each answered, and its address.
+	Instances []instanceState `json:"instances"`
 }
 
 func (d *dash) reposConfigPath() string { return filepath.Join(d.root, repos.SourceFile) }
@@ -116,7 +121,7 @@ func (d *dash) reposConfigPath() string { return filepath.Join(d.root, repos.Sou
 func (d *dash) reposConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		cfg, err := d.readReposConfig()
+		cfg, err := d.readReposConfig(r)
 		if err != nil {
 			writeJSONStatus(w, statusOf(err), map[string]string{"error": err.Error()})
 			return
@@ -144,7 +149,9 @@ func statusOf(err error) int {
 	return http.StatusInternalServerError
 }
 
-func (d *dash) readReposConfig() (*reposConfig, error) {
+// readReposConfig reads repos.yaml and adds what the worker and the other instances hold, so the
+// page shows every repository this dot reaches in one list.
+func (d *dash) readReposConfig(r *http.Request) (*reposConfig, error) {
 	data, err := os.ReadFile(d.reposConfigPath())
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -152,7 +159,12 @@ func (d *dash) readReposConfig() (*reposConfig, error) {
 		}
 		return nil, err
 	}
-	return buildReposConfig(data)
+	cfg, err := buildReposConfig(data)
+	if err != nil {
+		return nil, err
+	}
+	d.mergeInstances(cfg, r)
+	return cfg, nil
 }
 
 func buildReposConfig(data []byte) (*reposConfig, error) {
@@ -164,7 +176,7 @@ func buildReposConfig(data []byte) (*reposConfig, error) {
 	if err != nil {
 		return nil, httpError{http.StatusUnprocessableEntity, err.Error()}
 	}
-	cfg := &reposConfig{Repos: []repoRow{}, Profiles: []string{}, Toggles: toggles, Providers: providers, DefaultProviders: defaultProviders, Forms: map[string]watchForm{}}
+	cfg := &reposConfig{Repos: []repoRow{}, Profiles: []string{}, Toggles: toggles, Providers: providers, DefaultProviders: defaultProviders, Forms: map[string]watchForm{}, Instances: []instanceState{}}
 	for _, key := range toggles {
 		if schema, ok := repos.WatchSchemaOf(key); ok {
 			form := watchForm{WatchSchema: schema}
