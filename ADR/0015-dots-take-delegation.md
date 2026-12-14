@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-11-25
 - Supersedes: none
-- Superseded by: none
+- Superseded by: 0067
 
 Relates to [0010](0010-review-fix-loop.md). It does not supersede it: 0010 still
 defines the loop; this record extends which pull requests the loop may fix.

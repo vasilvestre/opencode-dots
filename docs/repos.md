@@ -20,6 +20,16 @@ supply values to every repository that enables a feature (they never switch one
 on), and a `profiles` entry bundles keys a repository takes with `use`.
 `bin/repos features` lists the keys with what each does.
 
+The `settings:` block holds what is the same for every repository: `max_per_run`,
+`dot_id`, `executors`, `trust` and `delegates`. `delegates` names the GitHub
+logins whose `/dots take` counts, and whose branches the dot may push, when the
+token belongs to a bot account instead of the owner; `bin/repos` hands the list
+to `review-pr` as its `delegates` input, joined by commas, and adds the `command`
+rule that starts a review from a `/dots take`, with the same logins as
+`only_authors`. Leave it empty and the token's own login is the only one, as
+before. See
+[ADR 0067](../ADR/0067-the-delegates-of-settings-speak-for-the-owner.md).
+
 `awf-gh.yaml`, `tend.list`, `repos.map` and `sync.map` are generated: do not edit
 them. The dashboard validates `repos.yaml` when it saves it, refuses a file that
 would not generate, and rewrites the four files. `make configure` regenerates

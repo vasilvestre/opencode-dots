@@ -8,7 +8,7 @@ Long agent prompts live in `prompts/`; a step loads one with `prompt_file: "{{.a
 
 | Workflow | Trigger | Spends an agent pass | Can push code |
 | --- | --- | --- | --- |
-| `review-pr` | `awf-gh`, on `pr-opened`, `pr-updated`, `checks-failed` | yes | no |
+| `review-pr` | `awf-gh`, on `pr-opened`, `pr-updated`, `checks-failed` and `command` | yes | no |
 | `reply-pr` | `awf-gh`, on `review-comment` | yes | yes, on branches you own |
 | `tend-repo` | `bin/tend`, daily | yes, one per repo | yes, through a pull request |
 | `fix-issue` | `awf-gh`, on `issue-labeled` | yes, one per issue | yes, one branch per issue |
@@ -56,6 +56,7 @@ behaves as it did before the gate. `tend-repo` passes its value to the nested
 | `sandbox` | `sandbox` | base64 of the repository's `sandbox` block: before a push, the patch guard and an optional container test ([runner.md](runner.md)) |
 | `upstream` | `upstream` | the repositories the dot may file issues on ([upstream.md](upstream.md)) |
 | `provider` and the `*_model` inputs | `provider`, the presets | the agent CLI and the model of each agent step (below) |
+| `delegates` | `settings` | the logins whose `/dots take` counts and whose branches the dot may push, when the token is a bot's ([repos.md](repos.md), ADR 0067) |
 
 All of them go through `bin/publish-gate`, which also refuses everything while an emergency stop applies
 ([pause.md](pause.md)). `review-pr` also puts a `dots:working` label on the pull request while it runs and takes it off when it ends,
@@ -207,9 +208,11 @@ Steps:
    comment under "Proposed fix, not pushed", inside a `<details>` diff block cut
    at 60000 bytes. `fetch` writes `owned` once (`ok` or the reason); `decide`
    and `post` both read it. `notify` then names `fix.patch`. Ownership is one
-   rule, in `bin/owns` (ADR 0015): the author is me, the branch is not
-   `main`/`master`, and the head repository is the base repository or a fork of
-   mine, so a branch of an organization I write to counts as mine.
+   rule, in `bin/owns` (ADR 0015): the author is a delegate, the branch is not
+   `main`/`master`, and the head repository is the base repository or a fork of a
+   delegate, so a branch of an organization a delegate writes to counts as theirs.
+   The delegates are the `delegates` input, filled from `settings.delegates`;
+   empty, it is the login of the token (ADR 0067).
 5. `decide` sends a `merge` verdict to `automerge`, a `hold` on a pull request
    `owned` marks `ok` (my own `fix/*` or a delegated one) to `push`, and anything else to `notify`. `push` commits the
    worktree and pushes it, so the next `pr-updated` starts another run, capped
@@ -217,9 +220,10 @@ Steps:
    `automerge` merges once the verdict is `merge` and the checks are green or
    absent.
    Delegation: a line that is exactly `/dots take` in a comment or the body, written
-   by me (the gh user running the dot), lets the dot fix and push my own pull
+   by a delegate (the logins of the `delegates` input, else the gh user running
+   the dot), lets the dot fix and push a delegate's own pull
    request on any branch except `main`/`master`; `/dots stop` revokes. A comment
-   counts only when the command is its whole text, because the dot posts with my
+   counts only when the command is its whole text, because the dot posts with the
    token. The last command wins, except that a `/dots stop` in the body always
    wins (gh gives no edit time for the body, so a body `/dots take` is dated at
    creation; to re-take after a stop, delete the `/dots stop` line from the body
@@ -228,7 +232,7 @@ Steps:
    `fix/*` pull request that closes an issue. `fetch` reads it and sets `owned`;
    others' commands are ignored.
    Merge is delegated too (ADR 0062): `automerge` takes a `fix/*` branch with
-   `Closes #N`, or any branch `fetch` marked `delegated`, at the `auto` ceiling. A comment starts no run; the next event or a manual run reads it.
+   `Closes #N`, or any branch `fetch` marked `delegated`, at the `auto` ceiling. A `/dots take` comment starts a run when the repository sets `settings.delegates`; otherwise the next event or a manual run reads it.
    Commits use the identity of `gh api user`. See ADR 0015.
 6. `notify` posts to Discord when `DISCORD_WEBHOOK` is set.
 
