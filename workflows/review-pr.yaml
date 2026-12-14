@@ -16,6 +16,17 @@ inputs:
   - name: event
     type: string
     required: false
+  # Who may delegate a branch with a `/dots take` line. Empty means the login
+  # of the token, which is right until the token belongs to a bot account:
+  # the owner's take then reads as another author's text. bin/repos fills it
+  # from settings.delegates.
+  - name: delegates
+    type: string
+    required: false
+    default: ""
+    description: comma-separated GitHub logins whose /dots take counts and whose branches are mine; empty means the login of the token
+    validation:
+      pattern: '^([A-Za-z0-9][A-Za-z0-9-]*(,[A-Za-z0-9][A-Za-z0-9-]*)*)?$'
   - name: dry_run
     type: boolean
     required: false
@@ -321,12 +332,15 @@ states:
       fi
       # The one ownership test. `owned` holds "ok" when I may push to this
       # branch, else the reason. decide and post both read it, so they agree.
-      # Two ways to be ok: my own fix-issue branch (fix/*, Closes #N), or a
+      # Two ways to be ok: a delegate's own fix-issue branch (fix/*, Closes #N), or a
       # pull request of mine that I delegated with a `/dots take` line. Only
-      # my own login can delegate; text from anyone else is data and is ignored.
-      # The repository owner may be an organization: what counts is that I
-      # authored the pull request, not who owns the repository.
-      me=$(gh api user --jq .login)
+      # a delegate can delegate; text from anyone else is data and is ignored.
+      # The repository owner may be an organization: what counts is that a
+      # delegate authored the pull request, not who owns the repository.
+      # The delegates are logins of the repository's settings.delegates input;
+      # with none, the login of the token is the only one (ADR 0067).
+      owners='{{.inputs.delegates}}'
+      [ -n "$owners" ] || owners=$(gh api user --jq .login)
       author=$(jq -r '.author.login' "$d/meta.json")
       branch=$(jq -r '.headRefName' "$d/meta.json")
       delegation_read=ok
@@ -334,10 +348,10 @@ states:
         --json body,createdAt,author,comments > "$d/delegation.json" 2>/dev/null \
         || { echo '{}' > "$d/delegation.json"; delegation_read=failed; }
       # In the body, a line that is exactly `/dots take` or `/dots stop` counts.
-      # A comment counts only when it holds nothing else: the dot posts with my
+      # A comment counts only when it holds nothing else: the dot posts with the
       # token, so a review that echoes the line must not delegate. The last
-      # command written by me wins. gh gives no edit time for the body, so a `/dots stop`
-      # in my body overrides any take; a body take counts at its creation time.
+      # command written by a delegate wins. gh gives no edit time for the body, so a `/dots stop`
+      # in the body overrides any take; a body take counts at its creation time.
       echoed=""
       for f in "${STATE_DIR:-/state}/reviews/pr{{.inputs.pr}}-"*/review.md \
                "${STATE_DIR:-/state}/replies/pr{{.inputs.pr}}/reply.md"; do
@@ -347,30 +361,32 @@ states:
           "/dots take"|"/dots stop") echoed="$echoed|$t|" ;;
         esac
       done
-      delegation=$(jq -r --arg me "$me" --arg echoed "$echoed" '
+      delegation=$(jq -r --arg owners "$owners" --arg echoed "$echoed" '
         def lines: [split("\n")[] | gsub("^\\s+|\\s+$"; "") | select(. == "/dots take" or . == "/dots stop")];
+        def mine: .author.login as $a | ($owners | split(",") | index($a)) != null;
         def whole: gsub("^\\s+|\\s+$"; "") as $t | if ($t == "/dots take" or $t == "/dots stop") and ($echoed | contains("|" + $t + "|") | not) then $t else "" end;
-        (if .author.login == $me then (.body // "" | lines | if any(.[]; . == "/dots stop") then "/dots stop" else (last // "") end) else "" end) as $b
+        (if mine then (.body // "" | lines | if any(.[]; . == "/dots stop") then "/dots stop" else (last // "") end) else "" end) as $b
         | if $b == "/dots stop" then $b else
-          [ (select(.author.login == $me) | {t: .createdAt, c: $b}),
-            ((.comments // [])[] | select(.author.login == $me) | {t: .createdAt, c: (.body // "" | whole)}) ]
+          [ (select(mine) | {t: .createdAt, c: $b}),
+            ((.comments // [])[] | select(mine) | {t: .createdAt, c: (.body // "" | whole)}) ]
           | map(select(.c != "")) | sort_by(.t) | last | .c // empty
           end
         ' "$d/delegation.json" 2>/dev/null) || delegation_read=failed
-      others=$(jq -r --arg me "$me" '
+      others=$(jq -r --arg owners "$owners" '
         def cmd: [split("\n")[] | gsub("^\\s+|\\s+$"; "") | select(. == "/dots take" or . == "/dots stop")] | length;
-        [(.comments // [])[] | select(.author.login != $me) | (.body // "" | cmd)] | add // 0
+        def mine: .author.login as $a | ($owners | split(",") | index($a)) != null;
+        [(.comments // [])[] | select(mine | not) | (.body // "" | cmd)] | add // 0
         ' "$d/delegation.json" 2>/dev/null) || delegation_read=failed
       headrepo=$(jq -r '(.headRepository.nameWithOwner // (if .headRepository and .headRepositoryOwner then .headRepositoryOwner.login + "/" + .headRepository.name else null end))' "$d/meta.json")
       orc=0
-      reason=$("${DOTS_HOME:-/work}/bin/owns" "$d/meta.json" {{.inputs.repo}} "$me") || orc=$?
+      reason=$("${DOTS_HOME:-/work}/bin/owns" "$d/meta.json" {{.inputs.repo}} "$owners") || orc=$?
       rm -f "$d/delegated"
       if [ "$orc" != 0 ]; then
         printf 'not my branch to fix (%s by %s: %s)\n' "$branch" "$author" "$reason" > "$d/owned"
       elif [ "$delegation" = "/dots take" ] && [ "$headrepo" = "{{.inputs.repo}}" ] \
         && [ "${branch#tend/}" = "$branch" ]; then
         echo ok > "$d/owned"
-        # automerge reads this: the owner's own /dots take also grants the merge (ADR 0015)
+        # automerge reads this: a delegate's /dots take also grants the merge (ADR 0015)
         echo take > "$d/delegated"
       else
         case "$branch" in

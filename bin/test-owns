@@ -45,4 +45,16 @@ out=$(bin/owns "$stranger" acme/demo "$me" 2>/dev/null)
 case $out in *"author is somebody"*) echo "ok    the refusal names the author" ;; *)
   echo "FAIL  the refusal names the author"; echo "      got: $out" >&2; fail=1 ;; esac
 
+# A bot token acts for its delegates (ADR 0067): each login of the list speaks
+# for the owner, and a login outside the list speaks for nobody.
+delegates=$me,dots-bot
+check "a delegate's branch is mine when the token is another account's" \
+  bin/owns "$org" akawaka/la-procure "$delegates"
+check "a delegate's fork is mine" bin/owns "$fork" acme/demo "$delegates"
+check "an author outside the delegate list is refused" \
+  test "$(bin/owns "$stranger" acme/demo "$delegates" >/dev/null 2>&1; echo $?)" = 3
+token=$(meta token dots-bot acme/demo feat/x)
+check "the token's own login is refused when it is not a delegate" \
+  test "$(bin/owns "$token" acme/demo "$me,other" >/dev/null 2>&1; echo $?)" = 3
+
 exit "$fail"

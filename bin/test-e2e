@@ -342,6 +342,31 @@ section_review() {
   check "own pull request when the dot logs in as another account: not merged" gh_none '^gh pr merge'
   case_done
 
+  say "== review-pr: a bot token, and the delegates of settings.delegates =="
+  # ADR 0067: the logins of the delegates input speak for their owner, so the
+  # owner's /dots take reads on their own pull request even when the token
+  # belongs to a bot. Before it, the token's login was the only one that counted.
+  case_new "review-pr delegates"
+  seed_pr 7 feat/book-offers "$LOGIN" $'Fix the crash.\n\n/dots take'
+  printf 'dots-bot\n' > "$T/fake/gh/login"
+  FAKE_REVIEW=finding-then-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" "delegates=$LOGIN,dots-bot" autonomy=act
+  check "delegate: run succeeds" test "$RC" = 0
+  check "delegate: the owner's take made the branch mine" \
+    bash -c "git -C $T/remotes/tester/demo.git show feat/book-offers:src.txt | grep -q cleared"
+  check "delegate: no stuck report" test ! -e "$T/state/reviews/pr7/stuck.md"
+  case_done
+
+  case_new "review-pr delegates, a take from outside the list"
+  seed_pr 7 feat/book-offers stranger $'Fix the crash.\n\n/dots take'
+  printf 'dots-bot\n' > "$T/fake/gh/login"
+  FAKE_REVIEW=finding-then-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" "delegates=$LOGIN" autonomy=act
+  check "outside take: run succeeds" test "$RC" = 0
+  check "outside take: the branch is untouched" \
+    bash -c "! git -C $T/remotes/tester/demo.git show feat/book-offers:src.txt | grep -q cleared"
+  check "outside take: owned says the branch is not mine" \
+    grep -q 'not my branch to fix (feat/book-offers by stranger' "$T/state/reviews/pr7-$PR_SHA/owned"
+  case_done
+
   say "== review-pr: breaker, empty and invalid ceilings =="
   case_new "review-pr breaker"
   seed_pr 7 fix/7-20260101-0000 "$LOGIN"
