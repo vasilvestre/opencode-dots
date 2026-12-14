@@ -1,9 +1,9 @@
 # The workflow pack
 
-> **Do not set `DOTS_PACK` yet (ADR 0060).** `awf serve` cannot call a workflow from inside a pack, so a pack run started
-> through the API (the queue, the watcher, `bin/jira-take`) fails at its first `call_workflow`: `fix-issue`, `review-pr`
-> and `tend-repo` all do. The command line is not affected, which is why the offline suite passes. Leave `DOTS_PACK` and
-> `settings.pack` unset until awf resolves it, and check with a real run through the API. Tracked in [awf-project/cli#464](https://github.com/awf-project/cli/issues/464).
+> **A pack can run through the API, from awf `v0.13.1` (ADR 0074).** Before that release `awf serve` carried no pack
+> loader, so a pack run started through the API (the queue, the watcher, `bin/jira-take`) failed at its first
+> `call_workflow`. The command line was never affected, which is why the offline suite passed. Check a machine with a real
+> run through the API, not a validation.
 
 The workflows can run as an awf *pack* (ADR 0055): a folder with a `manifest.yaml`, `workflows/`, `prompts/`
 and `data/`, installed into awf's global pack folder and run as `PACK/workflow`. This lets a team keep its
@@ -40,6 +40,14 @@ bin/pack path _propose-links       # the awf path a script uses: local/_propose-
 
 A release is a `.tar.gz` of the pack folder plus a `checksums.txt` (SHA-256), as awf expects. `awf workflow
 install` is not used: it sends no token when it downloads, so a private repository answers 404.
+
+## A pack workflow is not listed
+
+`awf serve` runs a pack workflow but `/api/workflows` lists the global ones only: on `v0.13.1` a pack
+run completed while the list held `global` alone. A pack also repeats the global names, so a path
+that trusts the list answers `global` for `review-pr` and the tuned copy never runs. `bin/run` asks
+`bin/pack path` first: when the machine names a pack that holds `workflows/NAME.yaml`, that scope
+wins. A workflow the pack does not hold is still refused, by name.
 
 ## What is not done
 

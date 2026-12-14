@@ -50,6 +50,23 @@ func TestTendListLines(t *testing.T) {
 	}
 }
 
+func TestTendListVerifyMatchesRuleInput(t *testing.T) {
+	doc, err := Parse([]byte("version: 1\nrepos:\n  acme/app:\n    tend: true\n    review: true\n    verify: {rounds: 2, unchanged: true}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Generate(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Tend[0].Verify == "" || out.Tend[0].Verify != out.Rules[0].Inputs["verify"] {
+		t.Fatalf("tend %q, rule %q", out.Tend[0].Verify, out.Rules[0].Inputs["verify"])
+	}
+	if line := tendLine(out.Tend[0]); !strings.Contains(line, " verify="+out.Tend[0].Verify) {
+		t.Fatalf("the line a manual run replays: %q", line)
+	}
+}
+
 func TestTendListUpstreamMatchesRuleInput(t *testing.T) {
 	doc, err := Parse([]byte("version: 1\nrepos:\n  acme/app:\n    tend: true\n    review: true\n    autonomy: auto\n    upstream: [{repo: up/tool, max_per_week: 3}]\n"))
 	if err != nil {

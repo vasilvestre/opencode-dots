@@ -9,6 +9,9 @@
 #
 # The task file is deploy/tick/<role>.tasks (the role is DOTS_ROLE, or ~/.config/dots/role, or
 # workstation; DOTS_TICK_TASKS names a file). A line is:  NAME EVERY TIMEOUT COMMAND...
+# An extension adds its own file, <dir>/<name>/tick.tasks, for every dir of
+# DOTS_TICK_EXTENSIONS (default: the repository's extensions/, then ~/.config/dots/ext/).
+# The role file comes first and wins when two files name one task.
 # EVERY is 30s, 5m, 2h or 1d; TIMEOUT is in seconds. The command runs with `bash -c` from the
 # repository root, with STATE_DIR set and .env loaded. A task never blocks another (each has its
 # own lock and runs beside the others), one still running when it is due again is left alone, and a
@@ -18,6 +21,15 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 role=${DOTS_ROLE:-$(cat "$HOME/.config/dots/role" 2>/dev/null || echo workstation)}
 tasks=${DOTS_TICK_TASKS:-$root/deploy/tick/$role.tasks}
+# An extension keeps its schedule next to its code: one more file, no central list.
+ext=${DOTS_TICK_EXTENSIONS:-$root/extensions:$HOME/.config/dots/ext}
+files=("$tasks")
+IFS=: read -r -a extdirs <<<"$ext"
+for d in "${extdirs[@]}"; do
+  for f in "$d"/*/tick.tasks; do
+    [ -r "$f" ] && files+=("$f")
+  done
+done
 export STATE_DIR=${STATE_DIR:-$root/state}
 dir=$STATE_DIR/tick
 mkdir -p "$dir"
@@ -31,14 +43,16 @@ seconds() { # 30s | 5m | 2h | 1d -> seconds
   esac
 }
 
-# each_task calls "$1 name every timeout command" for every task line.
+# each_task calls "$1 name every timeout command" for every task line of every file.
 each_task() {
-  local name every timeout cmd
-  while read -r name every timeout cmd; do
-    case $name in ''|'#'*) continue ;; esac
-    [ -n "$cmd" ] || { echo "tick: bad line for $name in $tasks" >&2; continue; }
-    "$1" "$name" "$(seconds "$every")" "$timeout" "$cmd"
-  done <"$tasks"
+  local name every timeout cmd f
+  for f in "${files[@]}"; do
+    while read -r name every timeout cmd; do
+      case $name in ''|'#'*) continue ;; esac
+      [ -n "$cmd" ] || { echo "tick: bad line for $name in $f" >&2; continue; }
+      "$1" "$name" "$(seconds "$every")" "$timeout" "$cmd"
+    done <"$f"
+  done
 }
 
 run_task() { # name every timeout cmd: runs now, records how it ended
@@ -71,13 +85,15 @@ case ${1:-} in
   run)
     [ -n "${2:-}" ] || { echo "usage: tick run NAME" >&2; exit 2; }
     found=0
-    while read -r name every timeout cmd; do
-      [ "$name" = "$2" ] || continue
-      found=1; run_task "$name" "$(seconds "$every")" "$timeout" "$cmd"
-      read -r rc _ <"$dir/$name.status"; cat "$dir/$name.log"; exit "$rc"
-    done <"$tasks"
+    for f in "${files[@]}"; do
+      while read -r name every timeout cmd; do
+        [ "$name" = "$2" ] || continue
+        found=1; run_task "$name" "$(seconds "$every")" "$timeout" "$cmd"
+        read -r rc _ <"$dir/$name.status"; cat "$dir/$name.log"; exit "$rc"
+      done <"$f"
+    done
     [ "$found" = 1 ] || { echo "tick: no task $2" >&2; exit 2; } ;;
   ''|run-due) each_task due_task; wait ;;
-  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) awk 'NR>1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 2 ;;
 esac
 exit 0

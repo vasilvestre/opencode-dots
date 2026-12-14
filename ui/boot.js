@@ -85,8 +85,11 @@ setInterval(counts, 30000);
 
 import "./theme.js";
 import { t, translatePage } from "./i18n.js";
+import { mountLauncher } from "./launch.js";
 
 $("#palette-btn").addEventListener("click", () => openPalette());
+// The launcher starts an awf run, which a visitor may not do.
+if (!isVisitor()) mountLauncher();
 
 const pill = $("#awf-status");
 const banner = $("#banner");

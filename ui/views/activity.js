@@ -659,7 +659,7 @@ export function mountActivity(el) {
     const items = new Map();
     const get = (repo, num, kind) => {
       const key = `${repo}#${num}`;
-      if (!items.has(key)) items.set(key, { key, repo, num: String(num), kind: kind || "", title: "", state: "", author: "", url: "", head: "", closes: [], children: [], parent: null, review: null, reply: null, runs: [], live: false });
+      if (!items.has(key)) items.set(key, { key, repo, num: String(num), kind: kind || "", title: "", state: "", author: "", url: "", head: "", closes: [], children: [], parent: null, review: null, reply: null, runs: [], live: false, source: "" });
       return items.get(key);
     };
     for (const r of state.artifacts.reviews) {
@@ -685,6 +685,7 @@ export function mountActivity(el) {
       it.head = x.head || "";
       it.closes = x.closes || [];
       it.checks = x.checks || "";
+      it.source = x.source || it.source || "";
     }
     const addRun = (target, kind, run) => {
       const m = parseTarget(target);
@@ -755,7 +756,7 @@ export function mountActivity(el) {
     // opened review would fold itself shut under the reader.
     const sig = JSON.stringify([state.repo, state.itemFilter, state.q, state.doneAll, [...state.open], Math.floor(Date.now() / 60000),
       repos.map((r) => [r.name, r.live, r.bad, r.open]),
-      mine.map((i) => [i.key, i.state, i.title, !!i.review?.has_review, !!i.reply?.has_reply, i.runs.map((r) => [r.workflow_name, r.started_at, r.status, r.cost || 0])])]);
+      mine.map((i) => [i.key, i.state, i.title, !!i.review?.has_review, !!i.reply?.has_reply, i.runs.map((r) => [r.workflow_name, r.started_at, r.status, r.cost || 0]), i.source])]);
     if (sig === state.sig) return;
     state.sig = sig;
 
@@ -827,6 +828,7 @@ export function mountActivity(el) {
         h("b", {}, `#${it.num}`, it.title ? ` ${it.title}` : ""),
         h("span", { class: "act-sub" },
           h("span", { class: `act-st ${it.state.toLowerCase()}` }, [it.kind === "issue" ? t("activity.kind_issue") : t("activity.kind_pr"), stateWord].filter(Boolean).join(" · ")),
+          it.source ? h("span", { class: "tc-chip mono" }, it.source) : null,
           it.author ? h("span", {}, `@${it.author}`) : null,
           it.reply?.has_reply ? h("span", {}, t("activity.reply_drafted")) : it.review?.has_review ? h("span", {}, t("activity.review_written")) : null)),
       h("span", { class: "act-wf" }, latestPerWorkflow.map((r) => h("span", { class: `badge ${r.status}` }, r.workflow_name))),
@@ -901,6 +903,14 @@ export function mountActivity(el) {
       h("div", { class: "row" },
         it.url ? h("a", { class: "btn sm", href: it.url, target: "_blank", rel: "noreferrer" }, t("common.open_on_github")) : null,
         it.kind === "pr" ? askButton({ repo: it.repo, pr: it.num, title: it.title }) : null),
+      it.source ? h("div", { class: "row" },
+        h("span", { class: "mono" }, it.source),
+        h("button", {
+          class: "btn sm",
+          title: t("activity.fix_ticket_hint", [it.source]),
+          disabled: it.live,
+          onclick: () => openWorkflowByName("fix-issue", { repo: it.repo, issue: it.source, ticket: it.source }, t("activity.fix_ticket_from", [it.source])),
+        }, t("activity.fix_ticket"))) : null,
       art(it.review?.has_review ? it.review : null, "reviews", "review.md"),
       art(it.reply?.has_reply ? it.reply : null, "replies", "reply.md"),
       art(it.review || it.reply, it.review ? "reviews" : "replies", "diff.patch"));

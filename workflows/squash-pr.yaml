@@ -38,7 +38,7 @@ states:
       set -eu
       repo={{.inputs.repo}}
       d=${STATE_DIR:-/state}/squash-pr/$repo/pr{{.inputs.pr}}
-      rm -rf "$d"; mkdir -p "$d"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d"; mkdir -p "$d"
       gh pr view {{.inputs.pr}} --repo "$repo" \
         --json title,body,url,state,author,baseRefName,headRefName,headRefOid,mergeable,headRepository,headRepositoryOwner \
         > "$d/meta.json"
@@ -175,9 +175,9 @@ states:
       $(cat "$d/stuck.md")
       <$url>"
       else
-        echo "nothing pushed and not stuck, no notification"; rm -rf "$d/work"; exit 0
+        echo "nothing pushed and not stuck, no notification"; "${DOTS_HOME:-/work}/bin/wipe" "$d/work"; exit 0
       fi
-      rm -rf "$d/work"
+      "${DOTS_HOME:-/work}/bin/wipe" "$d/work"
       echo "$msg"
       if [ -n "${DISCORD_WEBHOOK:-}" ]; then
         jq -n --arg c "$msg" '{content: $c}' \

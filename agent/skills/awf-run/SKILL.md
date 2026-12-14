@@ -31,6 +31,7 @@ bin/run review-pr repo=owner/repo pr=123 --follow
 
 - It prints `workflow id`. Without `--follow`, read the run with `bin/dots`.
 - `--here` fills `repo`, `pr` and `sha` from the current branch's pull request, so `bin/run review-pr --here` runs from the checkout.
+- Without `repo`, `bin/run` reads it from the checkout it runs in. Copy the call by its absolute path; never `cd` into another repository first.
 - It exits non-zero when awf refuses the run: 404 unknown workflow, 422 bad input.
 - The emergency stop (`bin/pause`) and the daily budget still apply. The workflow refuses
   a stopped repository; `bin/run` only dispatches.

@@ -13,6 +13,7 @@ bodyfile=""
 repo=""
 search=""
 limit=""
+head=""
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[i]}" in
@@ -21,6 +22,7 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     --repo) repo=${args[i+1]:-} ;;
     --search) search=${args[i+1]:-} ;;
     --limit) limit=${args[i+1]:-} ;;
+    --head) head=${args[i+1]:-} ;;
   esac
 done
 
@@ -78,13 +80,29 @@ case "${1:-} ${2:-}" in
       emit "$g/.list-cut.json"
     elif [ -f "$g/issues-list.json" ]; then emit "$g/issues-list.json"; else echo '[]'; fi ;;
   "issue create") snap issue-create; echo "https://github.com/${repo:-x/y}/issues/${FAKE_ISSUE_N:-101}" ;;
-  "pr list") if [ -f "$g/pr-list.json" ]; then emit "$g/pr-list.json"; else echo '[]'; fi ;;
+  "pr list")
+    # A pull request this fake opened earlier answers for its own --head, so a second run on the
+    # same branch finds it and updates it (workflows/fix-issue.yaml, push).
+    if [ -n "$head" ] && [ -f "$FAKE_DIR/prs.tsv" ] && grep -q "^$head	" "$FAKE_DIR/prs.tsv"; then
+      jq -n --arg u "$(grep "^$head	" "$FAKE_DIR/prs.tsv" | head -1 | cut -f2)" '[{url:$u}]'
+      exit 0
+    fi
+    if [ -f "$g/pr-list.json" ]; then emit "$g/pr-list.json"
+    else printf '[]\n' > "$g/.pr-list-empty.json"; emit "$g/.pr-list-empty.json"; fi ;;
   "issue comment") snap issue-comment ;;
   "pr view") emit "$g/pr-$3.json" ;;
   "pr diff") cat "$g/diff.patch" ;;
   "pr checks") if [ -f "$g/checks.json" ]; then cat "$g/checks.json"; else echo '[]'; fi ;;
   "pr comment") snap pr-comment ;;
-  "pr create") snap pr-create; echo "https://github.com/${repo:-x/y}/pull/99" ;;
+  "pr review") snap pr-comment ;;   # the review API post: same body, same file
+  "pr create")
+    snap pr-create
+    # Remember the branch, so a second run on it gets this URL back from `pr list --head`.
+    n=$(cut -f2 "$FAKE_DIR/prs.tsv" 2>/dev/null | grep -c . || true)
+    url="https://github.com/${repo:-x/y}/pull/$((99 + n))"
+    printf '%s\t%s\n' "${head:-}" "$url" >> "$FAKE_DIR/prs.tsv"
+    echo "$url" ;;
+  "pr edit") snap pr-edit; exit 0 ;;
   "pr merge") exit 0 ;;
   "run view") exit 0 ;;
   *) echo "fake gh: unhandled call: $*" >&2; echo "UNHANDLED gh $*" >> "$FAKE_DIR/gh.log"; exit 1 ;;

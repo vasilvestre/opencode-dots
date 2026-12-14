@@ -67,7 +67,7 @@ your mind by writing a new one that supersedes it.
 | [0057](0057-tokens-are-written-encrypted-and-never-read.md) | GitHub tokens are written from the dashboard, encrypted, and never read back | accepted | 2026-12-02 |
 | [0058](0058-workers-follow-repositories-they-choose.md) | A worker follows the repositories its user chooses, within a ceiling the owner sets | proposed | 2026-12-02 |
 | [0059](0059-github-identity-service-or-human.md) | A machine acts with a service token or as the person who runs it | accepted | 2026-12-02 |
-| [0060](0060-packs-wait-for-awf-serve.md) | Packs are not activated while awf serve cannot call a workflow inside a pack | accepted | 2026-12-02 |
+| [0060](0060-packs-wait-for-awf-serve.md) | Packs are not activated while awf serve cannot call a workflow inside a pack | superseded by 0074 | 2026-12-02 |
 | [0061](0061-runs-on-one-switch.md) | One switch decides where a repository's tasks run | accepted | 2026-12-03 |
 | [0062](0062-take-delegates-merge.md) | /dots take also delegates the merge | accepted | 2026-12-03 |
 | [0063](0063-worker-fills-an-open-agent-from-its-own-choices.md) | A worker fills an open agent from its owner's own choices | accepted | 2026-12-03 |
@@ -81,6 +81,9 @@ your mind by writing a new one that supersedes it.
 | [0071](0071-a-message-names-its-addressee.md) | A message names its addressee | accepted | 2026-12-09 |
 | [0072](0072-the-team-keeps-its-facts-in-tower.md) | The team keeps its facts in tower | proposed | 2026-12-09 |
 | [0073](0073-a-role-drafts-the-prompt-and-the-owner-applies-it.md) | A role may draft the prompt it runs under, only the owner applies it | accepted | 2026-12-09 |
+| [0074](0074-a-pack-run-survives-the-api.md) | A pack run survives the API | accepted | 2026-12-09 |
+| [0075](0075-an-agent-step-runs-in-its-checkout.md) | An agent step runs in its checkout | accepted | 2026-12-10 |
+| [0076](0076-the-repos-page-reconciles-instances.md) | the repos page reconciles instances | accepted | 2026-12-14 |
 
 ## When to write one
 

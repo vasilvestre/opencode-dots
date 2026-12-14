@@ -97,8 +97,9 @@ environment (`JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`), go to curl on stdin, a
 
 Only the tickets are recorded, one work item per `jira:ABC-12`. A ticket of another project in the
 answer is left out and named. A repeat adds nothing; an edit (a new `updated` stamp) replaces the
-payload and records `jira.changed`. Run it from a timer like `bin/advisories`
-(`docs/advisories.md`). Tests: `bin/test-jira-poll`, `go test ./internal/workitem`.
+payload and records `jira.changed`. It runs as the `jira-poll` task of `deploy/tick/<role>.tasks`,
+every 15 minutes, when `~/.config/dots/jira.env` exists. Tests: `bin/test-jira-poll`,
+`go test ./internal/workitem`.
 
 ## Trigger and write-back
 
@@ -112,6 +113,10 @@ request link and any answer go back as a ticket comment (internal on Jira Servic
 `sd.public.comment` property; on a classic project it is visible to anyone who sees the ticket).
 `JIRA_LANGUAGE` (`auto` by default: the answer on the ticket follows the ticket's own language; `fr`, `en`, ...
 force one) reaches the agent through `source-note.md`; the pull request text stays English.
+The activity page finds that ticket for a pull request from its `Source: jira:KEY` line, else from the
+branch name (`feat/bap-11-...`) and the title (`BAP-13 : ...`): `bin/pr-states` records it, and the
+page draws the key beside the pull request with a button that starts `fix-issue` again, `issue` and
+`ticket` filled in.
 `JIRA_QUEUE=http://127.0.0.1:8099/queue` puts the run in the job queue (`docs/remote.md`) instead of this
 machine's awf, so the first worker allowed on the repository takes it. Held records (`propose`) stay on the machine
 that ran it: a worker does not send them back yet.
