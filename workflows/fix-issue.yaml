@@ -465,8 +465,10 @@ states:
           grc=0
           if [ -n "{{.inputs.autonomy}}" ]; then
             ITEM_CLASS=$(cat "$d/item_class" 2>/dev/null || echo 3) \
-            AUTONOMY="{{.inputs.autonomy}}" GATE_REF="$repo#$iss" GATE_ARTIFACT="$ans" GATE_REPO="$repo" \
+            AUTONOMY="{{.inputs.autonomy}}" GATE_REF="$repo#$iss" GATE_ARTIFACT="$ans" GATE_REPO="$repo" GATE_POINTER="$d/pointer.md" \
               "${DOTS_HOME:-/work}/bin/publish-gate" comment || grc=$?
+            # A class 3 answer is a note; the gate leaves its own pointer to say so.
+            if [ "$grc" = 4 ] && [ -s "$d/pointer.md" ]; then ans="$d/pointer.md"; grc=0; fi
             [ "$grc" = 0 ] || echo "autonomy: answer not published (gate $grc)"
           fi
           if [ "$grc" = 0 ]; then
@@ -635,8 +637,10 @@ states:
         grc=0
         if [ -n "{{.inputs.autonomy}}" ]; then
           ITEM_CLASS=$(cat "$d/item_class" 2>/dev/null || echo 3) \
-          AUTONOMY="{{.inputs.autonomy}}" GATE_REF="$repo#$iss" GATE_ARTIFACT="$ans" GATE_REPO="$repo" \
+          AUTONOMY="{{.inputs.autonomy}}" GATE_REF="$repo#$iss" GATE_ARTIFACT="$ans" GATE_REPO="$repo" GATE_POINTER="$d/pointer.md" \
             "${DOTS_HOME:-/work}/bin/publish-gate" comment || grc=$?
+          # A class 3 answer is a note; the gate leaves its own pointer to say so.
+          if [ "$grc" = 4 ] && [ -s "$d/pointer.md" ]; then ans="$d/pointer.md"; grc=0; fi
           [ "$grc" = 0 ] || echo "autonomy: answer not published (gate $grc)"
         fi
         if [ "$grc" = 0 ]; then
