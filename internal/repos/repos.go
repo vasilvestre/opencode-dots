@@ -47,6 +47,11 @@ type Settings struct {
 	// DotID is this server's dot id (ADR 0038). A repository whose `dot` names another
 	// id is not acted on here. Empty means every repository is this server's.
 	DotID string `yaml:"dot_id" json:"dot_id,omitempty"`
+	// Delegates names the GitHub logins whose `/dots take` counts, and whose
+	// branches are the dot's, when the token belongs to a bot account: the token
+	// then speaks for the person, not for itself (ADR 0067). The generator hands
+	// the list to review-pr as its `delegates` input.
+	Delegates []string `yaml:"delegates" json:"delegates,omitempty"`
 	// CheckoutHints suggests where a developer keeps the projects of an owner: `{acme: "~/acme"}`. A worker
 	// gets it from the server and shows it to someone who has not cloned a project; it is never imposed
 	// (docs/paths.md).

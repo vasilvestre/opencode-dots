@@ -6,7 +6,7 @@ rules for editing them.
 
 | File | Trigger | May push |
 | --- | --- | --- |
-| `review-pr.yaml` | `awf-gh`: pr-opened, pr-updated, checks-failed | yes, on my own `fix/*` branches |
+| `review-pr.yaml` | `awf-gh`: pr-opened, pr-updated, checks-failed, command | yes, on a delegate's `fix/*` branches |
 | `reply-pr.yaml` | `awf-gh`: review-comment | yes, on owned branches |
 | `tend-repo.yaml` | `bin/tend`, daily | yes, one PR |
 | `fix-issue.yaml` | `awf-gh`: issue-labeled | yes, one branch; on my fork when I cannot write upstream |
@@ -87,11 +87,12 @@ rules for editing them.
 
 ## WHAT IS GATED OUTSIDE THE PROMPT
 
-- Ownership is one rule, in `bin/owns`: the author is me, the branch is not
-  `main`/`master`, and the head repository is the base repository or a fork of
-  mine. An organization's branch is mine when I authored it. No workflow compares
-  `headRepositoryOwner` itself. Exit 0 mine, 3 not mine, 5 the meta does not say;
-  a 5 is a refusal, never a grant. ADR 0015.
+- Ownership is one rule, in `bin/owns`: the author is a delegate of the run, the branch is not
+  `main`/`master`, and the head repository is the base repository or a fork of a delegate. The
+  delegates are the `delegates` input, filled from `settings.delegates`, else the token's login
+  (ADR 0067). An organization's branch is mine when a delegate authored it. No workflow compares
+  `headRepositoryOwner` itself. Exit 0 mine, 3 not mine, 5 the meta does not say; a 5 is a refusal,
+  never a grant. ADR 0015.
 
 - `tend-repo`: `findings.json` holds at most one object and needs
   `"confidence": "high"` plus an evidence line. `raised.txt` records every filed
@@ -123,8 +124,8 @@ rules for editing them.
   (`guard`, `gate`, `post`, `automerge`; each one `gh pr view --json state`).
   An unknown state (gh failure) counts as open.
 - Delegation: `fetch` also reads exact `/dots take` / `/dots stop` lines (comments
-  or body) written by `me`, last one wins, and sets `owned` to `ok` for my own
-  non-main pull request. `decide` no longer checks `fix/*` or `Closes #N`; `fetch`
+  or body) written by a delegate, last one wins, and sets `owned` to `ok` for a
+  delegate's non-main pull request. `decide` no longer checks `fix/*` or `Closes #N`; `fetch`
   does. `automerge` is unchanged: not delegated. Never pass comment text to a
   shell; use jq. ADR 0015.
 - `reply-pr`: `only_authors` in `awf-gh.yaml` keeps other people's PRs out.

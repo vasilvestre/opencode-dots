@@ -9,6 +9,11 @@ version: 1
 # `make configure` writes the ones that fit local or docker mode.
 settings:
   max_per_run: 6
+  # The GitHub logins whose `/dots take` counts, and whose branches the dot may
+  # push, when the token belongs to a bot account rather than to the owner
+  # (ADR 0067). `bin/repos` hands the list to review-pr as its `delegates` input.
+  # Empty or absent: the token's own login, as before.
+  # delegates: [your-login]
   # With two dots on one repository (ADR 0038): this server's own id. Then a
   # repository's `dot:` names the dot that acts there, and every other server
   # leaves it out of the generated files. See docs/dots.md.

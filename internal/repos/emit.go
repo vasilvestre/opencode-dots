@@ -52,6 +52,7 @@ func EffectiveSettings(doc, previous, override Settings) Settings {
 		DotID:     doc.DotID,
 		Pack:      doc.Pack,
 		Packs:     doc.Packs,
+		Delegates: doc.Delegates,
 	}
 	for _, n := range []int{override.MaxPerRun, doc.MaxPerRun, previous.MaxPerRun} {
 		if n > 0 {
@@ -176,6 +177,7 @@ func renderAwfGh(rules []Rule, s Settings) ([]byte, error) {
 	add(root, "awf_url", str(s.AwfURL))
 	add(root, "state_path", str(s.StatePath))
 	add(root, "max_per_run", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(s.MaxPerRun)})
+	delegates := s.delegates()
 	list := &yaml.Node{Kind: yaml.SequenceNode}
 	for _, r := range rules {
 		m := &yaml.Node{Kind: yaml.MappingNode}
@@ -201,11 +203,19 @@ func renderAwfGh(rules []Rule, s Settings) ([]byte, error) {
 		if len(r.Labels) > 0 {
 			add(m, "labels", flow(r.Labels))
 		}
-		if len(r.Inputs) > 0 {
+		if len(r.Inputs) > 0 || (delegates != "" && r.Workflow == "review-pr") {
+			inputs := r.Inputs
+			if delegates != "" && r.Workflow == "review-pr" {
+				inputs = maps.Clone(inputs)
+				if inputs == nil {
+					inputs = map[string]string{}
+				}
+				inputs["delegates"] = delegates
+			}
 			in := &yaml.Node{Kind: yaml.MappingNode}
-			keys := slices.Sorted(maps.Keys(r.Inputs))
+			keys := slices.Sorted(maps.Keys(inputs))
 			for _, k := range keys {
-				add(in, k, str(r.Inputs[k]))
+				add(in, k, str(inputs[k]))
 			}
 			add(m, "inputs", in)
 		}
@@ -279,6 +289,9 @@ func BuildDocument(doc *Document, dir string, override Settings) (map[string][]b
 		return nil, err
 	}
 	if err := checkDot(doc.Settings); err != nil {
+		return nil, err
+	}
+	if err := checkDelegates(doc.Settings); err != nil {
 		return nil, err
 	}
 	out, err := Generate(doc)

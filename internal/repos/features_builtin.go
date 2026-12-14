@@ -15,7 +15,7 @@ var events = []string{"pr-opened", "pr-updated", "checks-failed", "review-commen
 func init() {
 	Register(checkout{})
 	Register(tend{})
-	Register(watch{key: "review", workflow: "review-pr", defaultOn: []string{"pr-opened", "pr-updated", "checks-failed"}, providerAware: true,
+	Register(watch{key: "review", workflow: "review-pr", defaultOn: []string{"pr-opened", "pr-updated", "checks-failed"}, providerAware: true, command: true,
 		doc: "review-pr on pull requests: true, a block, or a list of blocks (on, ignore_authors, only_authors, ignore_first_contribution, scope, labels, inputs)"})
 	Register(watch{key: "reply", workflow: "reply-pr", defaultOn: []string{"review-comment"},
 		doc: "reply-pr on review comments of my own pull requests (same options as review)"})
@@ -113,7 +113,10 @@ type watch struct {
 	defaultOn     []string
 	providerAware bool
 	label         bool
-	doc           string
+	// command adds a rule that starts the workflow from a `/dots take` line,
+	// with the settings.delegates logins as its only authors (ADR 0067).
+	command bool
+	doc     string
 }
 
 func (w watch) Key() string { return w.key }
@@ -130,7 +133,27 @@ func (w watch) Emit(r *Resolved, out *Output) error {
 		return err
 	}
 	out.Rules = append(out.Rules, rules...)
+	if w.command && len(r.Settings.Delegates) > 0 && !namesEvent(rules, "command") {
+		// A `/dots take` starts the workflow in a delegate's name; the watcher
+		// refuses the text of anyone else, so the two cannot disagree (ADR 0067).
+		scope := ""
+		if len(rules) > 0 {
+			scope = rules[0].Scope
+		}
+		out.Rules = append(out.Rules, Rule{
+			Repo:          r.Name,
+			Workflow:      w.workflow,
+			Scope:         scope,
+			On:            []string{"command"},
+			OnlyAuthors:   slices.Clone(r.Settings.Delegates),
+			ProviderAware: w.providerAware,
+		})
+	}
 	return nil
+}
+
+func namesEvent(rules []Rule, event string) bool {
+	return slices.ContainsFunc(rules, func(rule Rule) bool { return slices.Contains(rule.On, event) })
 }
 
 // rules turns a feature value into awf-gh rules: one for a block, several for a
