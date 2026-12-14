@@ -31,6 +31,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq \
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+# The push check (the sandbox block in repos.yaml) runs go vet, go test and
+# deslop in this image with no network, so the linter is installed here, where
+# the build still has one. Unpinned on purpose, as in CI: take the new lints.
+RUN GOBIN=/usr/local/bin go install github.com/vasilvestre/deslop-please-go/cmd/deslop-please@latest
 ENV GOFLAGS=-mod=mod GOPROXY=off GOCACHE=/work/.gocache GOTMPDIR=/work/.gotmp TMPDIR=/work/.gotmp CGO_ENABLED=0
 
 FROM debian:stable-slim
