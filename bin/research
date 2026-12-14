@@ -5,7 +5,7 @@
 #
 #   bin/research theory ROLE TEXT   file a theory; it starts untested
 #   bin/research verdict ID STATUS [EVIDENCE]   validated, invalidated or untested
-#   bin/research theories           every theory with its latest status
+#   bin/research theories           every theory with its latest status, and 1 when it is stale
 #   bin/research bundle DIR         write what a turn may read, from the team's own log
 #   bin/research due                exit 1 when the roster forbids a turn now
 #   bin/research tick               start one research turn, if one is due
@@ -25,6 +25,10 @@ roster=${RESEARCH_ROSTER:-$root/research.yaml}
 dir=$state/research
 store=$dir/theories.jsonl
 
+# The commit a claim is filed and tested against. A theory settled on another checkout state is
+# only worth re-testing, never worth trusting. RESEARCH_HEAD overrides it for the offline tests.
+head_sha() { printf '%s' "${RESEARCH_HEAD:-$(git -C "$root" rev-parse --short HEAD 2>/dev/null || true)}"; }
+
 usage() { sed -n '2,19s/^# \{0,1\}//p' "$0"; }
 die() { printf 'research: %s\n' "$*" >&2; exit 2; }
 
@@ -35,14 +39,17 @@ roster_value() { # KEY
   awk -v key="$1:" '$1 == key { sub(/^[^:]*:[[:space:]]*/, ""); gsub(/"/, ""); print; exit }' "$roster" 2>/dev/null
 }
 
-theories() { # ID<TAB>STATUS<TAB>TEXT, latest line per id
+theories() { # ID<TAB>STATUS<TAB>TEXT<TAB>STALE, latest line per id
   [ -s "$store" ] || return 0
+  local h
+  h=$(head_sha)
   # The status comes from the last line for that id; the text comes from the line that filed it,
-  # because a verdict line carries no text.
+  # because a verdict line carries no text. STALE is 1 when the verdict was ruled on a commit that
+  # is no longer HEAD: the code moved under the claim, so the claim is untested again.
   jq -Rc 'fromjson? // empty' "$store" 2>/dev/null |
-    jq -rs 'reduce .[] as $t ({}; ($t.id | tostring) as $k
-    | .[$k] = {id: $t.id, status: $t.status, text: ($t.text // (.[$k].text // ""))})
-    | [.[]] | sort_by(.id) | .[] | "\(.id)\t\(.status)\t\(.text | gsub("\t"; " "))"' 2>/dev/null || true
+    jq -rs --arg h "$h" 'reduce .[] as $t ({}; ($t.id | tostring) as $k
+    | .[$k] = {id: $t.id, status: $t.status, head: ($t.head // ""), text: ($t.text // (.[$k].text // ""))})
+    | [.[]] | sort_by(.id) | .[] | "\(.id)\t\(.status)\t\(.text | gsub("\t"; " "))\t\(if .status == "validated" and $h != "" and .head != $h then 1 else 0 end)"' 2>/dev/null || true
 }
 
 theory_add() { # ROLE TEXT -> prints the id
@@ -55,7 +62,8 @@ theory_add() { # ROLE TEXT -> prints the id
     id=$([ -s "$store" ] && jq -Rc 'fromjson? // empty' "$store" | jq -rs 'map(.id) | max // 0' || echo 0)
     id=$((id + 1))
     jq -cn --arg at "$(date -u +%FT%T.%3NZ)" --argjson id "$id" --arg role "$role" \
-      --arg text "$text" '{at: $at, id: $id, role: $role, text: $text, status: "untested"}' >&9
+      --arg text "$text" --arg head "$(head_sha)" \
+      '{at: $at, id: $id, role: $role, text: $text, status: "untested", head: $head}' >&9
     printf '%s\n' "$id"
   ) 9>>"$store"
 }
@@ -68,7 +76,8 @@ verdict_add() { # ID STATUS EVIDENCE
   (
     flock -x 9
     jq -cn --arg at "$(date -u +%FT%T.%3NZ)" --argjson id "$id" --arg status "$status" \
-      --arg evidence "$evidence" '{at: $at, id: $id, status: $status, evidence: $evidence}' >&9
+      --arg evidence "$evidence" --arg head "$(head_sha)" \
+      '{at: $at, id: $id, status: $status, evidence: $evidence, head: $head}' >&9
   ) 9>>"$store"
   printf 'theory %s %s\n' "$id" "$status"
 }
@@ -170,14 +179,27 @@ tick() {
     echo "research: next turn after $cadence"
     return 1
   fi
-  local theory id role channel=$1
+  local theory id role retest=0 channel=$1
   theory=$(theories | awk -F'\t' '$2 == "untested" { print $1; exit }')
+  if [ -z "$theory" ]; then
+    # No new theory: re-test the oldest claim the code moved under, instead of filing another
+    # observation. It stops being stale once a verdict lands on the current commit.
+    theory=$(theories | awk -F'\t' '$4 == 1 { print $1; exit }')
+    [ -n "$theory" ] && retest=1
+  fi
   if [ -z "$theory" ]; then
     role=observer
   else
-    # Whoever tested it last does not judge it: the tester files evidence, the judge rules.
     channel=${channel:-theory-$theory}
-    if [ "$(last_role_in "$channel")" = tester ]; then role=judge; else role=tester; fi
+    # A stale theory is re-tested, not re-judged: the evidence must be gathered on this commit.
+    # A theory tested last by the tester goes to the judge, whoever it is.
+    if [ "${retest:-0}" = 1 ]; then
+      role=tester
+    elif [ "$(last_role_in "$channel")" = tester ]; then
+      role=judge
+    else
+      role=tester
+    fi
   fi
   [ -n "$channel" ] || channel=research
   mkdir -p "$dir"

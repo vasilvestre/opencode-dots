@@ -463,6 +463,18 @@ One channel per theory, `theory-<id>`, and the general one, `research`. The Team
 them with no other change. A verdict is a new line in `state/research/theories.jsonl` for the
 same id, with the evidence that decides; the latest line wins and the text stays.
 
+`bin/model` can give the judge a model the tester does not run. `research-turn/judge` in
+`model-presets.yaml` names another family, `claude-agent/sonnet`, so a habit of the model that
+gathered the evidence is not read as a proof. The first nineteen theories were judged by the
+tester's own model, and it validated fifteen of them, a rate both models reach when they agree.
+
+Each theory line carries the commit it was filed on, and each verdict the commit it was ruled on.
+`bin/research theories` appends a fourth column, 1 when a validated theory was ruled on a commit
+that is no longer HEAD. `bin/research tick` then re-tests the oldest stale theory before filing
+another observation, and the theory stops being stale once a verdict lands on the current commit.
+A fix that landed makes its theory stale, never true: `validated` means the claim held on the
+commit named in the line, and a reader checks that before acting on it.
+
 `bin/research alert` is how you hear about it without watching the page. It sends one desktop
 notification, on the `dots` app, naming the theories filed and the verdicts ruled since the
 previous note, and nothing when the store has not moved. The marker is a line count, not a
