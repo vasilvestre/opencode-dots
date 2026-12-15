@@ -35,23 +35,30 @@ types and ranges. A bad answer fails the run, nothing is repaired. The one excep
 `justification` over 400 characters is cut to 400 by the compose step, because a
 real run wrote 420 and lost a good rating to it. The prompt now asks for 300.
 
-## The sensitive floor
+## The sensitive words are a hint
 
 `workflows/data/classify-floor.txt` holds one word per line (`auth`,
 `permission`, `payment`, `secret`, `token`, `migration`, `network`). A word
 matches the start of a word, ignoring case, so `auth` catches `authentication`.
-A match forces level 3 and records the words in `floor`. The floor only
-raises, never lowers. Edit the file, the next run reads it. A missing floor file
-fails the run, and an item text the agent did not capture (empty `item.txt`)
-forces level 3.
+A match is recorded in `floor` and does **not** change the level (ADR 0078).
+The level stays the agent's; only an item text the agent did not capture (empty
+`item.txt`) still forces level 3.
 
-The floor reads prose only. Before matching, the step drops fenced code blocks,
+Before ADR 0078, a match forced level 3. An ordinary issue that said "worker
+token" was then a human diagnosis and the gate kept its patch out of GitHub.
+
+The guarantee moved to the diff: `bin/publish-gate` holds a push whose change
+touches a path of `workflows/data/sensitive-paths.txt`, whatever the ceiling
+(`docs/autonomy.md`). The gate reads the paths of the change, not the words of the
+issue.
+
+The scan reads prose only. Before matching, the step drops fenced code blocks,
 indented code and inline code from the item text, because code cites these words
 naturally (`checkToken(secret)` is not a sensitive request).
 
 The agent copies the item text to `item.txt` itself so the shell can scan it
 without the text entering a command. A copy the agent altered would weaken the
-floor; this is a known limit, noted in ADR 0040's consequences as the part to
+hint; this is a known limit, noted in ADR 0040's consequences as the part to
 measure.
 
 ## File layout
@@ -67,11 +74,12 @@ Under `STATE_DIR/classify/<owner>/<name>/`:
 
 ```json
 {"repo": "o/r", "key": "issue-12", "classified_at": "2026-11-26T19:07:14Z",
- "level": 3, "agent_level": 1, "justification": "...", "confidence": 0.8,
+ "level": 1, "agent_level": 1, "justification": "...", "confidence": 0.8,
  "missing": [], "evidence": ["src/a.go"], "floor": ["auth"]}
 ```
 
-`level` is the effective one; `agent_level` is what the agent said.
+`level` is the effective one, `agent_level` is what the agent said, and `floor`
+lists the sensitive words found as a hint (it no longer changes `level`).
 
 ## How a later step reads it
 
@@ -127,15 +135,16 @@ item.
 
 In `workflows/data/`, not at the repository root. The whole checkout is mounted
 at `/work`, so the step reads it as `${DOTS_HOME:-/work}/workflows/data/classify-floor.txt`.
-It belongs with the workflow that reads it, a subdirectory keeps it out of any
+`sensitive-paths.txt` sits beside it, read by `bin/publish-gate` (ADR 0078).
+The files belong with the workflows that read them, a subdirectory keeps them out of any
 `workflows/*.yaml` listing, and the root stays for files people look for first.
 
 ## Tests
 
 `bin/test-classify` runs the `record` step offline, extracted from the YAML, on
 hand-written answers: malformed JSON, level 0, 4, 1.5 and "1", confidence above
-1, empty or missing fields, an extra key, an over-long justification, the floor
-(prose, code, case, empty item, comment-only file, missing file), shell
+1, empty or missing fields, an extra key, an over-long justification, the sensitive
+words as a hint (prose, code, case, empty item, comment-only file, missing file), shell
 metacharacters in the item, history, and the five fixtures in `test/classify/`
 (typo, authentication bug, local fix, vague report, injection). No model, no
 network.
