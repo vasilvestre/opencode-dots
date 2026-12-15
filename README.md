@@ -64,7 +64,8 @@ own dot and a worker for a team's server.
 
 ## Get started
 
-Prerequisites: `git`, `gh` (logged in), `jq`, Go (to build), `awf` and an agent CLI (`opencode`, or `claude`).
+Prerequisites: `git`, `gh` (logged in), `jq`, Go (to build), `awf` **v0.13.1 or later** (a pack calls another
+workflow through the API only from that release), and an agent CLI (`opencode`, or `claude`).
 
 ```bash
 git clone <this repository> && cd opencode-dots
@@ -76,10 +77,45 @@ bin/dots-units install --role workstation --prune
 bin/dots-units status                   # what is missing, off, extra or obsolete
 ```
 
-The dashboard is on <http://127.0.0.1:8099>, awf on `127.0.0.1:2511`. Nothing binds a public interface.
-`bin/tick list` shows the recurring jobs and how each last ended. Start a repository at `autonomy: observe`
-([autonomy](docs/autonomy.md)) to see what the dot would do before it may act.
+The engine keeps the basic workflows in `workflows/`: `review-pr`, `reply-pr`, `fix-issue`, `fix-ci`,
+`tend-repo`, `ask-pr`, `publish-held`, `file-upstream`, `squash-pr` and their hidden helpers. The specialised
+workflows (`rebase-pr`, `fix-advisory`, `mail-recap`, `team-turn`, `research-turn`, `propose-links`) live in
+private packs; without one, those workflows are absent.
 
+**Add a private pack** (workflows, prompts and optionally extensions, versioned and checksummed):
+
+```bash
+bin/pack install example-org/dots-pack@1.2.0    # gh download with your token, checksums.txt checked
+# or declare it once, then pack-sync installs updates on its own:
+#   ~/.config/dots/pack.env
+#   DOTS_PACK=example-org
+#   DOTS_PACK_SRC=example-org/dots-pack@1.2.0
+bin/pack path fix-advisory                      # example-org/fix-advisory, or local/... when unset
+awf validate --dir workflows                    # engine workflows; installed packs: awf validate --pack NAME
+```
+
+The engine ships four public extension examples (`jira`, `sentry`, `advisory`, `weekly`) in
+`extensions/README.md`. A private extension installs from its own private release:
+
+```bash
+bin/ext install example-org/jira-dot@1.0.0      # into ~/.local/share/dots/ext/<name>
+bin/ext list                                    # NAME VERSION DIR
+# or ~/.config/dots/ext.env: DOTS_EXT_SRC="example-org/jira-dot@1.0.0", then bin/ext sync (tick ext-sync)
+```
+
+Settings stay local: `~/.config/dots/ext/<name>/env` (never in git) and `STATE_DIR/<name>/`. A tick line or a
+workflow step calls an extension through `bin/ext <name> <command>`, never a hard path. `bin/tick list` shows
+the tasks coming from the role file, `extensions/`, installed extensions and installed packs.
+
+The dashboard is on <http://127.0.0.1:8099>, awf on `127.0.0.1:2511`. Nothing binds a public interface.
+Start a repository at `autonomy: observe` ([autonomy](docs/autonomy.md)) to see what the dot would do before
+it may act.
+
+- **Onboard a colleague:** [docs/join.md](docs/join.md) for a developer joining as a worker (what the owner
+  gives, what to install, what the worker does not see), [docs/colleagues.md](docs/colleagues.md) for a
+  colleague on a shared repository, [docs/demo.md](docs/demo.md) for a guided first run, and
+  [docs/pack.md](docs/pack.md) plus [extensions/README.md](extensions/README.md) for private packs and
+  extensions.
 - **A server for a team:** [docs/remote.md](docs/remote.md) (the queue, the hub, worker tokens, one public
   entry) and [docs/team-ui.md](docs/team-ui.md) (the dashboard over SSH). The server is installed from
   `deploy/` ([ADR 0028](ADR/0028-deployment-is-code-in-two-layers.md)).

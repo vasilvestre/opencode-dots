@@ -11,6 +11,8 @@ what is not.
 | [verify.md](verify.md) | `verify`: run a repository's own script (tests, a stack, a browser) on a fix before a person reads it |
 | [gh-tokens.md](gh-tokens.md) | One GitHub token per organization on a server: the map, the shim, the watcher |
 | [pack.md](pack.md) | The workflows as an awf pack: a private tuned pack beside the public engine, `DOTS_PACK`, `bin/pack` |
+| [extensions/README.md](../extensions/README.md) | Integrations as extension folders: public examples, private installs (`bin/ext`, `ext.env`), extensions inside a pack |
+| [join.md](join.md) | A developer who joins a team's dot as a worker, what the owner gives, what to install |
 | [demo.md](demo.md) | One ticket from Jira to a merged pull request, the steps to run it, what to know before showing it |
 
 ## I want to understand it
@@ -30,6 +32,7 @@ what is not.
 | Document | What it says |
 | --- | --- |
 | [units.md](units.md) | The three roles, `bin/dots-units`, and `bin/tick` (one timer for every short recurring job) |
+| [extensions/README.md](../extensions/README.md) | Where integrations live, `bin/ext install|list|remove|sync`, settings under `~/.config/dots/ext/<name>/env` |
 | [repos.md](repos.md) | `repos.yaml`: which repositories, and what the dot does on each |
 | [paths.md](paths.md) | Where your projects live on the machine, the team's folder suggestion, the Projects card |
 | [clones.md](clones.md) | Where the dot keeps its own clones |
