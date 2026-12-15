@@ -63,15 +63,20 @@ for input in - '' 'not json' '{}' '{"level":0}' '{"level":4}' '{"level":1.5}' '{
   [ "$(lvl "$input")" = 3 ] && ok "fail closed on '$input'" || bad "fail closed on '$input'"
 done
 
-# Every publish-gate call in the workflow receives ITEM_CLASS.
+# Every publish-gate call in the workflow receives ITEM_CLASS, except the budget
+# check, which runs before any classification and so has no class to give.
 calls=$(grep -c 'bin/publish-gate" ' "$wf")
+budget=$(grep -c 'GATE_BUDGET_OVER=1' "$wf")
 withc=$(grep -c 'ITEM_CLASS=\$(cat "\$d/item_class"' "$wf")
-if [ "$calls" -gt 0 ] && [ "$calls" = "$withc" ]; then ok "all $calls gate calls pass ITEM_CLASS"; else bad "gate calls $calls, with ITEM_CLASS $withc"; fi
+if [ "$calls" -gt 0 ] && [ "$withc" = "$((calls - budget))" ]; then ok "all $calls gate calls, but the $budget budget one, pass ITEM_CLASS"; else bad "gate calls $calls, budget $budget, with ITEM_CLASS $withc"; fi
 
 # The gate reads what the step writes: class 3 is a note, class 2 is never merged.
 export STATE_DIR=$tmp/gate
+patch_ok=$tmp/benign.patch
+mkdir -p "$tmp"
+printf 'diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-a\n+b\n' > "$patch_ok"
 check() { # CLASS ACTION WANT
-  ITEM_CLASS=$1 AUTONOMY=auto GATE_REF=a/b#1 bin/publish-gate "$2" >/dev/null 2>&1
+  ITEM_CLASS=$1 AUTONOMY=auto GATE_REF=a/b#1 GATE_ARTIFACT=$patch_ok bin/publish-gate "$2" >/dev/null 2>&1
   local rc=$?
   [ "$rc" = "$3" ] && ok "gate auto class $1 $2 -> $3" || bad "gate auto class $1 $2 -> $3 (got $rc)"
 }

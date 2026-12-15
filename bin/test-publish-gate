@@ -10,11 +10,15 @@ trap 'rm -rf "$state"' EXIT
 fail=0
 export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service  # the machine's own settings must not leak in
 
+# A diff that touches no sensitive path, for the cells that push at act or auto.
+patch_ok=$state/benign.patch
+printf 'diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-a\n+b\n' > "$patch_ok"
+
 # check AUTONOMY CLASS ACTION WANT
 check() {
   local got
   rm -rf "$state/held" "$state/notes"
-  AUTONOMY=$1 ITEM_CLASS=$2 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=/x \
+  AUTONOMY=$1 ITEM_CLASS=$2 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=$patch_ok \
     GATE_PR_AUTHOR=${AUTHOR-me} DOT_LOGIN=me GATE_MERGE_SCOPE=${SCOPE:-} "$gate" "$3" 2>"$state/err"
   got=$?
   if [ "$got" != "$4" ]; then
@@ -217,7 +221,7 @@ AUTONOMY=auto STATE_DIR=$state GATE_REF=o/r#1 GATE_PR_AUTHOR=me DOT_LOGIN=me GAT
 grep -q 'no dot marker' "$state/err" || { echo "FAIL the refusal does not name the missing marker"; fail=1; }
 # Marking never touches the other actions.
 for a in comment push open-pr; do
-  AUTONOMY=auto STATE_DIR=$state GATE_REF=o/r#1 GATE_IDENTITY=signed "$gate" $a 2>/dev/null || { echo "FAIL $a changed by identity"; fail=1; }
+  AUTONOMY=auto STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=$patch_ok GATE_IDENTITY=signed "$gate" $a 2>/dev/null || { echo "FAIL $a changed by identity"; fail=1; }
 done
 
 # A held file-issue record carries repo: and upstream:.
@@ -236,7 +240,7 @@ AUTONOMY=propose STATE_DIR=$state GATE_REF=up/tool GATE_ARTIFACT=/x "$gate" file
 # note, at every ceiling and with none; a comment goes on. 0 or empty change nothing.
 budget_cell() { # AUTONOMY ACTION WANT [OVER]
   rm -rf "$state/held" "$state/notes"
-  AUTONOMY=$1 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=/x GATE_BUDGET_OVER=${4-1} DOT_LOGIN=me GATE_PR_AUTHOR=me "$gate" "$2" 2>"$state/err"
+  AUTONOMY=$1 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=$patch_ok GATE_BUDGET_OVER=${4-1} DOT_LOGIN=me GATE_PR_AUTHOR=me "$gate" "$2" 2>"$state/err"
   got=$?
   [ "$got" = "$3" ] || { echo "FAIL budget autonomy='$1' $2 over='${4-1}': want $3, got $got"; fail=1; }
   if [ "$3" = 4 ]; then
@@ -289,6 +293,45 @@ AUTONOMY=act ITEM_CLASS=3 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=/x GATE_
 AUTONOMY=observe ITEM_CLASS=3 STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=/x GATE_POINTER=$state/pointer.md \
   "$gate" comment 2>/dev/null
 [ $? = 4 ] && [ ! -e "$state/pointer.md" ] || { echo "FAIL observe wrote a pointer"; fail=1; }
+
+# Sensitive paths (ADR 0078): a push whose diff touches workflows/data/sensitive-paths.txt is
+# held for a person at act and auto; the words of the issue play no part.
+rm -rf "$state/held" "$state/notes"
+patch_auth=$state/auth.patch
+printf 'diff --git a/internal/auth/http.go b/internal/auth/http.go\n--- a/internal/auth/http.go\n+++ b/internal/auth/http.go\n@@ -1 +1 @@\n-a\n+b\n' > "$patch_auth"
+AUTONOMY=act STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=$patch_auth GATE_BRANCH=fix/1 GATE_TITLE=t "$gate" push 2>"$state/err"
+[ $? = 3 ] || { echo "FAIL sensitive path push at act: want 3"; fail=1; }
+grep -q 'sensitive path internal/auth/http.go' "$state/err" || { echo "FAIL sensitive path not named"; fail=1; }
+f=$(ls "$state"/held/*push*.txt)
+grep -qx 'reason: sensitive path: internal/auth/http.go' "$f" && grep -qx 'branch: fix/1' "$f" \
+  || { echo "FAIL sensitive held record"; fail=1; }
+# The open-pr of the same ref is held while its push waits, and no other ref is.
+AUTONOMY=act STATE_DIR=$state GATE_REF=o/r#1 GATE_ARTIFACT=$patch_auth GATE_BRANCH=fix/1 GATE_TITLE=t "$gate" open-pr 2>/dev/null
+[ $? = 3 ] || { echo "FAIL open-pr not held while its push waits"; fail=1; }
+AUTONOMY=act STATE_DIR=$state GATE_REF=o/r#2 GATE_ARTIFACT=$patch_ok "$gate" open-pr 2>/dev/null
+[ $? = 0 ] || { echo "FAIL a held push blocked another ref"; fail=1; }
+AUTONOMY=auto STATE_DIR=$state GATE_REF=o/r#3 GATE_ARTIFACT=$patch_auth "$gate" push 2>/dev/null
+[ $? = 3 ] || { echo "FAIL sensitive path push at auto: want 3"; fail=1; }
+# A new file under a sensitive directory, read from its +++ line only.
+rm -rf "$state/held"
+patch_new=$state/new.patch
+printf 'diff --git a/db/migrations/0002.sql b/db/migrations/0002.sql\nnew file mode 100644\n--- /dev/null\n+++ b/db/migrations/0002.sql\n@@ -0,0 +1 @@\n+select 1;\n' > "$patch_new"
+AUTONOMY=act STATE_DIR=$state GATE_REF=o/r#4 GATE_ARTIFACT=$patch_new "$gate" push 2>"$state/err"
+[ $? = 3 ] && grep -q 'db/migrations/0002.sql' "$state/err" || { echo "FAIL a new sensitive file was not held"; fail=1; }
+# A benign patch passes at act; a missing list or a missing patch refuses.
+rm -rf "$state/held"
+AUTONOMY=act STATE_DIR=$state GATE_REF=o/r#5 GATE_ARTIFACT=$patch_ok "$gate" push 2>/dev/null
+[ $? = 0 ] || { echo "FAIL a benign patch was held"; fail=1; }
+mkdir -p "$state/nolist/bin"
+cp bin/publish-gate bin/gh-mode "$state/nolist/bin/"
+AUTONOMY=act STATE_DIR=$state GATE_REF=o/r#5 GATE_ARTIFACT=$patch_ok "$state/nolist/bin/publish-gate" push 2>"$state/err"
+[ $? = 5 ] || { echo "FAIL a missing sensitive path list did not refuse"; fail=1; }
+grep -q 'sensitive path check cannot run' "$state/err" || { echo "FAIL missing list reason"; fail=1; }
+rm -rf "$state/notes" "$state/held"
+AUTONOMY=act STATE_DIR=$state GATE_REF=o/r#5 GATE_ARTIFACT=$state/nope.patch "$gate" push 2>"$state/err"
+[ $? = 5 ] || { echo "FAIL a push with no patch did not refuse"; fail=1; }
+# A held sensitive path still awaits a person at auto: a released push only comes from publish-held.
+[ -n "$(ls "$state/notes" 2>/dev/null)" ] || { echo "FAIL no note for the refusal"; fail=1; }
 
 if [ "$fail" = 0 ]; then echo "publish-gate: all cells pass"; fi
 exit "$fail"

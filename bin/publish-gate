@@ -46,9 +46,16 @@
 #                  as GATE_PR_BODY_MARKED=1; else it is a human's under the same login and a merge
 #                  at auto is refused. With marking off nothing changes.
 #
+#   Sensitive paths (ADR 0078, docs/autonomy.md). A push whose diff touches a path of
+#                  workflows/data/sensitive-paths.txt is held for a person (exit 3) at act and
+#                  auto, whatever the ceiling. The list reads the paths of GATE_ARTIFACT, never
+#                  the words of the issue. A missing list or a missing patch refuses the push (5).
+#                  A held push also holds the open-pr of the same ref, so a release publishes the
+#                  two in order (docs/publish-held.md).
+#
 # Exit codes, the reason always goes to stderr:
 #   0 allow      the step goes on.
-#   3 hold       propose: the artifact reference is written under $STATE_DIR/held/.
+#   3 hold       propose or a sensitive path: the artifact reference is written under $STATE_DIR/held/.
 #   4 note only  observe, class 3 or a reached daily budget: an internal note is written under $STATE_DIR/notes/.
 #   5 refused    the action is never allowed here (an emergency stop, a merge below auto, a class 2 merge,
 #                a merge of someone else's pull request, file-issue below auto, an unknown value).
@@ -235,6 +242,76 @@ if [ "$class" = 3 ]; then
     esac
   fi
   note "class 3, a human diagnosis"
+fi
+
+# Sensitive paths (ADR 0078): a change that touches authentication, permissions, a migration, a
+# payment, a secret or a network setting is held for a person, whatever the ceiling. The check
+# reads the paths of the diff that would go out, not the words of the issue: an issue about a
+# worker token is not an issue about authentication.
+if [ "$action" = push ]; then
+  case "$level" in
+    act|auto)
+      hold_list=$(cd "$(dirname "$0")/.." && pwd)/workflows/data/sensitive-paths.txt
+      if [ ! -r "$hold_list" ]; then
+        echo "publish-gate: push on $ref refused: $hold_list is missing, the sensitive path check cannot run" >&2
+        record notes "sensitive path list is missing"
+        exit 5
+      fi
+      if [ ! -f "$artifact" ] || [ ! -s "$artifact" ]; then
+        echo "publish-gate: push on $ref refused: there is no patch to check ($artifact)" >&2
+        record notes "no patch for the sensitive path check"
+        exit 5
+      fi
+      # Paths of a plain diff or of a format-patch: the diff header, the --- and +++ lines, and
+      # renames. A quoted path (a control character, a quote) is left to its --- and +++ lines.
+      diff_paths=$(awk '
+        /^diff --git / {
+          rest = substr($0, 12)
+          if (substr(rest, 1, 1) == "\"") next
+          sub(/^a\//, "", rest)
+          pos = index(rest, " b/")
+          if (pos > 0) {
+            p1 = substr(rest, 1, pos - 1); p2 = substr(rest, pos + 3)
+            print p1; if (p2 != p1) print p2
+          } else print rest
+          next
+        }
+        /^--- a\// { print substr($0, 7); next }
+        /^\+\+\+ b\// { print substr($0, 7); next }
+        /^(rename|copy) (from|to) / { print substr($0, index($0, $3)); next }
+      ' "$artifact" 2>/dev/null || true)
+      hit=""
+      while IFS= read -r pat; do
+        case "$pat" in ''|'#'*) continue ;; esac
+        while IFS= read -r p; do
+          [ -n "$p" ] || continue
+          # shellcheck disable=SC2053
+          if [[ $p == $pat || $p == */$pat ]]; then hit=$p; break 2; fi
+        done <<<"$diff_paths"
+      done < "$hold_list"
+      if [ -n "$hit" ]; then
+        echo "publish-gate: push on $ref held for a person: the change touches the sensitive path $hit" >&2
+        record held "sensitive path: $hit"
+        exit 3
+      fi
+      ;;
+  esac
+fi
+
+# A held push holds the pull request of the same ref too: releasing the two in order is the
+# way out (docs/publish-held.md), and a pull request must not open before its push is released.
+if [ "$action" = open-pr ]; then
+  case "$level" in
+    act|auto)
+      slug=$(printf '%s' "$ref" | tr -c 'A-Za-z0-9._-' '_')
+      for f in "$state"/held/*"-push-$slug.txt"; do
+        [ -e "$f" ] || continue
+        echo "publish-gate: open-pr on $ref held for a person: a push record waits for this ref ($f)" >&2
+        record held "a held push waits for this ref"
+        exit 3
+      done
+      ;;
+  esac
 fi
 
 case "$level" in

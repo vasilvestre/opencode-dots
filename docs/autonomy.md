@@ -53,14 +53,27 @@ dot. An empty `ITEM_CLASS` means "not
 classified": only the ceiling counts. An empty `AUTONOMY` is the legacy case and
 allows everything, exactly as before the gate existed.
 
+## A change that touches a sensitive path is held (ADR 0078)
+
+At `act` and `auto`, a `push` whose diff touches a path of
+`workflows/data/sensitive-paths.txt` (authentication, permissions, login, passwords,
+secrets and keys, migrations, payments, crypto, OAuth, sessions, worker tokens,
+network) is held for a person: the gate writes a held record, its reason names the
+path, and returns 3. The check reads the paths of `GATE_ARTIFACT`, the patch that
+would go out, not the words of the item. An item classified 1 or 2 is held the
+same way. While a held push record waits for a ref, the `open-pr` of that ref is
+held too, so a person releases the two in order (`docs/publish-held.md`). A
+missing list or a missing patch refuses the push (5), like a sandbox check that
+cannot run.
+
 ## Exit codes
 
 | Code | Meaning | Side effect |
 | --- | --- | --- |
 | 0 | allow | none |
-| 3 | hold (propose) | a file under `$STATE_DIR/held/` names the artifact |
+| 3 | hold (propose, a sensitive path) | a file under `$STATE_DIR/held/` names the artifact |
 | 4 | note only (observe, class 3, a reached daily budget) | a file under `$STATE_DIR/notes/` |
-| 5 | refused (merge below `auto`, class 2 merge, unknown value or action) | none |
+| 5 | refused (merge below `auto`, class 2 merge, unknown value or action, a check that cannot run) | none |
 
 The reason is always printed on stderr. A bad `AUTONOMY`, `ITEM_CLASS` or action
 is refused (5), never allowed.
