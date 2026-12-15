@@ -20,10 +20,11 @@ func (d *dash) workerTokensAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"tokens": d.wtokens.List()})
 	case http.MethodPost:
 		var in struct {
-			Label string   `json:"label"`
-			Login string   `json:"login"`
-			Repos []string `json:"repos"`
-			Days  int      `json:"days"`
+			Label    string   `json:"label"`
+			Login    string   `json:"login"`
+			Repos    []string `json:"repos"`
+			Days     int      `json:"days"`
+			Autonomy string   `json:"autonomy"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
@@ -41,12 +42,12 @@ func (d *dash) workerTokensAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			repos = append(repos, repo)
 		}
-		secret, t, err := d.wtokens.Issue(in.Label, in.Login, repos, time.Duration(in.Days)*24*time.Hour)
+		secret, t, err := d.wtokens.Issue(in.Label, in.Login, repos, time.Duration(in.Days)*24*time.Hour, in.Autonomy)
 		if err != nil {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, map[string]any{"token": secret, "id": t.ID, "expires_at": t.ExpiresAt(), "repos": t.Repos})
+		writeJSON(w, map[string]any{"token": secret, "id": t.ID, "expires_at": t.ExpiresAt(), "repos": t.Repos, "autonomy": t.Autonomy})
 	default:
 		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
 	}

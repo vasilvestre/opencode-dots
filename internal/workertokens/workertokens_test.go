@@ -51,3 +51,31 @@ func TestAllowed(t *testing.T) {
 		t.Fatalf("listed = %v", got)
 	}
 }
+
+func TestAutonomyCeilingIsKeptOnTheToken(t *testing.T) {
+	s := New("")
+	if _, _, err := s.Issue("laptop", "ada", nil, 0, "sometimes"); err == nil {
+		t.Fatal("an unknown autonomy ceiling was accepted")
+	}
+	_, first, err := s.Issue("laptop", "ada", nil, 0, "act")
+	if err != nil || first.Autonomy != "act" {
+		t.Fatalf("issue = %+v, %v", first, err)
+	}
+	_, second, _ := s.Issue("desktop", "Ada", nil, 0, "propose")
+	if got := s.Ceiling("ada"); got != "propose" {
+		t.Fatalf("ceiling = %q, want the tightest live one (propose)", got)
+	}
+	s.Revoke(second.ID)
+	if got := s.Ceiling("ada"); got != "act" {
+		t.Fatalf("ceiling after revoke = %q, want act", got)
+	}
+	if got := ClampAutonomy("auto", "propose"); got != "propose" {
+		t.Fatalf("clamp auto under propose = %q, want propose", got)
+	}
+	if got := ClampAutonomy("observe", "act"); got != "observe" {
+		t.Fatalf("clamp observe under act = %q, want observe", got)
+	}
+	if got := ClampAutonomy("", "act"); got != "act" {
+		t.Fatalf("clamp unset under act = %q, want act", got)
+	}
+}

@@ -379,3 +379,68 @@ func TestWorkerAgentsHeaderAndPollingList(t *testing.T) {
 		t.Fatalf("list = %+v", got)
 	}
 }
+
+func TestQueueAssignsAJobToTheRepositoryLoginAndCeiling(t *testing.T) {
+	r := workerRig(t)
+	if err := os.WriteFile(filepath.Join(r.d.root, "repos.yaml"), []byte("version: 1\nrepos:\n  "+openRepo+":\n    assignee: ada\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ada, _ := issueToken(t, r, `{"label":"laptop-ada","login":"ada","repos":["`+openRepo+`"],"autonomy":"propose"}`)
+	bob, _ := issueToken(t, r, `{"label":"laptop-bob","login":"bob","repos":["`+openRepo+`"]}`)
+	body := `{"inputs":{"repo":"` + openRepo + `","pr":"7","sha":"abc","autonomy":"act"}}`
+	rec := ask(r.h, "POST", "/queue/api/workflows/local/review-pr/run", "owner", "", body)
+	if rec.Code != 202 {
+		t.Fatalf("enqueue = %d %s", rec.Code, rec.Body)
+	}
+	var out struct {
+		Body struct {
+			ID string `json:"execution_id"`
+		}
+	}
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	id := out.Body.ID
+	if got := pendingIDs(t, r, bob); len(got) != 0 {
+		t.Fatalf("bob sees %v, want none: the job is ada's", got)
+	}
+	if got := pendingIDs(t, r, ada); len(got) != 1 || got[0] != id {
+		t.Fatalf("ada sees %v, want [%s]", got, id)
+	}
+	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/claim", bob, ""); rec.Code != 409 {
+		t.Fatalf("bob claim = %d, want 409: wrong login", rec.Code)
+	}
+	list := r.owner("/api/queue")
+	if list.Code != 200 || !strings.Contains(list.Body.String(), `"assignee":"ada"`) {
+		t.Fatalf("queue list = %d %s, want the assignee", list.Code, list.Body)
+	}
+	var q struct {
+		Jobs []struct {
+			Assignee  string
+			Assignees []string
+			Inputs    map[string]any
+		}
+	}
+	json.Unmarshal(list.Body.Bytes(), &q)
+	if len(q.Jobs) != 1 || q.Jobs[0].Assignee != "ada" || q.Jobs[0].Inputs["autonomy"] != "propose" {
+		t.Fatalf("queued job = %+v, want assignee ada and autonomy propose from the token ceiling", q.Jobs)
+	}
+	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/claim", ada, ""); rec.Code != 200 {
+		t.Fatalf("ada claim = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestQueueTakesAnExplicitForLogin(t *testing.T) {
+	r := workerRig(t)
+	ada, _ := issueToken(t, r, `{"label":"laptop-ada","login":"ada","repos":["`+openRepo+`"]}`)
+	bob, _ := issueToken(t, r, `{"label":"laptop-bob","login":"bob","repos":["`+openRepo+`"]}`)
+	body := `{"inputs":{"repo":"` + openRepo + `","pr":"7","sha":"abc","for":"bob"}}`
+	rec := ask(r.h, "POST", "/queue/api/workflows/local/review-pr/run", "owner", "", body)
+	if rec.Code != 202 {
+		t.Fatalf("enqueue = %d %s", rec.Code, rec.Body)
+	}
+	if got := pendingIDs(t, r, ada); len(got) != 0 {
+		t.Fatalf("ada sees %v, want none: for names bob", got)
+	}
+	if got := pendingIDs(t, r, bob); len(got) != 1 {
+		t.Fatalf("bob sees %v, want the job", got)
+	}
+}

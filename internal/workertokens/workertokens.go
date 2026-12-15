@@ -41,6 +41,9 @@ type Token struct {
 	Expires  time.Time `json:"expires"`
 	LastUsed time.Time `json:"last_used,omitzero"`
 	Revoked  bool      `json:"revoked,omitempty"`
+	// Autonomy is the highest ceiling the coordinator gives a job assigned to
+	// this login: observe, propose, act or auto. Empty: no ceiling from the token.
+	Autonomy string `json:"autonomy,omitempty"`
 }
 
 type Store struct {
@@ -100,11 +103,27 @@ func (s *Store) save() error {
 	return atomicfile.Write(s.path, raw, 0o600)
 }
 
-// Issue creates a token and returns its secret, which nothing keeps.
-func (s *Store) Issue(label, login string, repos []string, ttl time.Duration) (string, Token, error) {
+// AutonomyLevels goes from the least to the most a job may do (ADR 0040).
+var AutonomyLevels = []string{"observe", "propose", "act", "auto"}
+
+// AutonomyRank is the position of a ceiling in AutonomyLevels, or -1 when unknown.
+func AutonomyRank(level string) int {
+	return slices.Index(AutonomyLevels, level)
+}
+
+// Issue creates a token and returns its secret, which nothing keeps. An autonomy
+// ceiling is optional; when given it must be one of AutonomyLevels.
+func (s *Store) Issue(label, login string, repos []string, ttl time.Duration, autonomy ...string) (string, Token, error) {
 	label = strings.TrimSpace(label)
 	if label == "" || len(label) > 60 {
 		return "", Token{}, errors.New("a label of 1 to 60 characters is required")
+	}
+	ceiling := ""
+	if len(autonomy) > 0 {
+		ceiling = strings.TrimSpace(autonomy[0])
+	}
+	if ceiling != "" && AutonomyRank(ceiling) < 0 {
+		return "", Token{}, errors.New("autonomy must be observe, propose, act or auto")
 	}
 	if ttl <= 0 {
 		ttl = defaultTTL
@@ -119,7 +138,7 @@ func (s *Store) Issue(label, login string, repos []string, ttl time.Duration) (s
 	secret := Prefix + base64.RawURLEncoding.EncodeToString(raw)
 	hash := hashSecret(secret)
 	now := s.Now()
-	t := &Token{ID: hash[:8], Label: label, Login: strings.TrimSpace(login), Repos: repos, Created: now, Expires: now.Add(ttl)}
+	t := &Token{ID: hash[:8], Label: label, Login: strings.TrimSpace(login), Repos: repos, Autonomy: ceiling, Created: now, Expires: now.Add(ttl)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.byHash[hash] = t
@@ -168,6 +187,45 @@ func (s *Store) List() []Token {
 	}
 	slices.SortFunc(out, func(a, b Token) int { return b.Created.Compare(a.Created) })
 	return out
+}
+
+// Ceiling is the tightest autonomy ceiling stored on a live token of this login,
+// or "" when this login has no live token with a ceiling.
+func (s *Store) Ceiling(login string) string {
+	login = strings.TrimSpace(login)
+	if login == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.Now()
+	best := ""
+	bestRank := len(AutonomyLevels)
+	for _, t := range s.byHash {
+		if t.Revoked || !now.Before(t.Expires) || t.Autonomy == "" || !strings.EqualFold(t.Login, login) {
+			continue
+		}
+		if rank := AutonomyRank(t.Autonomy); rank >= 0 && rank < bestRank {
+			best, bestRank = t.Autonomy, rank
+		}
+	}
+	return best
+}
+
+// ClampAutonomy lowers current to ceiling when the ceiling is tighter. An empty
+// current takes the ceiling; an empty ceiling changes nothing.
+func ClampAutonomy(current, ceiling string) string {
+	if ceiling == "" {
+		return current
+	}
+	if current == "" {
+		return ceiling
+	}
+	cr, er := AutonomyRank(current), AutonomyRank(ceiling)
+	if er >= 0 && (cr < 0 || er < cr) {
+		return ceiling
+	}
+	return current
 }
 
 // Allowed is the part of known (repository names as the dot spells them) this token may serve:

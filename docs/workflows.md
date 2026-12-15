@@ -600,8 +600,9 @@ current branch, so you run it from the checkout instead of typing the names.
 Without `repo`, `bin/run` reads it from the checkout you run it in, so
 `bin/run fix-ci pr=19` works from the repository's directory.
 
-It posts to `awf serve`, so the run lands in the history and the dashboard records its log.
-`bin/run` fills `sha` from GitHub when you give `pr`. Add any other input as `key=value`, for
+It posts to `awf serve`, or to the dashboard's job queue when the repository has an assignee or
+you pass `for=<login>`; either way the run lands in the history and the dashboard records its
+log. `bin/run` fills `sha` from GitHub when you give `pr`. Add any other input as `key=value`, for
 example `autonomy=propose` or `model=provider/model#variant`; for `review-pr` use
 `review_model=` and `address_model=`. `awf validate <workflow>` checks the file before you
 spend a run.

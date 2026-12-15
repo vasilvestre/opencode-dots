@@ -315,3 +315,31 @@ func TestJobsAreFilteredByTheWorkersAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnAssignedJobOnlyGoesToItsLogin(t *testing.T) {
+	q := Open("")
+	j, err := q.Enqueue("local", "review-pr", run("org/app"), "ada")
+	if err != nil || j.Assignee != "ada" {
+		t.Fatalf("enqueue = %+v, %v, want assignee ada", j, err)
+	}
+	if got := q.PendingFor("bob", mine); len(got) != 0 {
+		t.Fatalf("bob sees %+v, want none", got)
+	}
+	if got := q.PendingFor("ada", mine); len(got) != 1 || got[0].ID != j.ID {
+		t.Fatalf("ada sees %+v, want %s", got, j.ID)
+	}
+	if _, err := q.ClaimAs(j.ID, "laptop-bob#i1", "bob", mine); !errors.Is(err, ErrAssignee) {
+		t.Fatalf("bob claim = %v, want ErrAssignee", err)
+	}
+	if got, err := q.ClaimAs(j.ID, "laptop-ada#i1", "ada", mine); err != nil || got.By != "laptop-ada#i1" {
+		t.Fatalf("ada claim = %+v, %v", got, err)
+	}
+}
+
+func TestAnUnassignedJobStaysOpenToEveryWorker(t *testing.T) {
+	q := Open("")
+	j, _ := q.Enqueue("local", "review-pr", run("org/app"))
+	if got := q.PendingFor("bob", mine); len(got) != 1 || got[0].ID != j.ID {
+		t.Fatalf("bob sees %+v, want the unassigned job", got)
+	}
+}
