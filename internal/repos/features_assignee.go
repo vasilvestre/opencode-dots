@@ -47,7 +47,7 @@ func assigneeLogins(v any, key string) ([]string, error) {
 	case []any:
 		raw = x
 	default:
-		return nil, fmt.Errorf("must be a login or a list of logins")
+		return nil, errors.New("must be a login or a list of logins")
 	}
 	out := make([]string, 0, len(raw))
 	for _, item := range raw {
