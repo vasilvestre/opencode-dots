@@ -19,7 +19,8 @@ Long agent prompts live in `prompts/`; a step loads one with `prompt_file: "{{.a
 | `file-upstream` | `tend-repo`, or by hand | yes | no: it files an issue on an upstream repository ([upstream.md](upstream.md)) |
 
 These workflows live in the private pack, not in this repository: `rebase-pr` (rebase a conflicting pull request,
-[autonomy.md](autonomy.md)), `fix-advisory` (prove and fix a composer advisory, [advisories.md](advisories.md)),
+[autonomy.md](autonomy.md)), `showcase-repo` (run on each default-branch push by the `showcase` feature),
+`fix-advisory` (prove and fix a composer advisory, [advisories.md](advisories.md)),
 `mail-recap` (morning mail recap, `extensions/mail/` in the pack), `team-turn` and `research-turn` (one team role turn,
 [team.md](team.md)), and `propose-links` (a hidden helper: propose a link between two work items, [links.md](links.md)).
 Their prompts ship in the pack too. Edit and release them in the pack repository.
