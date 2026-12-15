@@ -113,6 +113,9 @@ func TestWorkflowsAskForTheRolesOfTheTable(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join("..", "..", "workflows", "*.yaml"))
 	// `bin/model ROLE PRESET`, or review-pr's `role=ROLE; preset=PRESET` for its two providers.
 	re := regexp.MustCompile(`bin/model"? ([A-Za-z0-9_/-]+) ([a-z_]+)|role=([A-Za-z0-9_/-]+); preset=([a-z_]+)`)
+	// A role read from an input: `bin/model "WORKFLOW/{{.inputs.role}}" PRESET`, one preset for all its roles.
+	templateRe := regexp.MustCompile(`bin/model" "([A-Za-z0-9_-]+)/\{\{[^"]*" ([a-z_]+)`)
+	templatePreset := map[string]string{}
 	for _, f := range files {
 		raw, err := os.ReadFile(f)
 		if err != nil {
@@ -121,13 +124,28 @@ func TestWorkflowsAskForTheRolesOfTheTable(t *testing.T) {
 		for _, m := range re.FindAllStringSubmatch(string(raw), -1) {
 			asked[m[1]+m[3]] = m[2] + m[4]
 		}
-	}
-	for _, r := range Roles {
-		if asked[r.Key] != r.Preset {
-			t.Errorf("%s: workflows ask preset %q, the table says %q", r.Key, asked[r.Key], r.Preset)
+		for _, m := range templateRe.FindAllStringSubmatch(string(raw), -1) {
+			templatePreset[m[1]] = m[2]
 		}
 	}
-	if len(asked) != len(Roles) {
-		t.Errorf("workflows ask for %d roles, the table has %d", len(asked), len(Roles))
+	listed := map[string]bool{}
+	for _, r := range Roles {
+		listed[r.Key] = true
+		preset, ok := asked[r.Key]
+		if !ok {
+			preset, ok = templatePreset[r.Workflow]
+		}
+		if !ok {
+			t.Errorf("%s: no workflow asks for this role", r.Key)
+			continue
+		}
+		if preset != r.Preset {
+			t.Errorf("%s: workflows ask preset %q, the table says %q", r.Key, preset, r.Preset)
+		}
+	}
+	for key := range asked {
+		if !listed[key] {
+			t.Errorf("a workflow asks for %s, the table does not list it", key)
+		}
 	}
 }

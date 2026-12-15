@@ -72,6 +72,12 @@ var Roles = []Role{
 	role("review-pr", "claude_address_model", "claude_light", "claude"),
 	role("tend-repo", "model", "default", "opencode"),
 	role("team-turn", "model", "light", "opencode"),
+	role("team-turn", "lead", "light", "opencode"),
+	role("team-turn", "back", "light", "opencode"),
+	role("team-turn", "front", "light", "opencode"),
+	role("research-turn", "observer", "light", "opencode"),
+	role("research-turn", "tester", "light", "opencode"),
+	role("research-turn", "judge", "light", "opencode"),
 }
 
 func roleFor(key string) (Role, bool) {
