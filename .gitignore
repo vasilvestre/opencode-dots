@@ -72,3 +72,6 @@ notifications.json.*.bak
 !bin/sandbox-prune
 !bin/test-sandbox-prune
 rebase.list
+
+# Generated site
+site/dist/
