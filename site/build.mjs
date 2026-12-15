@@ -435,7 +435,7 @@ const html = `<!doctype html>
 <style>
 ${css}
 </style>
-<script defer src="https://stats.vasilvestre.dev/script.js" data-website-id="c05af38b-3f0b-4e19-a050-5b376198f058"></script>
+<script defer src="https://stats.vasilvestre.dev/script.js" data-website-id="c05af38b-3f0b-4e19-a050-5b376198f058" data-exclude-search="true" data-do-not-track="true"></script>
 </head>
 <body id="top">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -648,6 +648,7 @@ bin/run ask-pr repo=owner/repo pr=123 question='what does this change break?' --
         <a href="${REPO}/blob/main/README.md" target="_blank" rel="noopener">README</a>
         <a href="${REPO}/blob/main/docs/README.md" target="_blank" rel="noopener">Docs</a>
         <a href="${REPO}/tree/main/workflows" target="_blank" rel="noopener">Workflows</a>
+        <a href="https://vasilvestre.dev/legal" target="_blank" rel="noopener">Privacy</a>
         <a href="${REPO}/blob/main/ADR/README.md" target="_blank" rel="noopener">Decisions</a>
       </nav>
     </div>
