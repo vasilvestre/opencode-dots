@@ -1,9 +1,9 @@
 # 0040. Each item is classified, each repository has an autonomy ceiling, the action is the lower of the two
 
-- Status: accepted
+- Status: superseded by 0078
 - Date: 2026-11-26
 - Supersedes: none
-- Superseded by: none
+- Superseded by: 0078
 
 ## Context
 

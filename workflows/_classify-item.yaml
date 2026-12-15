@@ -156,13 +156,17 @@ states:
         and ((.evidence | type) == "array" and all(.evidence[]; type == "string"))
       ' "$w/answer.json" >/dev/null || { echo "answer.json does not match the schema" >&2; exit 1; }
 
-      # 2. The floor reads the item's prose only. Fenced blocks, inline code and
-      #    indented code are dropped first: code cites these words naturally.
+      # 2. Sensitive words are recorded as a hint, not raised to a level (ADR 0078): the
+      #    level stays the agent's, and a change that really touches authentication, a
+      #    permission, a migration or a secret is held by bin/publish-gate on its diff.
+      #    The words are read from the item's prose only: fenced blocks, inline code and
+      #    indented code are dropped first, because code cites them naturally.
       terms=$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]*$//' -e '/^$/d' "$floor" \
         | grep -E '^[A-Za-z0-9 _-]+$' | paste -sd'|' -)
+      captured=1
       hits=""
       if [ ! -s "$w/item.txt" ]; then
-        hits="item text not captured"
+        captured=0
       elif [ -n "$terms" ]; then
         prose=$(awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } !f && !/^(    |\t)/' "$w/item.txt" \
           | sed -e 's/`[^`]*`//g' \
@@ -171,13 +175,13 @@ states:
           | sed -e 's/^[^[:alnum:]]//' | tr 'A-Z' 'a-z' | sort -u | paste -sd, - || true)
       fi
 
-      # 3. Compose the result. The floor only raises.
+      # 3. Compose the result. Only an uncaptured item text still forces 3 (fail closed).
       now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
       mkdir -p "$root/$repo"
-      jq --arg repo "$repo" --arg key "$key" --arg now "$now" --arg hits "$hits" '
+      jq --arg repo "$repo" --arg key "$key" --arg now "$now" --arg hits "$hits" --argjson captured "$captured" '
         . as $a
         | {repo: $repo, key: $key, classified_at: $now,
-           level: (if $hits != "" then 3 else $a.level end),
+           level: (if $captured == 0 then 3 else $a.level end),
            agent_level: $a.level,
            justification: ($a.justification | .[0:400]), confidence: $a.confidence,
            missing: $a.missing, evidence: $a.evidence,

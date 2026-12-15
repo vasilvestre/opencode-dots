@@ -1,0 +1,47 @@
+# Sensitive paths: a push whose diff touches one of these is held for a person,
+# whatever the autonomy ceiling (ADR 0078, docs/autonomy.md). The check reads the
+# diff that would go out, not the words of the issue.
+#
+# One glob per line. `*` also crosses `/`. A pattern matches a path equal to it
+# or ending with `/` + it, so `auth/*` catches `internal/auth/http.go` and
+# `auth/http.go` alike, and `*secret*` catches `config/secrets.toml`.
+# Blank lines and lines starting with `#` are skipped.
+# Paths only: this matches file names, never words inside a file.
+
+auth/*
+auth
+*authent*
+*authoriz*
+permission/*
+*permission*
+login
+*/login/*
+login*
+*password*
+secret
+secrets/*
+*secret*
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+migrations/*
+*migration*
+*migrate*
+payment*
+billing*
+invoice*
+crypto/*
+signing
+*signing*
+oauth*
+oidc*
+*session*
+session/*
+token
+*_token*
+*token*
+network/*
+*network*
