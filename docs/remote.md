@@ -72,16 +72,17 @@ A sign-in session lasts seven idle hours (a day at most, ADR 0053), so an unatte
 from it. The owner issues a **worker token** instead, once, where the dashboard runs:
 
 ```bash
-bin/worker-token issue laptop-ada --login ada --repos org/app,org/other --days 30
+bin/worker-token issue laptop-ada --login ada --repos org/app,org/other --days 30 --autonomy propose
 bin/worker-token list
 bin/worker-token revoke ID
 ```
 
 The secret (`dwt_…`) is printed once and kept nowhere: the dashboard stores only its SHA-256, in
-`STATE_DIR/worker-tokens.json` (mode 0600). It binds a label, a login and the repositories the
-worker may follow (none listed: every repository the dot knows), lives 30 days by default and 90
-at most, and `revoke` ends it at once: the next exchange answers 401, and the hub drops the worker
-within the 15 minutes of the token it holds.
+`STATE_DIR/worker-tokens.json` (mode 0600). It binds a label, a login, the repositories the
+worker may follow (none listed: every repository the dot knows) and an optional autonomy ceiling
+(`--autonomy observe|propose|act|auto`). It lives 30 days by default and 90 at most, and `revoke`
+ends it at once: the next exchange answers 401, and the hub drops the worker within the 15 minutes
+of the token it holds.
 
 The worker trades it for a hub token, again before each one ends:
 
@@ -109,14 +110,25 @@ tunnel, no open port.
 `http://127.0.0.1:8099/queue` (`settings.executors` in `repos.yaml`, then `bin/repos generate`).
 `POST /queue/api/workflows/{scope}/{workflow}/run` keeps the run in `STATE_DIR/jobs.json` (mode 0600)
 and answers 202 with a job id, the way awf does; `DELETE /queue/api/executions/{id}` cancels. Both are
-owner only, so only the loopback watcher reaches them. `GET /api/queue` (owner) lists every job.
+owner only, so only the loopback watcher reaches them. `GET /api/queue` (owner) lists every job,
+including its `assignee`.
+
+**Assignment.** A repository in `repos.yaml` may set `assignee: ada` (or `assignees: [ada, bob]`).
+The queue stamps that login on each job it accepts, and only workers whose token has that login may
+claim it; another login gets 409. Without the key a job is open to any worker whose token lists the
+repository. A manual run or a `publish-held` job uses the repository's assignee, or an explicit
+`for=<login>` input. A worker token may carry an autonomy ceiling (`bin/worker-token issue ...
+--autonomy propose`): when the queue accepts a job assigned to that login, it lowers the job's
+`autonomy` input to the tightest ceiling of the login's live tokens. The worker's own `repos.yaml`
+may still override it (ADR 0063).
 
 **Worker.** It reads `DOTS_WORKER_URL` (the server's worker entry, `https://hub.example/worker`)
 and the token in `~/.config/dots/worker-token` (or `DOTS_WORKER_TOKEN`), and does:
 
 1. follow the hub for the token's topics (a message only wakes it) and read the queue every minute,
    so a missed message delays a job and never loses it;
-2. claim a job (`POST /api/jobs/{id}/claim`): the first worker wins, the others get 409;
+2. claim a job (`POST /api/jobs/{id}/claim`): the assigned login's worker wins, or the first
+   worker when the job has no assignee; the others get 409;
 3. run it on the local awf, renew the claim every 30 s (`heartbeat`), which also tells it when the
    watcher cancelled the run;
 4. report `done` or `failed` (`finish`) with a note; a worker that is stopped (a restart, a reboot) instead

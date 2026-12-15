@@ -91,6 +91,56 @@ func TestAutonomyRelease(t *testing.T) {
 
 const fileIssueID = "20261122T093000Z-file-issue-up_tool.txt"
 
+func TestAutonomyReleaseAssignsTheJobThroughTheQueue(t *testing.T) {
+	r := workerRig(t)
+	if err := os.WriteFile(filepath.Join(r.d.root, "repos.yaml"), []byte("version: 1\nrepos:\n  "+openRepo+":\n    assignee: ada\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(r.d.state, "held", "released"), 0o755)
+	if err := os.WriteFile(filepath.Join(r.d.state, "held", relID), []byte("action: comment\nref: "+openRepo+"#12\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	issueToken(t, r, `{"label":"laptop-ada","login":"ada","repos":["`+openRepo+`"],"autonomy":"propose"}`)
+	issueToken(t, r, `{"label":"laptop-bob","login":"bob","repos":["`+openRepo+`"]}`)
+	rec := ask(r.h, "POST", "/api/autonomy/release", "owner", "", `{"id":"`+relID+`"}`)
+	if rec.Code != 200 {
+		t.Fatalf("release = %d %s", rec.Code, rec.Body)
+	}
+	var out struct {
+		Jobs []struct {
+			ID       string
+			Assignee string
+			Inputs   map[string]any
+		}
+	}
+	list := r.owner("/api/queue")
+	if list.Code != 200 || json.Unmarshal(list.Body.Bytes(), &out) != nil {
+		t.Fatalf("queue list = %d %s", list.Code, list.Body)
+	}
+	if len(out.Jobs) != 1 || out.Jobs[0].Assignee != "ada" || out.Jobs[0].Inputs["autonomy"] != "propose" {
+		t.Fatalf("queued release = %+v, want assignee ada and autonomy propose", out.Jobs)
+	}
+	if !strings.Contains(rec.Body.String(), out.Jobs[0].ID) {
+		t.Fatalf("release answer = %s, want job id %s", rec.Body, out.Jobs[0].ID)
+	}
+}
+
+func TestAutonomyReleaseTakesAnExplicitForLogin(t *testing.T) {
+	r := workerRig(t)
+	os.MkdirAll(filepath.Join(r.d.state, "held", "released"), 0o755)
+	if err := os.WriteFile(filepath.Join(r.d.state, "held", relID), []byte("action: comment\nref: "+openRepo+"#12\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := ask(r.h, "POST", "/api/autonomy/release", "owner", "", `{"id":"`+relID+`","for":"bob"}`)
+	if rec.Code != 200 {
+		t.Fatalf("release = %d %s", rec.Code, rec.Body)
+	}
+	list := r.owner("/api/queue")
+	if list.Code != 200 || !strings.Contains(list.Body.String(), `"assignee":"bob"`) {
+		t.Fatalf("queue list = %d %s, want assignee bob", list.Code, list.Body)
+	}
+}
+
 func TestAutonomyReleaseFileIssue(t *testing.T) {
 	state := t.TempDir()
 	os.MkdirAll(filepath.Join(state, "held"), 0o755)

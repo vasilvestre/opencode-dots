@@ -163,9 +163,27 @@ func (d *dash) thread(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, d.loadThread(repo, pr))
 }
 
-// startRun posts a run request to awf and returns the execution id.
+// startRun queues the run when it is assigned to a login (the repository's assignee or an
+// explicit `for` input), so the coordinator applies that assignment; otherwise it posts the
+// run request to awf and returns the execution id.
 func (d *dash) startRun(workflow string, inputs map[string]string) (string, error) {
-	body, err := json.Marshal(map[string]any{"inputs": inputs})
+	payload := make(map[string]any, len(inputs))
+	for k, v := range inputs {
+		payload[k] = v
+	}
+	assignees, err := d.resolveAssignment(payload)
+	if err != nil {
+		return "", err
+	}
+	if len(assignees) > 0 {
+		j, err := d.queue.Enqueue(d.scopeOf(workflow), workflow, payload, assignees...)
+		if err != nil {
+			return "", err
+		}
+		d.publish(j, "job", "", "pending")
+		return j.ID, nil
+	}
+	body, err := json.Marshal(map[string]any{"inputs": payload})
 	if err != nil {
 		return "", err
 	}

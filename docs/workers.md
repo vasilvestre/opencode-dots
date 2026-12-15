@@ -28,6 +28,20 @@ bin/repos db worker expire    -name ada-laptop              # end it now
 `registered_at`, `renewed_at` and `expires_at`. The Repos view shows a Workers card with the live
 and expired counts and each machine's age. The card is absent while no worker has registered.
 
+## Which worker takes a job
+
+A repository in `repos.yaml` may name the login whose worker takes its jobs:
+`assignee: ada` or `assignees: [ada, bob]`. The queue sets `assignee` (or `assignees`) on each job
+it accepts from that key. The worker whose token login matches claims it; another login gets 409,
+and a revoked or unknown token gets 401. A repository without the key keeps the open rule: any
+worker whose token lists the repository may claim its jobs.
+
+A manual `bin/run` and a `publish-held` release take the repository's assignee; pass an explicit
+`for=<login>` input to name another login. A worker token issued with `--autonomy propose` also
+stores a per-developer ceiling; when the queue builds a job assigned to that login, it lowers the
+job's `autonomy` input to the tightest ceiling of that login's live tokens. `GET /api/queue` and
+the Health page list each job's assignee.
+
 ## Which agent a worker runs
 
 A worker says which agent CLIs it runs: `dots-worker -agents claude,opencode` (or `DOTS_AGENTS`), by default

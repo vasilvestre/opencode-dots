@@ -88,4 +88,26 @@ out=$( ( cd "$repo" && : >"$POSTED" && env -u DOTS_PACK DOTS_PACK_DIR="$tmp/pack
   PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr repo=acme/demo pr=12 ) 2>&1 )
 contains "without a pack the listed scope is used" "$(grep -o '/api/workflows/[a-z]*/rebase-pr/run' "$POSTED" | head -1)" "/api/workflows/global/rebase-pr/run"
 
+# A repository with an assignee, or an explicit for=, goes to the dashboard's job queue.
+cat >"$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case $a in
+    *api/queue/assignees*) printf '{"assignees":%s}\n' "${ASSIGNEES:-[]}"; exit 0 ;;
+    */run) printf '%s\n' "$a" >>"$POSTED"; printf '{"body":{"execution_id":"x"}}\n200'; exit 0 ;;
+  esac
+done
+printf '{"body":{"workflows":[{"name":"rebase-pr","scope":"global"}]}}\n'
+SH
+chmod +x "$tmp/bin/curl"
+out=$( ( cd "$repo" && : >"$POSTED" && ASSIGNEES='["ada"]' AWF_URL=http://awf.test \
+  DOTS_DASHBOARD_URL=http://dash.test PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr repo=acme/demo pr=12 ) 2>&1 )
+contains "an assigned repository posts to the queue" "http://dash.test/queue/api/workflows/global/rebase-pr/run" "$(cat "$POSTED")"
+out=$( ( cd "$repo" && : >"$POSTED" && ASSIGNEES='[]' AWF_URL=http://awf.test \
+  DOTS_DASHBOARD_URL=http://dash.test PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr repo=acme/demo pr=12 for=bob ) 2>&1 )
+contains "an explicit for login posts to the queue" "http://dash.test/queue/api/workflows/global/rebase-pr/run" "$(cat "$POSTED")"
+out=$( ( cd "$repo" && : >"$POSTED" && ASSIGNEES='[]' AWF_URL=http://awf.test \
+  DOTS_DASHBOARD_URL=http://dash.test PATH="$tmp/bin:$PATH" "$root/bin/run" rebase-pr repo=acme/demo pr=12 ) 2>&1 )
+contains "an unassigned repository posts to awf" "http://awf.test/api/workflows/global/rebase-pr/run" "$(cat "$POSTED")"
+
 exit "$fail"
