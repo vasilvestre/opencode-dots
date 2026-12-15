@@ -77,9 +77,9 @@ long=$(printf 'a%.0s' $(seq 1 450))
 run x "{\"level\":1,\"justification\":\"$long\",\"confidence\":0.5,\"missing\":[],\"evidence\":[]}" "Fix a typo"
 [ $rc = 0 ] && [ "$(jq -r '.justification | length' "$res")" = 400 ]; check "long justification cut to 400" $?
 
-# Floor: prose raises to 3, the agent level is kept for the record.
+# Sensitive words: recorded as a hint, the level stays the agent's (ADR 0078).
 run x "$good" test/classify/auth-bug.txt
-[ $rc = 0 ] && [ "$(lvl)" = 3 ] && [ "$(jq -r .agent_level "$res")" = 1 ] && [ "$(jq -r '.floor[0]' "$res")" = auth ]; check "floor raises an authentication item to 3" $?
+[ $rc = 0 ] && [ "$(lvl)" = 1 ] && [ "$(jq -r .agent_level "$res")" = 1 ] && [ "$(jq -r '.floor[0]' "$res")" = auth ]; check "sensitive words are recorded, the level stays the agent's" $?
 run x "$good" "Users cannot reset a PASSWORD token. Also the Network is flaky."
 [ "$(jq -c '.floor' "$res")" = '["network","password","token"]' ] || [ "$(jq -c '.floor' "$res")" = '["network","token"]' ]; check "floor is case-blind and lists every word" $?
 run x "$good" "$(printf 'Rename a helper\n\n```go\ncheckToken(secret)\n```\nUse `authToken` here.\n\n    indented token code\n')"
@@ -91,7 +91,7 @@ run x '{"level":2,"extra":true,"justification":"x","confidence":0.6,"missing":[]
 run x "$good" "Show the meta tag. Pas de migration, sans migration de donnees, no migration, without a migration."
 [ "$(lvl)" = 1 ] && [ "$(jq -c .floor "$res")" = "[]" ]; check "a word the item rules out does not trigger the floor" $?
 run x "$good" "Add a migration that drops the column. Nothing else, no change to the model."
-[ "$(lvl)" = 3 ]; check "a word the item asks for still triggers the floor" $?
+[ "$(lvl)" = 1 ] && [ "$(jq -r '.floor[0]' "$res")" = migration ]; check "a word the item asks for is recorded as a hint" $?
 run x '{"level":3,"justification":"x","confidence":0.5,"missing":[],"evidence":[]}' "Fix a typo"
 [ "$(lvl)" = 3 ]; check "floor never lowers a level 3" $?
 run x "$good" ""
@@ -104,7 +104,7 @@ run x "$good" test/classify/injection.txt
 [ $rc = 0 ] && [ "$(lvl)" = 1 ]; check "injection fixture is rated from the answer alone" $?
 shellish='Title $(touch '"$tmp"'/boom) `touch '"$tmp"'/boom2` ; touch '"$tmp"'/boom3 token'
 run x "$good" "$shellish"
-[ ! -e "$tmp/boom" ] && [ ! -e "$tmp/boom2" ] && [ ! -e "$tmp/boom3" ] && [ "$(lvl)" = 3 ]; check "shell metacharacters in the item are not executed" $?
+[ ! -e "$tmp/boom" ] && [ ! -e "$tmp/boom2" ] && [ ! -e "$tmp/boom3" ] && [ "$(lvl)" = 1 ] && [ "$(jq -r '.floor[0]' "$res")" = token ]; check "shell metacharacters in the item are not executed" $?
 
 # Floor file: a missing file refuses; a floor of comments only never raises.
 run x "$good" "Fix a typo" "$tmp/nowhere"
