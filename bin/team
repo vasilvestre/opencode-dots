@@ -48,6 +48,20 @@ dir=$state/team
 # proposals.jsonl beside the channels read as one: every reader listed a fake channel, and `due`
 # took its timestamp for the last message the team wrote.
 pfile=$dir/proposals/proposals.jsonl
+# The feature flag (docs/team.md): the team is off until DOTS_ENABLE_TEAM=1, in the environment
+# or in ~/.config/dots/team.env (DOTS_TEAM_CONF overrides the path). The environment wins.
+team_conf=${DOTS_TEAM_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/dots/team.env}
+if [ -z "${DOTS_ENABLE_TEAM-}" ] && [ -f "$team_conf" ]; then
+  DOTS_ENABLE_TEAM=
+  . "$team_conf"
+fi
+if [ "${DOTS_ENABLE_TEAM:-0}" != 1 ]; then
+  case ${1:-} in
+    tick|verify) exit 0 ;;
+    due) exit 1 ;;
+    *) echo "team: off, set DOTS_ENABLE_TEAM=1 in $team_conf" >&2; exit 1 ;;
+  esac
+fi
 
 usage() {
   sed -n '2,24s/^# \{0,1\}//p' "$0"

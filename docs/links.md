@@ -96,13 +96,15 @@ trusted host. The id is validated. All three are wrapped by `audited` (ADR 0037,
 proposal id as target, and the person recorded is the caller of that audit row. A refusal of the store is a 409
 with its message. The dashboard holds no GitHub token and writes nothing outside the database.
 
-## The workflow: `_propose-links`
+## The workflow: `propose-links`
 
-`workflows/_propose-links.yaml` is hidden (a leading underscore: nothing dispatches it, ADR 0021). I run it by
+It ships in the private pack as `workflows/propose-links.yaml` (the engine's hidden helper name stays `_propose-links`
+for `bin/propose-links` and `bin/pack path`). It is hidden (a leading underscore in the engine: nothing dispatches it,
+ADR 0021). I run it by
 hand through `awf serve` with the input `workspace`; `max_pairs` (default 5, at most 50), `min_confidence`
 (default 0.7) and `model` are optional. It never accepts, declines or splits a link and writes to no tracker:
 its only effect is an `open` proposal, which a person decides in the dashboard. It needs `bin/repos` (or
-`REPOS_BIN`), as `bin/advisories` does; the image builds it from `cmd/repos` and sets `REPOS_BIN`.
+`REPOS_BIN`), as `extensions/advisory/bin/advisories` does; the image builds it from `cmd/repos` and sets `REPOS_BIN`.
 
 ```
 candidates (shell)  bin/repos db link candidates: the pairs, as queue/pair-NNN.json
@@ -151,7 +153,8 @@ goes on, because the pair already left the queue.
 A rerun proposes nothing for a pair that has a proposal. A pair the model rated unrelated, or below the
 threshold, leaves no record and may be asked again on a later run: only a proposal closes a pair.
 
-`bin/test-propose-links` runs these steps offline against a temporary database, with a stub in place of the
+`bin/test-propose-links` runs these steps offline against a temporary database, pointing
+`PROPOSE_LINKS_WORKFLOW` at the pack's `propose-links.yaml`, with a stub in place of the
 agent: candidate selection, the boundary refusal, schema rejection, the threshold, idempotence, hostile text in a
 title and in an answer, and the split path. `awf validate --dir workflows` checks the syntax.
 

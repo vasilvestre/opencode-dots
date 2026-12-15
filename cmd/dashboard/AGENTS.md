@@ -45,6 +45,9 @@ disk as ES modules, with no build step.
 | `/api/notifications` (PUT) | saves the Discord webhook setting under the same write lock and keeps a `.bak` |
 | `/awf/*` | proxied to `AWF_URL`, default `http://127.0.0.1:2511` |
 | `/auth/device/start`, `/auth/device/poll`, `/auth/logout` (POST), `/api/session` (GET) | GitHub sign-in of a visitor, only when `DOTS_GITHUB_CLIENT_ID` is set, else 404; see the section below |
+| `/api/features` (GET) | always 200, `{team: bool}`: which optional parts are on; safe for a visitor |
+
+The team routes (`/api/team`, `/api/team/say`, `/api/team/prompts`, `/api/team/prompts/apply`, `/team/artifacts/`) answer 404 unless `DOTS_ENABLE_TEAM=1` in the environment or in `~/.config/dots/team.env` (path overridden by `DOTS_TEAM_CONF`; docs/team.md).
 
 ## MODEL PRESETS
 

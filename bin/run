@@ -77,7 +77,7 @@ if [ -n "$keyed" ]; then
   inputs=$(printf '%s' "$inputs" | jq -c --arg t "$keyed" '. + {ticket:$t}')
 fi
 
-# A fix run reviews its own change before publishing, unless the caller says otherwise; bin/jira-take
+# A fix run reviews its own change before publishing, unless the caller says otherwise; extensions/jira/bin/jira-take
 # asks the same way. `self_review=off` publishes what the agent wrote without the second pass.
 if [ "$wf" = fix-issue ] && [ "$(printf '%s' "$inputs" | jq -r 'has("self_review")')" = false ]; then
   inputs=$(printf '%s' "$inputs" | jq -c '. + {self_review:"on"}')

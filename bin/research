@@ -24,6 +24,20 @@ state=${STATE_DIR:-$root/state}
 roster=${RESEARCH_ROSTER:-$root/research.yaml}
 dir=$state/research
 store=$dir/theories.jsonl
+# The feature flag (docs/team.md): the research team is off until DOTS_ENABLE_TEAM=1, in the
+# environment or in ~/.config/dots/team.env (DOTS_TEAM_CONF overrides the path). The environment wins.
+team_conf=${DOTS_TEAM_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/dots/team.env}
+if [ -z "${DOTS_ENABLE_TEAM-}" ] && [ -f "$team_conf" ]; then
+  DOTS_ENABLE_TEAM=
+  . "$team_conf"
+fi
+if [ "${DOTS_ENABLE_TEAM:-0}" != 1 ]; then
+  case ${1:-} in
+    tick|alert) exit 0 ;;
+    due) exit 1 ;;
+    *) echo "research: off, set DOTS_ENABLE_TEAM=1 in $team_conf" >&2; exit 1 ;;
+  esac
+fi
 
 # The commit a claim is filed and tested against. A theory settled on another checkout state is
 # only worth re-testing, never worth trusting. RESEARCH_HEAD overrides it for the offline tests.

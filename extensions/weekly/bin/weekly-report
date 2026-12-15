@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # What did the dot ship? Markdown, read only, from GitHub.
 #
-#   bin/weekly-report [--days N] OWNER/REPO...
+#   bin/ext weekly weekly-report [--days N] OWNER/REPO...
 #
 # The scope is the repositories you name, nothing else: run it once per team or client and
 # send each its own report, so one client never reads another's. A dot pull request is one
 # whose branch starts with fix/ or tend/. The cost line comes from `bin/dots cost` (this machine's run logs, so a
 # repository handled by another dot shows nothing); without bin/dots there is no cost line.
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." 2>/dev/null && pwd || true)
+[ -n "$root" ] && [ -f "$root/bin/tick" ] || root=${DOTS_HOME:-$PWD}
 days=7
 if [ "${1:-}" = --days ]; then days=${2:?--days needs a number}; shift 2; fi
 [[ $days =~ ^[0-9]+$ ]] || { echo "weekly-report: --days must be a number" >&2; exit 2; }
 [ "$#" -gt 0 ] || { echo "usage: weekly-report [--days N] OWNER/REPO..." >&2; exit 2; }
 gh_bin=${REPORT_GH:-gh}
-dots_bin=${REPORT_DOTS:-$(dirname "$0")/dots}
+dots_bin=${REPORT_DOTS:-$root/bin/dots}
 costs=$({ [ -x "$dots_bin" ] && "$dots_bin" cost --days "$days" --json 2>/dev/null; } || echo '{}')
 since=$(date -u -d "$days days ago" +%F)
 echo "# What the dot shipped since $since"

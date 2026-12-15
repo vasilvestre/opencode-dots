@@ -5,7 +5,7 @@ feature, is the demo sheet; this one is the repository's copy.
 
 ## The path of one ticket
 
-1. **Ticket.** A person puts the label `dots` on a Jira ticket. `bin/jira-take` (a tick task, every 5 minutes)
+1. **Ticket.** A person puts the label `dots` on a Jira ticket. `extensions/jira/bin/jira-take` (a tick task, every 5 minutes)
    labels it `dots-taken` and starts `fix-issue` ([sources-tracker](sources-tracker.md)).
 2. **Analysis.** The item is classified (level 1, 2 or 3, [classification](classification.md)), then the agent
    reads the ticket and the checkout and writes a fix.
@@ -13,17 +13,17 @@ feature, is the demo sheet; this one is the repository's copy.
    held records ([autonomy](autonomy.md)).
 4. **Release.** A person releases them on the Autonomy page. `publish-held` pushes the branch, opens the pull
    request (its body carries `Source: jira:KEY`) and comments the ticket, internally.
-5. **Follow.** When the pull request is merged or closed, `bin/jira-follow` (every 5 minutes) notes it on the
+5. **Follow.** When the pull request is merged or closed, `extensions/jira/bin/jira-follow` (every 5 minutes) notes it on the
    ticket and labels it `dots-done`. No status transition.
 
 ## Run it
 
 ```bash
 set -a; . ~/.config/dots/jira.env; set +a
-bin/jira-take      # instead of waiting 5 minutes
-bin/jira-follow    # after the pull request is merged or closed
-bin/weekly-report vasilvestre/opencode-dots   # what the dot shipped, and what it cost
-bin/weekly-reports         # one report file per client and ISO week
+extensions/jira/bin/jira-take      # instead of waiting 5 minutes
+extensions/jira/bin/jira-follow    # after the pull request is merged or closed
+extensions/weekly/bin/weekly-report vasilvestre/opencode-dots   # what the dot shipped, and what it cost
+extensions/weekly/bin/weekly-reports         # one report file per client and ISO week
 ```
 
 On the dashboard (`localhost:8099`): the badge names this server, the dots next to it are the servers it can see,

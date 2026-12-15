@@ -82,7 +82,7 @@ itself. `err` may come with valid envelopes (a bad item in a list): store the en
 log the error. Pass `Envelope.Key` to the store as the source event so a repeat is a
 no-op.
 
-## Wired: `bin/sentry-poll`
+## Wired: `extensions/sentry/bin/sentry-poll`
 
 Like Jira (`docs/sources-tracker.md`), Sentry is read over its REST API by a shell step, not
 through an MCP server or `sentry-cli` (whose `issues list` prints a table): no agent, and the
@@ -94,7 +94,7 @@ repos:
     sentry: acme/web     # org/project slugs, lowercase
 ```
 
-`make repos` writes `sentry.list` (`acme/web acme/shop`, gitignored). `bin/sentry-poll` runs
+`make repos` writes `sentry.list` (`acme/web acme/shop`, gitignored). `extensions/sentry/bin/sentry-poll` runs
 `GET /api/0/projects/acme/web/issues/?query=is:unresolved&statsPeriod=7d` with a bearer token and
 pipes the answer to `bin/repos db ingest -source sentry -repo acme/shop -org acme -project web`.
 Environment: `SENTRY_AUTH_TOKEN` (required, `project:read`), `SENTRY_URL` (default

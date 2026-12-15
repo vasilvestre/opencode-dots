@@ -9,7 +9,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
-wf=workflows/_propose-links.yaml
+wf=${PROPOSE_LINKS_WORKFLOW:-workflows/_propose-links.yaml}
+[ -f "$wf" ] || { echo "bin/test-propose-links: $wf is missing: the workflow lives in the pack, pass PROPOSE_LINKS_WORKFLOW=~/.local/share/awf/workflow-packs/dots/workflows/propose-links.yaml" >&2; exit 2; }
 command -v jq >/dev/null || { echo "bin/test-propose-links: jq is required" >&2; exit 2; }
 command -v go >/dev/null || { echo "bin/test-propose-links: go is required to build bin/repos" >&2; exit 2; }
 

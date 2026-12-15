@@ -52,7 +52,7 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
 | Which repositories, and what the dot does on each | `repos.yaml` (copy `repos.example.yaml`) | source of truth, see ADR 0022 and `internal/repos/AGENTS.md` |
 | Autonomy ceiling at publishing steps | `bin/publish-gate`, `docs/autonomy.md` | optional `autonomy` input, empty stays legacy |
 | Classify a work item (level 1, 2, 3) | `workflows/_classify-item.yaml`, `docs/classification.md` | hidden, posts nothing |
-| Work source adapters | `internal/sources`, `docs/sources.md` | advisory: `bin/advisories`; jira: `bin/jira-poll`; sentry: `bin/sentry-poll` |
+| Work source adapters | `internal/sources`, `docs/sources.md` | advisory: `extensions/advisory/bin/advisories`; jira: `extensions/jira/bin/jira-poll`; sentry: `extensions/sentry/bin/sentry-poll` |
 | Run the workflows as a (private) pack | `bin/pack`, `docs/pack.md` | `DOTS_PACK`, `~/.config/dots/pack.env`, `settings.pack`; ADR 0055 |
 | Start a workflow from a conversation or an item | `bin/run`, `agent/skills/awf-run/SKILL.md` | the same POST as `bin/tend` and the dashboard buttons |
 | A GitHub token per organization, or acting as a person | `bin/gh-token`, `bin/gh-mode`, `bin/gh-tokens`, `bin/shim/gh`, `cmd/dashboard/ghtokens.go` | map or encrypted files, `DOTS_GH_MODE`; ADR 0056, 0057, 0059 |

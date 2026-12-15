@@ -2,3 +2,4 @@
 claim          1m   30   bin/claim renew
 health         10m  120  bin/health-check
 pack-sync      15m  120  bin/pack sync
+ext-sync       15m  120  bin/ext sync

@@ -1,7 +1,7 @@
 import { $, h } from "./dom.js";
 import { awf } from "./api.js";
 import { startRouter, navigate } from "./router.js";
-import { OWNER_ONLY, isVisitor, shapeNav } from "./session.js";
+import { OWNER_ONLY, features, isVisitor, shapeNav } from "./session.js";
 import { toast } from "./toast.js";
 import { openModal } from "./modal.js";
 import { mountHome } from "./views/home.js";
@@ -41,7 +41,8 @@ let current = null;
 
 function show(route) {
   // A visitor is not offered the owner's sections, and typing one in the address bar leads back.
-  if (isVisitor() && OWNER_ONLY.has(route.view)) {
+  // A view whose feature flag is off leads home too.
+  if ((isVisitor() && OWNER_ONLY.has(route.view)) || (route.view === "team" && !features.team)) {
     navigate("home", "", { replace: true });
     return;
   }
@@ -65,6 +66,11 @@ function show(route) {
 
 translatePage();
 shapeNav();
+// A view its feature flag turns off leaves the nav; its hash leads home in show().
+if (!features.team) {
+  const a = document.querySelector('#tabs a[data-view="team"]');
+  if (a) a.hidden = true;
+}
 startRouter(show);
 sortableTables(viewEl);
 

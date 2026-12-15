@@ -27,6 +27,7 @@ tend.list
 # The round trip fixtures of internal/repos carry the same names, with fake repos.
 !internal/repos/testdata/*
 !bin/adr
+!bin/ext
 !bin/configure
 !bin/sync
 !bin/tend

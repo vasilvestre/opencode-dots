@@ -1,8 +1,9 @@
 # workflows/
 
-Six awf state machines and the hidden `_` helpers. Each file is a whole workflow: inputs, states, terminal
-states. `docs/workflows.md` explains what each one does; this file holds the
-rules for editing them.
+The engine's awf state machines and the hidden `_` helpers. Each file is a whole workflow: inputs, states,
+terminal states. `docs/workflows.md` explains what each one does; this file holds the rules for editing them.
+Specialised workflows (`rebase-pr`, `fix-advisory`, `mail-recap`, `team-turn`, `research-turn`,
+`propose-links`) live in the private packs; edit them in the pack repository, not here.
 
 | File | Trigger | May push |
 | --- | --- | --- |
@@ -11,10 +12,10 @@ rules for editing them.
 | `tend-repo.yaml` | `bin/tend`, daily | yes, one PR |
 | `fix-issue.yaml` | `awf-gh`: issue-labeled | yes, one branch; on my fork when I cannot write upstream |
 | `fix-ci.yaml` | `awf-gh`: checks-failed | yes, on your own PR branch |
-| `rebase-pr.yaml` | `bin/rebase-conflicts` (tick) | yes, force-with-lease on your own PR branch |
 | `squash-pr.yaml` | by hand (`bin/run squash-pr repo=… pr=…`) | yes, force-with-lease on your own PR branch; shell only, no agent step |
+| `file-upstream.yaml` | `tend-repo`, or by hand | no: it files an issue on an upstream repository |
 | `ask-pr.yaml` | the dashboard's Ask button, one per message | no |
-| `fix-advisory.yaml` | `bin/advisory-take`, one per open advisory work item | yes, on a branch of the default branch |
+| `publish-held.yaml` | the dashboard's Release button, or by hand | yes, the held item, once a person releases it |
 
 ## HIDDEN WORKFLOWS
 

@@ -7,7 +7,7 @@ checkout, so the label shows a run that waits on the lock, and `release stop` ru
 the run ends, by any path. Both are never fatal, and `autonomy: observe` writes nothing.
 
 A `fix-issue` run on a Jira ticket labels nothing: its item is a ticket key, not a GitHub
-issue. `bin/jira-take` already comments on the ticket when it starts the run.
+issue. `extensions/jira/bin/jira-take` already comments on the ticket when it starts the run.
 
 `fix-issue` writes a `pickup` marker in its run directory (`STATE_DIR/fix/OWNER/REPO/issue-N`)
 when it sets the label, and `release` removes the label only when that marker exists. A run

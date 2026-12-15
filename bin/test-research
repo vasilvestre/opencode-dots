@@ -8,6 +8,8 @@ trap 'rm -rf "$work"' EXIT
 export DOTS_HOME=$work
 export STATE_DIR=$work/state
 export RESEARCH_DRY_RUN=1
+# The suite runs with the team turned on; the flag checks below clear it per call.
+export DOTS_ENABLE_TEAM=1
 fail=0
 ok() { printf 'ok   %s\n' "$1"; }
 ko() { printf 'FAIL %s\n' "$1"; fail=1; }
@@ -115,8 +117,6 @@ case $out in
   *) ko "a turn in flight blocks the next tick ($out)" ;;
 esac
 rm -f "$STATE_DIR/research/.run/research.observer"
-grep -q '^  salvage:' "$root/workflows/research-turn.yaml" && ok "a killed research turn keeps its text" || ko "a killed research turn keeps its text"
-grep -q 'tree.changed' "$root/workflows/research-turn.yaml" && ok "a checkout moved by a person is reported, not fatal" || ko "a checkout moved by a person is reported, not fatal"
 
 # The person is told once, not on every tick: the first alert only remembers where the store stands.
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> %s/notes\n' "$work" >"$work/notify"
@@ -130,8 +130,15 @@ research alert
 research alert
 [ "$(wc -l <"$work/notes")" = 1 ] && ok "an alert does not repeat itself" || ko "an alert does not repeat itself"
 
-# A research turn that cannot reach the memory tools wastes the turn it was given.
-grep -q 'tower_memory_remember' "$root/workflows/research-turn.yaml" && ok "a research turn receives the memory tools" || ko "a research turn receives the memory tools"
-grep -q 'tower_memory_remember' "$root/prompts/research-turn.md" && ok "the research prompt tells a role to keep what it settles" || ko "the research prompt tells a role to keep what it settles"
+# The feature flag: research is off until DOTS_ENABLE_TEAM=1, in the environment or in team.env.
+out=$(DOTS_ENABLE_TEAM= DOTS_TEAM_CONF="$work/none.env" research tick)
+rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "research tick is silent when the feature is off" \
+  || ko "research tick is silent when the feature is off ($rc,$out)"
+if DOTS_ENABLE_TEAM= DOTS_TEAM_CONF="$work/none.env" research theories >/dev/null 2>&1; then
+  ko "research theories refuses when the feature is off"
+else
+  ok "research theories refuses when the feature is off"
+fi
 
 exit "$fail"

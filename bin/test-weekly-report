@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bin/weekly-report against a fake gh. No network.
+# bin/ext weekly weekly-report against a fake gh. No network.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
@@ -16,7 +16,7 @@ cat > "$w/dots" <<'FAKE'
 echo '{"o/a":1.5}'
 FAKE
 chmod +x "$w/gh" "$w/dots"; export REPORT_GH=$w/gh REPORT_DOTS=$w/dots
-out=$(bin/weekly-report o/a o/b)
+out=$(bin/ext weekly weekly-report o/a o/b)
 has() { grep -q -- "$1" <<<"$out"; }
 foreign() { ! grep -q 'Human' <<<"$out"; }
 check merged  has 'merged\*\*: 1'
@@ -25,5 +25,5 @@ check nohuman foreign # gh applies --jq itself, the filter is checked live below
 check empty   has 'Nothing'
 check cost    has 'Cost of the runs: \$1.50'
 only_a() { [ "$(grep -c 'Cost of the runs' <<<"$out")" = 1 ]; }; check cost-scoped only_a
-bad() { ! bin/weekly-report 'o/a;x' >/dev/null 2>&1; }; check badrepo bad
+bad() { ! bin/ext weekly weekly-report 'o/a;x' >/dev/null 2>&1; }; check badrepo bad
 exit $fail

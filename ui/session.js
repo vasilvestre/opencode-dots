@@ -8,6 +8,14 @@ import { t } from "./i18n.js";
 // Sections that read or change what only the host's own user may touch.
 export const OWNER_ONLY = new Set(["activity", "team", "workflows", "config", "repos", "health"]);
 
+// Optional parts of the dot the server switches on (GET /api/features, always 200). Off until the
+// server says otherwise, so a failed call hides the section instead of showing a broken one.
+export const features = { team: false };
+
+export async function loadFeatures() {
+  try { Object.assign(features, await getJSON("/api/features")); } catch { /* leave as it was */ }
+}
+
 export const session = { enabled: false, role: "owner", login: "", minPermission: "push" };
 
 export async function loadSession() {

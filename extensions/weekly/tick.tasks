@@ -1,0 +1,2 @@
+# One report file per client each ISO week, from reports.list (docs/use-cases.md).
+weekly-reports 1d 300 bin/ext weekly weekly-reports

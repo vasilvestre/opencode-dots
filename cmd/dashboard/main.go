@@ -167,6 +167,7 @@ func main() {
 	d.discordPost = postDiscord
 	d.wtokens = workertokens.New(*state)
 	d.queue = jobs.Open(*state)
+	d.team = teamFeatureOn()
 	if d.hub, err = newHubIssuer(*hubURL, *hubAud, *hubInternal, *hubEnv); err != nil {
 		log.Fatal(err)
 	}
@@ -246,11 +247,30 @@ type dash struct {
 
 	// clock is the time source of the Home page; nil means time.Now.
 	clock func() time.Time
+
+	// team is the team feature flag (docs/team.md); false hides the Team page, its routes answer 404.
+	team bool
 }
 
 func defaultHubEnv() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".config", "dots", "hub.env")
+}
+
+// teamFeatureOn reports whether the team feature is on (docs/team.md): DOTS_ENABLE_TEAM=1 in the
+// environment, or in ~/.config/dots/team.env when the environment leaves it empty. DOTS_TEAM_CONF
+// overrides the file's path.
+func teamFeatureOn() bool {
+	if v := os.Getenv("DOTS_ENABLE_TEAM"); v != "" {
+		return v == "1"
+	}
+	home, _ := os.UserHomeDir()
+	path := envOr("DOTS_TEAM_CONF", filepath.Join(home, ".config", "dots", "team.env"))
+	env, err := readEnvFile(path)
+	if err != nil {
+		return false
+	}
+	return env["DOTS_ENABLE_TEAM"] == "1"
 }
 
 // serve is http.ListenAndServe with a header timeout, so a client that never finishes its request line cannot hold a connection.

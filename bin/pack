@@ -2,7 +2,7 @@
 # The workflow pack (ADR 0055). DOTS_PACK names the pack that runs; unset, workflows run as before,
 # from awf's own folders (scope "local"), so nothing changes until a pack is installed.
 #   bin/pack path NAME            the awf API path of a workflow: local/NAME, or PACK/NAME (a leading _ is dropped)
-#   bin/pack build DIR [NAME]     the repository's workflows, prompts and data as a pack in DIR (helpers lose their _)
+#   bin/pack build DIR [NAME]     the repository's workflows, prompts, data and extensions/ as a pack in DIR (helpers lose their _)
 #   bin/pack sync                 install DOTS_PACK_SRC when it is not the one installed (a tick task)
 #   bin/pack install SRC          SRC is a pack folder or owner/repo[@version] of a release; into awf's global pack folder
 set -euo pipefail
@@ -23,6 +23,7 @@ build)
   rm -rf "$out"; mkdir -p "$out/workflows"
   cp "$here"/workflows/*.yaml "$out/workflows/"
   cp -r "$here/prompts" "$out/prompts"; cp -r "$here/workflows/data" "$out/data"
+  [ -d "$here/extensions" ] && cp -r "$here/extensions" "$out/extensions"
   ( cd "$out/workflows"
     for f in _*.yaml; do [ -e "$f" ] && mv "$f" "${f#_}"; done
     sed -i -E 's/^( *workflow: )_/\1/' ./*.yaml

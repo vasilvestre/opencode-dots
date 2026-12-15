@@ -9,7 +9,7 @@ w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 fail=0
 ok() { echo "ok   $1"; }
 ko() { echo "FAIL $1"; fail=1; }
-tick() { DOTS_TICK_TASKS=$w/tasks DOTS_TICK_EXTENSIONS=$w/ext STATE_DIR=$w/state "$root/bin/tick" "$@"; }
+tick() { DOTS_TICK_TASKS=$w/tasks DOTS_TICK_EXTENSIONS=$w/ext DOTS_PACK_DIR=$w/packs DOTS_EXT_HOME=$w/exthome STATE_DIR=$w/state "$root/bin/tick" "$@"; }
 
 cat >"$w/tasks" <<E2
 # a comment
@@ -56,6 +56,24 @@ E2
 echo 'two 1m 10 echo role' >"$w/tasks"
 [ "$(tick run ext)" = ext ] && ok "an extension's tick.tasks is read" || ko "run ext"
 [ "$(tick run two)" = role ] && ok "the role file wins a name collision" || ko "collision"
+
+# An installed pack carries its extensions; bin/ext finds an extension by name.
+mkdir -p "$w/packs/acme/extensions/chat"
+echo 'packext 1m 10 echo pe' >"$w/packs/acme/extensions/chat/tick.tasks"
+DOTS_PACK_DIR=$w/packs DOTS_TICK_TASKS=$w/tasks DOTS_TICK_EXTENSIONS=$w/ext STATE_DIR=$w/state "$root/bin/tick" list \
+  | grep -q '^packext' && ok "an installed pack's extension is read" || ko "pack extension"
+mkdir -p "$w/ext/chat"
+[ "$(DOTS_EXT_DIRS=$w/ext "$root/bin/ext" path chat)" = "$w/ext/chat" ] && ok "bin/ext finds an extension by name" || ko "ext path"
+
+# A standalone extension: new, install from a folder, sync once, remove.
+ext() { DOTS_EXT_HOME=$w/exthome DOTS_EXT_CONF=$w/ext.env "$root/bin/ext" "$@"; }
+ext new sample "$w/sample" >/dev/null
+ext install "$w/sample" >/dev/null
+[ "$(ext sample sample)" = "sample: hello" ] && ok "an installed extension runs through bin/ext" || ko "ext install"
+printf 'DOTS_EXT_SRC="%s"\n' "$w/sample" >"$w/ext.env"
+DOTS_EXT_HOME=$w/exthome DOTS_EXT_CONF=$w/ext.env DOTS_EXT_SRC="" "$root/bin/ext" sync
+ext remove sample >/dev/null
+[ ! -d "$w/exthome/sample" ] && ok "ext remove deletes an installed extension" || ko "ext remove"
 
 for f in deploy/tick/*.tasks extensions/*/tick.tasks; do
   while read -r name every timeout cmd; do

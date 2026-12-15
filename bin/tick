@@ -10,7 +10,9 @@
 # The task file is deploy/tick/<role>.tasks (the role is DOTS_ROLE, or ~/.config/dots/role, or
 # workstation; DOTS_TICK_TASKS names a file). A line is:  NAME EVERY TIMEOUT COMMAND...
 # An extension adds its own file, <dir>/<name>/tick.tasks, for every dir of
-# DOTS_TICK_EXTENSIONS (default: the repository's extensions/, then ~/.config/dots/ext/).
+# DOTS_TICK_EXTENSIONS (default: the repository's extensions/, then ~/.config/dots/ext/),
+# the standalone extensions in $DOTS_EXT_HOME (bin/ext install), and every installed
+# pack's extensions/<name>/tick.tasks (DOTS_PACK_DIR).
 # The role file comes first and wins when two files name one task.
 # EVERY is 30s, 5m, 2h or 1d; TIMEOUT is in seconds. The command runs with `bash -c` from the
 # repository root, with STATE_DIR set and .env loaded. A task never blocks another (each has its
@@ -30,6 +32,14 @@ for d in "${extdirs[@]}"; do
     [ -r "$f" ] && files+=("$f")
   done
 done
+exthome=${DOTS_EXT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/dots/ext}
+for f in "$exthome"/*/tick.tasks; do
+  [ -r "$f" ] && files+=("$f")
+done
+packs=${DOTS_PACK_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/awf/workflow-packs}
+for f in "$packs"/*/extensions/*/tick.tasks; do
+  [ -r "$f" ] && files+=("$f")
+done
 export STATE_DIR=${STATE_DIR:-$root/state}
 dir=$STATE_DIR/tick
 mkdir -p "$dir"
@@ -46,9 +56,12 @@ seconds() { # 30s | 5m | 2h | 1d -> seconds
 # each_task calls "$1 name every timeout command" for every task line of every file.
 each_task() {
   local name every timeout cmd f
+  local -A seen=()
   for f in "${files[@]}"; do
     while read -r name every timeout cmd; do
       case $name in ''|'#'*) continue ;; esac
+      [ -z "${seen[$name]:-}" ] || continue
+      seen[$name]=1
       [ -n "$cmd" ] || { echo "tick: bad line for $name in $f" >&2; continue; }
       "$1" "$name" "$(seconds "$every")" "$timeout" "$cmd"
     done <"$f"

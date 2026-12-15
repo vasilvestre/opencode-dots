@@ -214,13 +214,13 @@ the workflows separable so that the question can wait.
 
 ## Weekly report
 
-`bin/weekly-report [--days N] OWNER/REPO...` prints what the dot shipped (its `fix/` and `tend/` pull
+`extensions/weekly/bin/weekly-report [--days N] OWNER/REPO...` prints what the dot shipped (its `fix/` and `tend/` pull
 requests: merged, open, closed) for the repositories you name, and nothing else. Run it once per team or
 client and send each its own output, so one client never reads another's. Each repository gets a line with the
 cost of its runs over the same days, from `bin/dots cost [--days N] [--json]` (the run logs of this machine: a
 repository another dot handles shows no cost here).
 
-`bin/weekly-reports` writes one such file per client each ISO week, as a daily tick task (workstation and server). The
+`extensions/weekly/bin/weekly-reports` writes one such file per client each ISO week, as a daily tick task (workstation and server). The
 clients are the lines of `reports.list` (gitignored): `NAME OWNER/REPO...`. The file is
 `STATE_DIR/reports/NAME/<year>-W<week>.md`, built only from the repositories on that line, so a client's file never
 names another's repository. Nothing is sent: a person hands the file over. A chat notification (Discord and the like)

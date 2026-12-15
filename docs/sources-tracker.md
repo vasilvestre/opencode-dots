@@ -76,7 +76,7 @@ project, so they are attacker-influenced data.
 - Flattening is not sanitising. The text may still contain markup, URLs and control
   characters.
 
-## Wired: `bin/jira-poll`
+## Wired: `extensions/jira/bin/jira-poll`
 
 Jira is read over its REST API, not through an MCP server or `jira-cli`: the poll is a
 deterministic shell step with no agent in it (ADR 0002), and the search response is exactly the
@@ -89,7 +89,7 @@ repos:
     jira: ABC        # the Jira project whose tickets become work items of acme/shop
 ```
 
-`make repos` writes `jira.list` (`ABC acme/shop`, gitignored). `bin/jira-poll` then, per line, runs
+`make repos` writes `jira.list` (`ABC acme/shop`, gitignored). `extensions/jira/bin/jira-poll` then, per line, runs
 `GET /rest/api/3/search/jql` for `project = ABC AND updated >= -7d` and pipes the answer to
 `bin/repos db ingest -source jira -repo acme/shop -project ABC`. The credentials come from the
 environment (`JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`), go to curl on stdin, and are never printed.
@@ -104,11 +104,11 @@ every 15 minutes, when `~/.config/dots/jira.env` exists. Tests: `bin/test-jira-p
 ## Trigger and write-back
 
 A person puts the label `dots` on a ticket of a mapped project (the model of the earlier tochiro agent:
-an opt-in label by a human, a second label by the machine as the dedupe). `bin/jira-take` (one pass,
+an opt-in label by a human, a second label by the machine as the dedupe). `extensions/jira/bin/jira-take` (one pass,
 runs every 5 minutes as the `jira-take` task of `deploy/tick/<role>.tasks`, when `~/.config/dots/jira.env` exists; autonomy defaults to `propose`) lists `labels = dots AND labels != dots-taken` per `jira.list` line,
 labels the ticket `dots-taken`, starts `fix-issue` through the awf API with `ticket: ABC-12` and
-`issue: ABC-12`, and `bin/jira-note` says so on the ticket. With a `ticket`, fix-issue reads the ticket
-through `bin/jira-ticket`, the pull request body says `Source: jira:ABC-12` instead of `Closes #N`, the pull
+`issue: ABC-12`, and `extensions/jira/bin/jira-note` says so on the ticket. With a `ticket`, fix-issue reads the ticket
+through `extensions/jira/bin/jira-ticket`, the pull request body says `Source: jira:ABC-12` instead of `Closes #N`, the pull
 request link and any answer go back as a ticket comment (internal on Jira Service Management: the
 `sd.public.comment` property; on a classic project it is visible to anyone who sees the ticket).
 `JIRA_LANGUAGE` (`auto` by default: the answer on the ticket follows the ticket's own language; `fr`, `en`, ...
@@ -120,7 +120,7 @@ page draws the key beside the pull request with a button that starts `fix-issue`
 `JIRA_QUEUE=http://127.0.0.1:8099/queue` puts the run in the job queue (`docs/remote.md`) instead of this
 machine's awf, so the first worker allowed on the repository takes it. Held records (`propose`) stay on the machine
 that ran it: a worker does not send them back yet.
-`bin/jira-follow` (a tick task too, every 5 minutes) finds the pull request of each `dots-taken` ticket by the `Source: jira:KEY`
+`extensions/jira/bin/jira-follow` (a tick task too, every 5 minutes) finds the pull request of each `dots-taken` ticket by the `Source: jira:KEY`
 line of its body; once it is merged or closed it labels the ticket `dots-done` and writes one note with the link.
 It never changes a ticket's status. Polling, not a webhook: nothing listens on a public address (ztick, an outbound
 scheduler, may later re-check a ticket after a delay).

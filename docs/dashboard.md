@@ -45,7 +45,7 @@ It shows:
   plus an editor linked to the diagram that
   saves, validates and runs the file without leaving the page
 - a launcher on every view: a button in the corner, then a repository, a task and
-  what the task works on. The target list is the Jira tickets `bin/jira-poll`
+  what the task works on. The target list is the Jira tickets `extensions/jira/bin/jira-poll`
   recorded for the repository's `jira:` project, then the open issues and pull
   requests from `gh`; a click fills the run dialog with `repo`, `issue` or `pr`,
   and `ticket`. The dialog also gets the repository's own run inputs from

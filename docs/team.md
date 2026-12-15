@@ -11,7 +11,8 @@ is a workflow, and the shell steps keep every side effect behind the publish gat
 2. `bin/team agenda` ranks the open work from facts: a red check, a review that asked for changes, a green
    pull request nobody reviewed, an open issue. The shell does this, with no model involved.
 3. `bin/team tick` checks the roster, the channels and the cadence, then starts
-   `workflows/team-turn.yaml` on the top item, for the role whose `areas` cover the files that item touches.
+   the pack's `workflows/team-turn.yaml` on the top item, for the role whose `areas` cover the files that item touches.
+   Both team workflows (`team-turn`, `research-turn`) and their prompts ship in the private pack, not in this repository.
    The turn reads and writes the channel of that item, never a shared log.
 4. The role reads the last forty messages, the open pull requests, and its item with the reason it ranks
    first. It writes `say.md` and `act.json`. A shell step posts the message, records the action, and starts
@@ -367,7 +368,19 @@ bin/team tail --channel core --from 2026-12-08 --to 2026-12-08 --json
 
 ## Start, stop and cost
 
-Start it once the roster exists and the tick timer runs (`bin/dots-units status`):
+The team is off until you turn it on. Enable it on a machine with one file:
+
+```bash
+mkdir -p ~/.config/dots
+printf 'DOTS_ENABLE_TEAM=1\n' > ~/.config/dots/team.env
+```
+
+`bin/team`, `bin/research` and the dashboard read `~/.config/dots/team.env`. The environment variable
+`DOTS_ENABLE_TEAM` wins over the file. When the flag is off, the tick task lines still exit 0 and
+start no turn, and other `bin/team` and `bin/research` commands refuse. The Team page is hidden and
+`/api/team*` answers 404.
+
+With the flag on and the roster in place, the tick timer starts one turn (`bin/dots-units status`):
 
 ```bash
 bin/team tick            # what the tick line runs; starts one turn when one is due

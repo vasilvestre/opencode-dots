@@ -1,7 +1,7 @@
 # Work sources
 
 `internal/sources` is the inbound half of the adapters of ADR 0023 and ADR 0039. It is
-a package and its tests; only the advisory adapter is called, by `bin/advisories` (`docs/advisories.md`).
+a package and its tests; only the advisory adapter is called, by `extensions/advisory/bin/advisories` (`docs/advisories.md`).
 
 ## Envelope
 
@@ -54,6 +54,6 @@ carried as data and never read for references or commands.
 
 ## Wired end to end
 
-The advisory source is wired: `bin/advisories` feeds the adapter, `bin/repos db ingest` records the
-work items, and a classification and a note follow. See `docs/advisories.md`. Jira is wired as far as the work item: `bin/jira-poll`
-(`docs/sources-tracker.md`). Sentry is wired the same way: `bin/sentry-poll` (`docs/sources-sentry.md`).
+The advisory source is wired: `extensions/advisory/bin/advisories` feeds the adapter, `bin/repos db ingest` records the
+work items, and a classification and a note follow. See `docs/advisories.md`. Jira is wired as far as the work item: `extensions/jira/bin/jira-poll`
+(`docs/sources-tracker.md`). Sentry is wired the same way: `extensions/sentry/bin/sentry-poll` (`docs/sources-sentry.md`).

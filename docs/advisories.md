@@ -13,7 +13,7 @@ repos.yaml  advisories: true
 advisory.list              one owner/repo per line, generated, gitignored
    |
    v
-bin/advisories             per repository with a local checkout and a composer.lock:
+extensions/advisory/bin/advisories             per repository with a local checkout and a composer.lock:
    |  1. copy composer.lock and composer.json to a temporary directory
    |  2. composer --no-plugins --no-scripts audit --locked --format=json   (on the copy)
    |  3. bin/repos db ingest -source advisory -repo OWNER/REPO -lock composer.lock -json
@@ -48,14 +48,14 @@ A repository with no clone or no `composer.lock` is skipped with a line, not an 
 - a changed payload (a new severity, a different fixed version) replaces the stored one and
   appends an event holding the previous and the new payload (`changed`);
 - prints one line per advisory: `new|seen|changed`, the reference, `level=N`, `severity=...`, the
-  packages. `-json` prints the full result instead, which `bin/advisories` reads.
+  packages. `-json` prints the full result instead, which `extensions/advisory/bin/advisories` reads.
 
 The repository must be a project of the database: run `bin/repos db import` once
-(`bin/advisories` does it itself when `repos.yaml` is present and the project is unknown).
+(`extensions/advisory/bin/advisories` does it itself when `repos.yaml` is present and the project is unknown).
 A reference belongs to one work item (ADR 0023), and an advisory work item is per repository: the
 same advisory in two repositories is two references, two work items and two notes, and a repeat
 in one repository is the same item. A `refused` line is now only possible when two projects share
-one repository name; the other advisories of the report are still recorded and `bin/advisories`
+one repository name; the other advisories of the report are still recorded and `extensions/advisory/bin/advisories`
 writes no note for it and does not fail. The old global form `advisory:<id>` stayed with the first
 repository that reported it; on the next ingest of that repository it is rewritten (see above), and
 every other repository gets its own item. References come from the structured GHSA or CVE
@@ -82,7 +82,7 @@ raises. Without the floor file nothing is classified, as in `_classify-item`. Th
 
 ## The note
 
-For every new or changed advisory `bin/advisories` writes a short Markdown summary (package, installed
+For every new or changed advisory `extensions/advisory/bin/advisories` writes a short Markdown summary (package, installed
 version, affected range, fixed versions, severity, link, work item) and passes it to
 `bin/publish-gate comment` with `AUTONOMY=observe`, `ITEM_CLASS` set to the level and
 `GATE_REF=advisory:<id>@<owner>/<repo>`. The ceiling is fixed to `observe` on purpose: this flow only ever leaves a
@@ -96,7 +96,7 @@ third-party text.
 
 ## The fix workflow
 
-`workflows/fix-advisory.yaml` (docs/workflows.md) works one advisory at a time. `bin/advisory-take`, a
+`fix-advisory` ships in the private pack (`workflows/fix-advisory.yaml` there, docs/workflows.md) and works one advisory at a time. `extensions/advisory/bin/advisory-take`, a
 tick task, posts one run per open advisory work item, once per payload; a run that stops on `stuck.md`
 is retried only when the report changes.
 
@@ -118,14 +118,14 @@ The workflow does what the `audit-composer-cve` skill says, in steps:
 8. `push` asks `bin/publish-gate` (push, then open-pr), commits `composer.json` and `composer.lock`, and
    opens the pull request with the verdict table and the verification report.
 
-None of the steps has composer: `bin/advisory-composer` runs it in the project's own environment, in
+None of the steps has composer: `extensions/advisory/bin/advisory-composer` runs it in the project's own environment, in
 this order: `$DOTS_COMPOSER` when set (a command run from the checkout), a `php` service of the
 checkout's compose file (`exec` when the service runs, `run --rm --no-deps` otherwise), then `composer`
 on `PATH`. Without any of them the run stops with `no composer here, set DOTS_COMPOSER`.
 
 ## What the audit never does
 
-- No upgrade: `bin/advisories` only reads, records and writes a note. Opening an upgrade pull request is
+- No upgrade: `extensions/advisory/bin/advisories` only reads, records and writes a note. Opening an upgrade pull request is
   `fix-advisory`'s job, behind the autonomy ceiling: `observe` and `propose` analyse and stop before the
   push, `act` and `auto` open the pull request.
 - No project code: composer gets a temporary directory with copies of `composer.lock` and
@@ -162,7 +162,7 @@ Description=Audit the composer dependencies of the listed repositories (docs/adv
 Type=oneshot
 WorkingDirectory=%h/projects/perso/opencode-dots
 EnvironmentFile=-%h/projects/perso/opencode-dots/.env
-ExecStart=%h/projects/perso/opencode-dots/bin/advisories
+ExecStart=%h/projects/perso/opencode-dots/extensions/advisory/bin/advisories
 ```
 
 `dots-advisories.timer`:
@@ -181,7 +181,7 @@ WantedBy=timers.target
 ```
 
 Adjust the path to where the repository lives, and set `STATE_DIR` (and `WORK_ROOT`) in the unit if
-they are not the defaults. The `.env` line is optional: `bin/advisories` needs no token.
+they are not the defaults. The `.env` line is optional: `extensions/advisory/bin/advisories` needs no token.
 
 ## Tests
 

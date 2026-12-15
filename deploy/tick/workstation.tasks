@@ -7,16 +7,12 @@ workspace-sync 15m  120  [ -f "$HOME/.config/dots/workspace.env" ] || exit 0; se
 awf-gh         2m   180  bin/awf-gh-run
 pr-states      10m  300  bin/pr-states
 backup-server  1d   300  [ -f "$HOME/.config/dots/executor.env" ] || exit 0; . "$HOME/.config/dots/executor.env"; [ -n "${DOTS_SERVER:-}" ] || exit 0; bin/backup-server "$DOTS_SERVER"
-jira-take      5m   120  [ -f "$HOME/.config/dots/jira.env" ] || exit 0; set -a; . "$HOME/.config/dots/jira.env"; set +a; bin/jira-take
-jira-poll      15m  180  [ -f "$HOME/.config/dots/jira.env" ] || exit 0; set -a; . "$HOME/.config/dots/jira.env"; set +a; bin/jira-poll
-jira-follow    5m   120  [ -f "$HOME/.config/dots/jira.env" ] || exit 0; set -a; . "$HOME/.config/dots/jira.env"; set +a; bin/jira-follow
-weekly-reports 1d  300  bin/weekly-reports
 pack-sync      15m  120  bin/pack sync
+ext-sync       15m  120  bin/ext sync
 tower          1d   300  command -v tower >/dev/null 2>&1 || exit 0; bin/tower check
 rebase-conflicts 10m 120 bin/rebase-conflicts
 team           15m  120  bin/team tick
 team-verify    10m   90  bin/team verify
-advisory-take  30m 300 bin/advisory-take
 # The research team watches the main team and tests its own explanations (docs/team.md).
 research 30m 180 bin/research tick
 research-alert 5m  60  bin/research alert

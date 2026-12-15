@@ -242,14 +242,14 @@ printf 'b\n' > "$state/held/artifacts/fi.txt/issue.md"
 fi_run verify fi.txt a/b "$L" || { echo "FAIL verify: released record with a copy"; fail=1; }
 [ -f "$state/held/released/artifacts/fi.txt/issue.md" ] || { echo "FAIL verify: file-issue copy not moved"; fail=1; }
 
-# A Jira ticket as the ref (#KEY-N): the comment goes to bin/jira-note, a pull request names it.
-cat > "$root/dots/bin/jira-note" <<'EOS'
+# A Jira ticket as the ref (#KEY-N): the comment goes to bin/ext jira jira-note, a pull request names it.
+cat > "$root/dots/bin/ext jira jira-note" <<'EOS'
 #!/bin/sh
 echo "jira-note $*" >> "$CALLS"
 [ -z "${JN_FAIL:-}" ] || { echo "jira-note: could not comment on $1" >&2; exit 0; }
 echo "jira-note: $1 commented"
 EOS
-chmod +x "$root/dots/bin/jira-note"
+chmod +x "$root/dots/bin/ext jira jira-note"
 rec j1.txt "action: comment" "ref: o/r#DOTS-1" "artifact: $state/a.md"
 ok j1.txt
 has j1.txt "jira-note DOTS-1 -"; lacks j1.txt "gh issue"; moved j1.txt

@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
 root=$PWD
 h=$(mktemp -d); trap 'rm -rf "$h"' EXIT
 export HOME=$h SYSTEMCTL=$h/sc
+# A real opencode on 127.0.0.1:4096 would change what an install writes; keep the fake machine dry.
+export DOTS_OPENCODE_PORT_BUSY=0
 mkdir -p "$h/.config/systemd/user"
 cat >"$h/sc" <<'E2'
 #!/bin/sh

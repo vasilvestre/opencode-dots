@@ -13,19 +13,22 @@ Long agent prompts live in `prompts/`; a step loads one with `prompt_file: "{{.a
 | `tend-repo` | `bin/tend`, daily | yes, one per repo | yes, through a pull request |
 | `fix-issue` | `awf-gh`, on `issue-labeled` | yes, one per issue | yes, one branch per issue |
 | `fix-ci` | `awf-gh`, on `checks-failed` | yes, one per red commit | yes, on your own pull request branch |
-| `rebase-pr` | `bin/rebase-conflicts` (tick, 10 min) | yes, one per conflicting head | yes, force-with-lease on your own pull request branch |
 | `squash-pr` | by hand, `bin/run squash-pr repo=owner/repo pr=123` | no | yes, force-with-lease on your own pull request branch |
-| `fix-advisory` | `bin/advisory-take` (tick, 30 min) | yes, one per open advisory | yes, one branch and one pull request per advisory ([advisories.md](advisories.md)) |
 | `ask-pr` | the Ask button on a pull request card | yes, one per message | no |
 | `publish-held` | the Release button, or by hand | no | what the held record says, once a person releases it ([publish-held.md](publish-held.md)) |
 | `file-upstream` | `tend-repo`, or by hand | yes | no: it files an issue on an upstream repository ([upstream.md](upstream.md)) |
 
+These workflows live in the private pack, not in this repository: `rebase-pr` (rebase a conflicting pull request,
+[autonomy.md](autonomy.md)), `fix-advisory` (prove and fix a composer advisory, [advisories.md](advisories.md)),
+`mail-recap` (morning mail recap, `extensions/mail/` in the pack), `team-turn` and `research-turn` (one team role turn,
+[team.md](team.md)), and `propose-links` (a hidden helper: propose a link between two work items, [links.md](links.md)).
+Their prompts ship in the pack too. Edit and release them in the pack repository.
+
 Hidden workflows (a name starting with `_`) are not in this table: another workflow calls them, or you run one by
 hand. `_classify-item` rates one work item 1, 2 or 3 and posts nothing ([classification.md](classification.md)).
-`_propose-links` writes a link proposal between two work items ([links.md](links.md)). `_fix-issue-owned` and
-`_fix-issue-external` are the two paths of `fix-issue`. `_review` runs one review pass over a change: the
-self-review of `fix-issue` and the review of `review-pr` are the same agent step, with a prompt and a model
-role per caller.
+`_fix-issue-owned` and `_fix-issue-external` are the two paths of `fix-issue`. `_review` runs one review pass over
+a change: the self-review of `fix-issue` and the review of `review-pr` are the same agent step, with a prompt and
+a model role per caller.
 
 Every workflow reads `STATE_DIR` from the environment. With `opencode=local`
 that is an absolute host path, because the local opencode server resolves paths
@@ -465,7 +468,7 @@ Steps:
    on an issue that was already worked reads `worklog.md` and the tower memory
    record of the earlier run before it starts.
 3. `review_prep` reviews the change before it is published, when the run asks
-   for it with `self_review: on`; `bin/jira-take` asks by default. It stages the
+   for it with `self_review: on`; `extensions/jira/bin/jira-take` asks by default. It stages the
    worktree and writes `diff.patch`, then `_review` reads it with
    `fix-issue/review_model`, a different model from the one that fixed, and
    writes `review.md` and `review.verdict`. The prompt asks for what breaks
@@ -687,6 +690,8 @@ systemctl --user enable --now dots-tend.timer
 ```
 
 ## rebase-pr
+
+Ships in the private pack (`workflows/rebase-pr.yaml` there); it is not in this repository.
 
 Rebases one of your own pull requests that conflicts with its base, and pushes it back with
 `--force-with-lease` (the lease is the head the run started from, so a push made meanwhile is never lost).

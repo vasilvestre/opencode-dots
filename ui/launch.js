@@ -6,7 +6,7 @@ import { toast } from "./toast.js";
 import { t } from "./i18n.js";
 
 // One floating button, one window: a repository, a task, and what the task works on. The window
-// lists the tickets bin/jira-poll recorded, the open issues and the open pull requests; picking a
+// lists the tickets extensions/jira/bin/jira-poll recorded, the open issues and the open pull requests; picking a
 // line opens the run dialog with the inputs filled in. Nothing starts before Run.
 export function mountLauncher() {
   document.body.append(h("button", {

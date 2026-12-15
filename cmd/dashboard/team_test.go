@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -179,7 +180,7 @@ func TestOwnerListenerAndSignInOffAreUnchanged(t *testing.T) {
 func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 	visitorRoutes := map[string]bool{
 		"/": true, "/auth/device/start": true, "/auth/device/poll": true, "/auth/logout": true,
-		"/api/session": true, "/api/context": true, "/api/artifacts": true, "/api/file": true, "/api/log": true,
+		"/api/session": true, "/api/context": true, "/api/features": true, "/api/artifacts": true, "/api/file": true, "/api/log": true,
 		"/api/stream": true, "/api/cost": true, "/api/home": true, "/api/usage": true,
 		"/api/run": true, "/api/sessions": true, "/api/transcript": true, "/api/logs": true, "/api/remote-runs": true,
 		"/api/repos": true, "/api/repos/names": true, "/api/replay": true, "/api/thread": true,
@@ -194,7 +195,7 @@ func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 		"/api/links/split": true, "/api/workers": true, "/api/autonomy/release": true,
 		"/api/health": true, "/api/peers": true, "/api/notifications": true, "/api/source": true, "/api/save": true,
 		"/api/pick": true,
-		"/awf/":     true, "/api/queue": true, "/api/queue/workers": true, "/api/queue/assignees": true, "/api/pause": true, "/api/gh-tokens": true, "/api/checkouts": true, "/api/checkouts/clone": true, "/queue/api/workflows/": true, "/queue/api/executions/": true, "/queue/api/executions": true, "/queue/api/history": true, "/api/worker-tokens": true, "/api/worker-tokens/revoke": true,
+		"/awf/": true, "/api/queue": true, "/api/queue/workers": true, "/api/queue/assignees": true, "/api/pause": true, "/api/gh-tokens": true, "/api/checkouts": true, "/api/checkouts/clone": true, "/queue/api/workflows/": true, "/queue/api/executions/": true, "/queue/api/executions": true, "/queue/api/history": true, "/api/worker-tokens": true, "/api/worker-tokens/revoke": true,
 	}
 	src, err := os.ReadFile("routes.go")
 	if err != nil {
@@ -227,7 +228,7 @@ func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 					if rec.Code != want {
 						t.Errorf("%s %s cookie=%v = %d, want %d: %s", method, path, ck != "", rec.Code, want, rec.Body)
 					}
-				case ck == "" && path != "/" && !strings.HasPrefix(path, "/auth/") && path != "/api/session" && path != "/api/context":
+				case ck == "" && path != "/" && !strings.HasPrefix(path, "/auth/") && path != "/api/session" && path != "/api/context" && path != "/api/features":
 					if rec.Code != 401 {
 						t.Errorf("anonymous %s %s = %d, want 401", method, path, rec.Code)
 					}
@@ -239,5 +240,52 @@ func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 	// by refusing everything.
 	if rec := ask(r.h, "GET", "/api/health", "owner", "", ""); rec.Code == 401 || rec.Code == 403 {
 		t.Errorf("owner = %d", rec.Code)
+	}
+}
+
+func TestTeamFeatureOffHidesTheSurface(t *testing.T) {
+	r := newRig(t)
+	if got := ask(r.h, "GET", "/api/features", "owner", "", "").Body.String(); !strings.Contains(got, `"team":true`) {
+		t.Errorf("features with team on = %s", got)
+	}
+	r.d.team = false
+	h := routes(r.d, filepath.Join(r.d.root, "index.html"), nil)
+	if rec := ask(h, "GET", "/api/features", "owner", "", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"team":false`) {
+		t.Errorf("features with team off = %d %s", rec.Code, rec.Body)
+	}
+	if rec := ask(h, "GET", "/api/team", "owner", "", ""); rec.Code != 404 {
+		t.Errorf("GET /api/team = %d, want 404", rec.Code)
+	}
+	if rec := ask(h, "POST", "/api/team/say", "owner", "", "{}"); rec.Code != 404 {
+		t.Errorf("POST /api/team/say = %d, want 404", rec.Code)
+	}
+	if rec := ask(h, "GET", "/team/artifacts/core/lead/x.png", "owner", "", ""); rec.Code != 404 {
+		t.Errorf("GET /team/artifacts = %d, want 404", rec.Code)
+	}
+}
+
+func TestTeamFeatureFlagReadsEnvAndFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "team.env")
+	if err := os.WriteFile(file, []byte("DOTS_ENABLE_TEAM=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, env, conf string
+		want            bool
+	}{
+		{"env on", "1", "", true},
+		{"env off", "0", "", false},
+		{"file on", "", file, true},
+		{"file missing", "", filepath.Join(t.TempDir(), "absent.env"), false},
+		{"env wins over file", "0", file, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DOTS_ENABLE_TEAM", tc.env)
+			t.Setenv("DOTS_TEAM_CONF", tc.conf)
+			if got := teamFeatureOn(); got != tc.want {
+				t.Errorf("teamFeatureOn() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

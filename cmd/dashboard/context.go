@@ -40,6 +40,12 @@ func (d *dash) contextInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"name": name, "kind": kind, "checkout": d.checkoutCommit(), "build": buildRevision()})
 }
 
+// featuresInfo tells the page which optional parts of the dot are switched on (docs/team.md):
+// GET /api/features. Always 200; it carries only booleans, so a visitor may read it too.
+func (d *dash) featuresInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]bool{"team": d.team})
+}
+
 // checkoutCommit is the commit of the repository this dashboard runs from: the prompts and workflows
 // it serves. Empty when the folder is not a git checkout.
 func (d *dash) checkoutCommit() string {

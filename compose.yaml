@@ -43,6 +43,11 @@ services:
       # Workflows look a repository up in repos.map by absolute host path, so
       # that same path has to resolve inside the container.
       - ${HOME}/projects:${HOME}/projects
+      # Extensions of this machine (tick runs them on the host; a workflow step
+      # reaches them through bin/ext) and the packs installed on the host.
+      - ${HOME}/.config/dots/ext:/home/agent/.config/dots/ext:ro
+      - ${HOME}/.local/share/dots/ext:/home/agent/.local/share/dots/ext:ro
+      - ${HOME}/.local/share/awf/workflow-packs:/home/agent/.local/share/awf/workflow-packs:ro
       # Bind mount, not a named volume: named volumes arrive root-owned and the
       # agent user cannot write them.
       - ./state:/state
