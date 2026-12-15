@@ -15,6 +15,7 @@ const FEATURES = [
   ["tend", t("repos.tend"), t("repos.the_daily_tend_pass")],
   ["auto_merge", t("common.auto_merge"), t("repos.tend_merges_a_pull_request")],
   ["sync", t("repos.sync"), t("repos.keep_the_local_checkout_fast")],
+  ["showcase", t("repos.showcase"), t("repos.showcase_repo_on_each_push")],
 ];
 
 // The job name each switch starts, to match what the server queued for this machine's worker.
@@ -30,7 +31,7 @@ const ghPath = (name) => name.split("/").map(encodeURIComponent).join("/");
 const GROUPS = [
   ["repos.group_pr", ["review", "reply"]],
   ["repos.group_work", ["fix_issue", "fix_ci", "rebase"]],
-  ["repos.group_maint", ["tend", "auto_merge", "sync"]],
+  ["repos.group_maint", ["tend", "auto_merge", "sync", "showcase"]],
 ];
 
 export function mountRepos(el, arg) {

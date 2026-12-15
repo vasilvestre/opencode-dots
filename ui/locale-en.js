@@ -575,6 +575,8 @@ export default {
   "repos.switch_off": "Switch off",
   "repos.switch_off_on": "Switch off {0} on {1}?",
   "repos.sync": "Sync",
+  "repos.showcase": "Showcase",
+  "repos.showcase_repo_on_each_push": "showcase-repo on each push: README, site and GitHub metadata",
   "repos.tend": "Tend",
   "repos.tend_merges_a_pull_request": "merges the tend pull request when review-pr says merge (needs Tend)",
   "repos.the_daily_tend_pass": "daily pass: keeps the lessons of the repository, opens at most one issue or fix pull request",

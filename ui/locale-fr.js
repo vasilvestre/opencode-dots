@@ -575,6 +575,8 @@ export default {
   "repos.switch_off": "Désactiver",
   "repos.switch_off_on": "Désactiver {0} sur {1} ?",
   "repos.sync": "Synchro",
+  "repos.showcase": "Vitrine",
+  "repos.showcase_repo_on_each_push": "showcase-repo sur chaque push : README, site et métadonnées GitHub",
   "repos.tend": "Auto-apprentissage",
   "repos.tend_merges_a_pull_request": "fusionne la PR d'auto-apprentissage quand la revue dit de fusionner (nécessite Auto-apprentissage)",
   "repos.the_daily_tend_pass": "passe quotidienne : retient les leçons du dépôt, ouvre au plus une issue ou une PR de correction",
