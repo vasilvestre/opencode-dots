@@ -143,8 +143,11 @@ func TestWorkflowsAskForTheRolesOfTheTable(t *testing.T) {
 			templatePreset[m[1]] = m[2]
 		}
 	}
-	// These workflows live in the private packs, so the engine checkout has no file to scan.
-	packOnly := map[string]bool{"rebase-pr": true, "fix-advisory": true, "mail-recap": true, "team-turn": true, "research-turn": true}
+	// Most workflows live in a private pack: a role whose workflow has no file here has nothing to scan.
+	packOnly := func(wf string) bool {
+		_, err := os.Stat(filepath.Join("..", "..", "workflows", wf+".yaml"))
+		return os.IsNotExist(err)
+	}
 	listed := map[string]bool{}
 	for _, r := range Roles {
 		listed[r.Key] = true
@@ -153,7 +156,7 @@ func TestWorkflowsAskForTheRolesOfTheTable(t *testing.T) {
 			preset, ok = templatePreset[r.Workflow]
 		}
 		if !ok {
-			if !packOnly[r.Workflow] {
+			if !packOnly(r.Workflow) {
 				t.Errorf("%s: no workflow asks for this role", r.Key)
 			}
 			continue

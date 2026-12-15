@@ -5,6 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+cf=$(test/wf-file _classify-item) || { echo "SKIP _classify-item is in a pack: DOTS_WF_DIR=PACK/workflows $0"; exit 0; }
 
 fails=0
 ok() { echo "ok   $1"; }
@@ -16,7 +17,7 @@ trap 'rm -rf "$tmp"' EXIT
 # Pull the record step's command out of the workflow, with the two inputs filled.
 tpl=$tmp/record.tpl
 awk '/^  record:/ {r=1} r && /^    command: \|/ {c=1; next} c && /^    timeout:/ {exit} c {sub(/^      /, ""); print}' \
-  workflows/_classify-item.yaml \
+  "$cf" \
   | sed -e 's/{{\.inputs\.repo}}/acme\/demo/' -e 's/{{\.inputs\.key}}/KEY/' > "$tpl"
 [ -s "$tpl" ] || { echo "FAIL could not extract the record step"; exit 1; }
 
@@ -141,7 +142,7 @@ T
 # bare repository stands in for GitHub through git's insteadOf, and a fake gh names the branch.
 prep=$tmp/prepare.tpl
 awk '/^  prepare:/ {r=1} r && /^    command: \|/ {c=1; next} c && /^    timeout:/ {exit} c {sub(/^      /, ""); print}' \
-  workflows/_classify-item.yaml \
+  "$cf" \
   | sed -e 's/{{\.inputs\.repo}}/acme\/demo/g' -e 's/{{\.inputs\.key}}/KEY/g' > "$prep"
 [ -s "$prep" ] || { echo "FAIL could not extract the prepare step"; exit 1; }
 origin=$tmp/origin.git

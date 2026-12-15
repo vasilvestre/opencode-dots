@@ -7,12 +7,22 @@ w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; fail=0
 check() { local n=$1; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fail=1; fi; }
 check path-local test "$(bin/pack path fix-issue)" = local/fix-issue
 check path-pack  test "$(DOTS_PACK=acme bin/pack path _propose-links)" = acme/propose-links
-bin/pack build "$w/p" acme
+# The engine ships no helper any more, so the build runs on a small engine of its own: a hidden helper
+# and the workflow that calls it.
+e=$w/engine; mkdir -p "$e/bin" "$e/workflows/data" "$e/prompts"; cp bin/pack "$e/bin/"
+echo '# floor' > "$e/workflows/data/classify-floor.txt"; echo 'say hi' > "$e/prompts/caller-say.md"
+printf '%s\n' 'name: _helper' 'version: "1.0.0"' 'states:' '  initial: say' '  say:' '    type: step' \
+  '    command: echo hi' '    on_success: done' '    on_failure: error' '  done:' '    type: terminal' \
+  '  error:' '    type: terminal' '    status: failure' > "$e/workflows/_helper.yaml"
+printf '%s\n' 'name: caller' 'version: "1.0.0"' 'states:' '  initial: call' '  call:' '    type: call_workflow' \
+  '    workflow: _helper' '    on_success: done' '    on_failure: error' '  done:' '    type: terminal' \
+  '  error:' '    type: terminal' '    status: failure' > "$e/workflows/caller.yaml"
+"$e/bin/pack" build "$w/p" acme
 check manifest  grep -q '^name: acme' "$w/p/manifest.yaml"
-check helper    grep -q '^  - classify-item$' "$w/p/manifest.yaml"
+check helper    grep -q '^  - helper$' "$w/p/manifest.yaml"
 check no-underscore test -z "$(ls "$w"/p/workflows | grep '^_')"
-check call-renamed grep -q '^ *workflow: classify-item$' "$w/p/workflows/fix-issue.yaml"
-check prompts   test -f "$w/p/prompts/fix-issue-verify.md"
+check call-renamed grep -q '^ *workflow: helper$' "$w/p/workflows/caller.yaml"
+check prompts   test -f "$w/p/prompts/caller-say.md"
 check data      test -f "$w/p/data/classify-floor.txt"
 check badname   bash -c '! bin/pack build "$0/x" Bad 2>/dev/null' "$w"
 export DOTS_PACK_DIR=$w/packs
@@ -28,7 +38,7 @@ while [ $# -gt 0 ]; do [ "$1" = -D ] && d=$2; shift; done; cp "$REL"/* "$d/"
 F
 chmod +x "$w/bin/gh"; export REL=$w/rel
 rm -rf "$w/packs"; PATH=$w/bin:$PATH bin/pack install example-org/dots-pack@1.0.0 >/dev/null
-check release test -f "$w/packs/acme/workflows/fix-issue.yaml"
+check release test -f "$w/packs/acme/workflows/caller.yaml"
 echo "0000  pack_1.tar.gz" > "$w/rel/checksums.txt"
 check badsum bash -c '! PATH=$0/bin:$PATH bin/pack install example-org/dots-pack 2>/dev/null' "$w"
 # sync: the conf file names the pack and where to get it; an unchanged source installs once
@@ -40,6 +50,6 @@ check env-wins test "$(DOTS_PACK=other bin/pack path fix-issue)" = other/fix-iss
 export DOTS_PACK_CONF=/nonexistent
 if command -v awf >/dev/null; then
   cd "$w" && mkdir -p proj/.awf/workflow-packs && cp -r p proj/.awf/workflow-packs/acme && cd proj
-  check validate awf validate acme/fix-issue
+  check validate awf validate acme/caller
 fi
 exit $fail

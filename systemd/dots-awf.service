@@ -5,7 +5,7 @@ After=network-online.target
 
 [Service]
 EnvironmentFile=%h/projects/perso/opencode-dots/.env
-# A ticket run writes its answer back through extensions/jira/bin/jira-note, which reads these from the
+# A ticket run writes its answer back through bin/ext jira jira-note (the jira extension ships in a pack), which reads these from the
 # environment: without this file the note fails and the step hides it.
 EnvironmentFile=-%h/.config/dots/jira.env
 # Workflow steps default to /state, which only exists in the image.

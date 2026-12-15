@@ -5,7 +5,7 @@
 #   bin/test-publish-held
 set -uo pipefail
 cd "$(dirname "$0")/.."
-wf=$PWD/workflows/publish-held.yaml
+wf=$(test/wf-file publish-held) || { echo "SKIP publish-held is in a pack: DOTS_WF_DIR=PACK/workflows $0"; exit 0; }
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 fail=0
@@ -243,13 +243,14 @@ fi_run verify fi.txt a/b "$L" || { echo "FAIL verify: released record with a cop
 [ -f "$state/held/released/artifacts/fi.txt/issue.md" ] || { echo "FAIL verify: file-issue copy not moved"; fail=1; }
 
 # A Jira ticket as the ref (#KEY-N): the comment goes to bin/ext jira jira-note, a pull request names it.
-cat > "$root/dots/bin/ext jira jira-note" <<'EOS'
+cat > "$root/dots/bin/ext" <<'EOS'
 #!/bin/sh
+[ "$1 $2" = "jira jira-note" ] || { echo "ext: unexpected $*" >&2; exit 1; }; shift 2
 echo "jira-note $*" >> "$CALLS"
 [ -z "${JN_FAIL:-}" ] || { echo "jira-note: could not comment on $1" >&2; exit 0; }
 echo "jira-note: $1 commented"
 EOS
-chmod +x "$root/dots/bin/ext jira jira-note"
+chmod +x "$root/dots/bin/ext"
 rec j1.txt "action: comment" "ref: o/r#DOTS-1" "artifact: $state/a.md"
 ok j1.txt
 has j1.txt "jira-note DOTS-1 -"; lacks j1.txt "gh issue"; moved j1.txt

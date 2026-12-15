@@ -1,21 +1,14 @@
 # workflows/
 
-The engine's awf state machines and the hidden `_` helpers. Each file is a whole workflow: inputs, states,
-terminal states. `docs/workflows.md` explains what each one does; this file holds the rules for editing them.
-Specialised workflows (`rebase-pr`, `fix-advisory`, `mail-recap`, `team-turn`, `research-turn`,
-`propose-links`) live in the private packs; edit them in the pack repository, not here.
+Two example awf state machines. Each file is a whole workflow: inputs, states, terminal states.
+`docs/workflows.md` explains them; this file holds the rules for editing a workflow, here or in a pack. The
+workflows that do the work (`review-pr`, `reply-pr`, `fix-issue`, `fix-ci`, `tend-repo`, `publish-held`,
+`file-upstream`, `rebase-pr` and the rest) live in private packs; edit them in the pack repository, not here.
 
 | File | Trigger | May push |
 | --- | --- | --- |
-| `review-pr.yaml` | `awf-gh`: pr-opened, pr-updated, checks-failed, command | yes, on a delegate's `fix/*` branches |
-| `reply-pr.yaml` | `awf-gh`: review-comment | yes, on owned branches |
-| `tend-repo.yaml` | `bin/tend`, daily | yes, one PR |
-| `fix-issue.yaml` | `awf-gh`: issue-labeled | yes, one branch; on my fork when I cannot write upstream |
-| `fix-ci.yaml` | `awf-gh`: checks-failed | yes, on your own PR branch |
 | `squash-pr.yaml` | by hand (`bin/run squash-pr repo=… pr=…`) | yes, force-with-lease on your own PR branch; shell only, no agent step |
-| `file-upstream.yaml` | `tend-repo`, or by hand | no: it files an issue on an upstream repository |
 | `ask-pr.yaml` | the dashboard's Ask button, one per message | no |
-| `publish-held.yaml` | the dashboard's Release button, or by hand | yes, the held item, once a person releases it |
 
 ## HIDDEN WORKFLOWS
 

@@ -1218,7 +1218,7 @@ section_race() {
   say "== race: two review-pr runs on one clone, at the same time =="
   local wf i n sha sha7 sha8 pids shimdir=$E2E_TMP/gitshim real
   for wf in review-pr reply-pr fix-ci fix-issue tend-repo; do
-    check "$wf never reads the shared fetch-head file" bash -c "! grep -q FETCH_HEAD '${RACE_WF_DIR:-workflows}/$wf.yaml'"
+    check "$wf never reads the shared fetch-head file" bash -c "! grep -q FETCH_HEAD '${RACE_WF_DIR:-${E2E_PACK_DIR:-$REPO_ROOT}/workflows}/$wf.yaml'"
   done
   real=$(command -v git)
   mkdir -p "$shimdir"
@@ -1248,7 +1248,7 @@ SHIM
           GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_ALLOW_PROTOCOL=file \
           GIT_TERMINAL_PROMPT=0 CI_WAIT_SECONDS=2 FAKE_REVIEW=clean-merge
         unset DISCORD_WEBHOOK GH_TOKEN GITHUB_TOKEN
-        awf run "${E2E_PACK:+dots/}review-pr" --storage "$T/awf$n" --output buffered \
+        awf run "${E2E_PACK:+dots/}${E2E_PACK_DIR:+dots/}review-pr" --storage "$T/awf$n" --output buffered \
           --input repo=$REPO --input pr=$n --input "sha=$sha" > "$T/out.$n.log" 2>&1
       ) &
       pids+=($!)
@@ -1510,15 +1510,25 @@ section_squash() {
   case_done
 }
 
-want fix-issue && section_fix_issue
-want squash && section_squash
-want race && section_race
-want classify && section_classify
-want review && section_review
-want held && section_held
-want baseline && section_baseline
-want upstream && section_upstream
-want identity && section_identity
-want budget && section_budget
-want verify && section_verify
+# Most workflows live in a private pack now: a section runs only when the workflows it needs are here
+# (this repository's workflows/, or E2E_PACK_DIR, a pack folder whose helpers lost their leading _).
+needs() {
+  local w dir=${E2E_PACK_DIR:-$REPO_ROOT}/workflows
+  for w in "$@"; do
+    [ -f "$dir/${w#_}.yaml" ] || [ -f "$dir/_${w#_}.yaml" ] && continue
+    say "SKIP  $w is not here: run this section from a pack (E2E_PACK_DIR=PACK bin/test-e2e)"; return 1
+  done
+}
+
+want fix-issue && needs fix-issue && section_fix_issue
+want squash && needs squash-pr && section_squash
+want race && needs review-pr && section_race
+want classify && needs fix-issue && section_classify
+want review && needs fix-issue review-pr && section_review
+want held && needs fix-issue review-pr publish-held && section_held
+want baseline && needs fix-issue review-pr && section_baseline
+want upstream && needs tend-repo publish-held file-upstream && section_upstream
+want identity && needs fix-issue review-pr && section_identity
+want budget && needs fix-issue review-pr tend-repo && section_budget
+want verify && needs fix-issue && section_verify
 summary

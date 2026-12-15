@@ -5,7 +5,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service  # the machine's own mode must not leak in
-wf=workflows/fix-issue.yaml
+wf=$(test/wf-file fix-issue) || { echo "SKIP fix-issue is in a pack: DOTS_WF_DIR=PACK/workflows $0"; exit 0; }
+rp=$(test/wf-file review-pr) || { echo "SKIP review-pr is in a pack: DOTS_WF_DIR=PACK/workflows $0"; exit 0; }
 
 fails=0
 ok() { echo "ok   $1"; }
@@ -87,7 +88,7 @@ check 1 push 0
 
 # review-pr class_check: reclassify only a fix/<N>-* branch with no item_class here.
 rc() {
-  awk '$0 == "  class_check:" {r=1; next} r && /^    command: \|/ {c=1; next} c && /^    [a-z_]+:/ {exit} c {sub(/^      /, ""); print}' workflows/review-pr.yaml \
+  awk '$0 == "  class_check:" {r=1; next} r && /^    command: \|/ {c=1; next} c && /^    [a-z_]+:/ {exit} c {sub(/^      /, ""); print}' "$rp" \
     | sed -e 's/{{\.inputs\.repo}}/acme\/demo/g' -e 's/{{\.inputs\.pr}}/5/g' -e 's/{{\.inputs\.sha}}/abc/g' -e "s/{{\.inputs\.autonomy}}/$1/g"
 }
 rd=$tmp/rs/reviews/pr5-abc; mkdir -p "$rd"

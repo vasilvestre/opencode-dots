@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# test/wf-file NAME: the file of workflow NAME for an offline test. It reads this checkout's workflows/, or
+# DOTS_WF_DIR (a pack's workflows/, where a helper lost its leading _). Exit 1 when neither has it: most
+# workflows live in a private pack, so the test skips.
+d=${DOTS_WF_DIR:-$(cd "$(dirname "$0")/.." && pwd)/workflows}
+for f in "$d/$1.yaml" "$d/${1#_}.yaml"; do [ -f "$f" ] && { echo "$f"; exit 0; }; done
+exit 1

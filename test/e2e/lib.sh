@@ -48,11 +48,15 @@ case_new() {
   mkdir -p "${E2E_TMP:?}"
   T=$(mktemp -d "$E2E_TMP/case.XXXXXX")
   mkdir -p "$T/proj/.awf" "$T/state" "$T/work" "$T/home" "$T/fake/gh" "$T/dots/bin" "$T/remotes/tester"
-  if [ -n "${E2E_PACK:-}" ]; then
+  if [ -n "${E2E_PACK_DIR:-}" ]; then
+    # E2E_PACK_DIR=PACK: a private pack's workflows and prompts, run as the installed pack "dots"
+    mkdir -p "$T/proj/.awf/workflow-packs"
+    cp -r "$E2E_PACK_DIR" "$T/proj/.awf/workflow-packs/dots"; rm -rf "$T/proj/.awf/workflow-packs/dots/.git"
+  elif [ -n "${E2E_PACK:-}" ]; then
     # E2E_PACK=1: the same workflows, run as the installed pack "dots" (ADR 0055)
     "$REPO_ROOT/bin/pack" build "$T/proj/.awf/workflow-packs/dots" dots
   else cp -r "$wf" "$T/proj/.awf/workflows"; fi
-  cp -r "$REPO_ROOT/prompts" "$T/proj/.awf/prompts"
+  cp -r "${E2E_PACK_DIR:-$REPO_ROOT}/prompts" "$T/proj/.awf/prompts"
   : > "$T/repos.map"
   ln -s "$REPO_ROOT/bin/publish-gate" "$T/dots/bin/publish-gate"
   ln -s "$REPO_ROOT/bin/gh-mode" "$T/dots/bin/gh-mode"
@@ -65,7 +69,7 @@ case_new() {
   ln -s "$REPO_ROOT/bin/source-ref" "$T/dots/bin/source-ref"
   ln -s "$REPO_ROOT/bin/verify-run" "$T/dots/bin/verify-run"
   ln -s "$REPO_ROOT/bin/owns" "$T/dots/bin/owns"
-  ln -s "$REPO_ROOT/prompts" "$T/dots/prompts"
+  ln -s "${E2E_PACK_DIR:-$REPO_ROOT}/prompts" "$T/dots/prompts"
   ln -s "$REPO_ROOT/model-presets.yaml" "$T/dots/model-presets.yaml"
   ln -s "$E2E_DIR/fakes/held" "$T/dots/bin/held"
   ln -s "$E2E_DIR/fakes/budget" "$T/dots/bin/budget"
@@ -151,7 +155,7 @@ Closes #7"}
 run_wf() {
   local wf=$1 args=() kv target=$1
   shift
-  [ -z "${E2E_PACK:-}" ] || target=dots/${wf#_}
+  [ -z "${E2E_PACK:-}${E2E_PACK_DIR:-}" ] || target=dots/${wf#_}
   for kv in "$@"; do args+=(--input "$kv"); done
   (
     cd "$T/proj" || exit 99

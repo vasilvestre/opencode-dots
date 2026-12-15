@@ -5,16 +5,16 @@ central list. The same folder shape works in the repository, in `~/.config/dots/
 inside an installed workflow pack, so a team can ship its integrations with its private pack.
 
 ```text
-extensions/jira/
+extensions/weekly/
   tick.tasks     the schedule, next to the code it runs
   env.example    the settings the extension reads, never a value
   bin/           its commands, each one callable through bin/ext
   README.md      what it does and how to set it up
 ```
 
-The engine ships four public examples: `jira`, `sentry`, `advisory` and `weekly`. The private
-packs carry `mail` (`extensions/mail/`) as an example of an extension that lives only in a pack.
-Copy one as a starting point for an integration of your own.
+The engine ships one example, `weekly`. The integrations that do the work (`jira`, `sentry`,
+`advisory`, `mail`) live in private packs. Copy `weekly` as a starting point for an integration
+of your own, and ship it in your pack.
 
 ## Where an extension lives
 

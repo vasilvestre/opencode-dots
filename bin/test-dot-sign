@@ -38,7 +38,9 @@ grep -qx 'Filed by an automated agent (the dot `mydot`) on behalf of its owner, 
 grep -qx -- '---' "$t/out" || ko "signed lacks the rule"
 grep -qx '<!-- opencode-dots:dot=mydot:reply-pr:run7 -->' "$t/out" || ko "signed lacks the marker"
 [ "$(head -n 1 "$t/out")" = "Looks good." ] || ko "signed changed the start of the body"
-grep -q 'Filed by an automated agent (the dot `' workflows/file-upstream.yaml || ko "file-upstream footer moved: update bin/dot-sign"
+if fu=$(test/wf-file file-upstream); then
+  grep -q 'Filed by an automated agent (the dot `' "$fu" || ko "file-upstream footer moved: update bin/dot-sign"
+fi
 
 # Never twice, in either mode, and from the output of the other.
 for m in marker signed; do

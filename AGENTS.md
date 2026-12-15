@@ -25,8 +25,8 @@ cmd/repos/     CLI that generates awf-gh.yaml, tend.list, repos.map, sync.map fr
 internal/      jobs/: the queue (leases, claims, pause); events/: the Mercure client and tokens; spend/: run cost; models/: the model presets file and its roles; auth/: visitor sign-in and sessions; workertokens/: worker tokens; runrecorder/: the event log of each awf run; atomicfile/: atomic file writes; repos/: the repository list and its features; store/: the control-plane database (SQLite); sources/: inbound adapters (advisory, jira, sentry) to envelopes
 model-presets.yaml  global model presets, read by the workflows at run time (bin/model)
 docs/          indexed by docs/README.md: workflows, units, remote and the queue, autonomy, pause, runner, paths, health, sources
-workflows/     awf state machines: review-pr, reply-pr, tend-repo, fix-issue, fix-ci, and hidden helpers (_name)
-extensions/    one folder per integration: tick.tasks, bin/, env.example, README; see extensions/README.md
+workflows/     two example awf state machines (ask-pr, squash-pr); the real ones live in private packs (docs/pack.md)
+extensions/    one example integration (weekly); the others live in private packs; see extensions/README.md
 deploy/sandbox/ Dockerfile of the throwaway test image for bin/sandbox-run
 deploy/        a server as code (ADR 0028): providers/<name> (OpenTofu), types/local (system.sh, user.sh, push.sh), test/;
                tick/<role>.tasks: the short recurring jobs of a role (bin/tick); hub/: the Mercure hub's Caddyfile
@@ -51,8 +51,8 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
 | Manage global model presets | `model-presets.yaml`, Config Model defaults | read at run time, see ADR 0052 and `cmd/dashboard/AGENTS.md` |
 | Which repositories, and what the dot does on each | `repos.yaml` (copy `repos.example.yaml`) | source of truth, see ADR 0022 and `internal/repos/AGENTS.md` |
 | Autonomy ceiling at publishing steps | `bin/publish-gate`, `docs/autonomy.md` | optional `autonomy` input, empty stays legacy |
-| Classify a work item (level 1, 2, 3) | `workflows/_classify-item.yaml`, `docs/classification.md` | hidden, posts nothing |
-| Work source adapters | `internal/sources`, `docs/sources.md` | advisory: `extensions/advisory/bin/advisories`; jira: `extensions/jira/bin/jira-poll`; sentry: `extensions/sentry/bin/sentry-poll` |
+| Classify a work item (level 1, 2, 3) | `classify-item` in the pack, `docs/classification.md` | hidden, posts nothing |
+| Work source adapters | `internal/sources`, `docs/sources.md` | the `advisory`, `jira` and `sentry` extensions ship in a private pack |
 | Run the workflows as a (private) pack | `bin/pack`, `docs/pack.md` | `DOTS_PACK`, `~/.config/dots/pack.env`, `settings.pack`; ADR 0055 |
 | Start a workflow from a conversation or an item | `bin/run`, `agent/skills/awf-run/SKILL.md` | the same POST as `bin/tend` and the dashboard buttons |
 | A GitHub token per organization, or acting as a person | `bin/gh-token`, `bin/gh-mode`, `bin/gh-tokens`, `bin/shim/gh`, `cmd/dashboard/ghtokens.go` | map or encrypted files, `DOTS_GH_MODE`; ADR 0056, 0057, 0059 |

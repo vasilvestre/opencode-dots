@@ -24,7 +24,7 @@ write goes through one gate that knows how much autonomy the repository has been
 
 | Area | What you get | Read |
 | --- | --- | --- |
-| Workflows | `review-pr`, `reply-pr`, `fix-issue`, `fix-ci`, `tend-repo`, and helpers; each is a state machine you can read | [workflows](docs/workflows.md) |
+| Workflows | Fixed state machines you can read; the engine ships two examples, your pack holds the rest | [workflows](docs/workflows.md), [packs](docs/pack.md) |
 | Autonomy | One ceiling per repository: `observe` (a dry run), `propose` (held for a person), `act` (comments and pull requests), `auto` (merges its own) | [autonomy](docs/autonomy.md) |
 | Safety | A publish gate, an emergency stop, a circuit breaker, a daily spend cap, a patch guard and container tests for untrusted code | [pause](docs/pause.md), [breaker](docs/breaker.md), [budget](docs/budget.md), [runner](docs/runner.md) |
 | Trust | `open`, `client`, `private`, `strict`: Europe and zero-retention models from `client` up, hosted models for `private` and `strict` | [ADR 0032](ADR/0032-trust-levels-per-repository.md), [ADR 0050](ADR/0050-trust-needs-europe-and-zero-retention.md) |
@@ -77,10 +77,11 @@ bin/dots-units install --role workstation --prune
 bin/dots-units status                   # what is missing, off, extra or obsolete
 ```
 
-The engine keeps the basic workflows in `workflows/`: `review-pr`, `reply-pr`, `fix-issue`, `fix-ci`,
-`tend-repo`, `ask-pr`, `publish-held`, `file-upstream`, `squash-pr` and their hidden helpers. The specialised
-workflows (`rebase-pr`, `fix-advisory`, `mail-recap`, `team-turn`, `research-turn`, `propose-links`) live in
-private packs; without one, those workflows are absent.
+The engine ships examples, not the work: `workflows/` holds `ask-pr` and `squash-pr`, `extensions/` holds
+`weekly`. The workflows that review, fix, reply and tend (`review-pr`, `reply-pr`, `fix-issue`, `fix-ci`,
+`tend-repo`, `publish-held`, `file-upstream`, `rebase-pr`, the team turns) and the integrations (`jira`,
+`sentry`, `advisory`, `mail`) live in private packs. That is where the value is: each team keeps its own tuned
+copy and updates the engine without a merge. Without a pack, the dot runs only the examples.
 
 **Add a private pack** (workflows, prompts and optionally extensions, versioned and checksummed):
 
@@ -90,12 +91,12 @@ bin/pack install example-org/dots-pack@1.2.0    # gh download with your token, c
 #   ~/.config/dots/pack.env
 #   DOTS_PACK=example-org
 #   DOTS_PACK_SRC=example-org/dots-pack@1.2.0
-bin/pack path fix-advisory                      # example-org/fix-advisory, or local/... when unset
+bin/pack path review-pr                         # example-org/review-pr, or local/... when unset
 awf validate --dir workflows                    # engine workflows; installed packs: awf validate --pack NAME
 ```
 
-The engine ships four public extension examples (`jira`, `sentry`, `advisory`, `weekly`) in
-`extensions/README.md`. A private extension installs from its own private release:
+The engine ships one extension example, `weekly` (`extensions/README.md`). An extension ships inside a pack,
+or alone from its own private release:
 
 ```bash
 bin/ext install example-org/jira-dot@1.0.0      # into ~/.local/share/dots/ext/<name>

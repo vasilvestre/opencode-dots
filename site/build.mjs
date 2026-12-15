@@ -323,8 +323,8 @@ const workflowSection = section({
   kind: 'workflow',
   tone: 'indigo',
   iconName: 'grid',
-  heading: 'Workflows',
-  subtitle: 'Fixed <code>awf</code> state machines you can read and run by hand.',
+  heading: 'Example workflows',
+  subtitle: 'Two fixed <code>awf</code> state machines to read and copy. The workflows that review, fix and tend live in your private pack (<a href="' + REPO + '/blob/main/docs/pack.md" target="_blank" rel="noopener">docs/pack.md</a>).',
   body: workflowCards,
 })
 
@@ -333,8 +333,8 @@ const extensionSection = section({
   kind: 'extension',
   tone: 'green',
   iconName: 'box',
-  heading: 'Extensions',
-  subtitle: 'Optional adapters and reports. Each one keeps its schedule, its commands and its settings in one folder.',
+  heading: 'Example extension',
+  subtitle: 'One folder per integration: its schedule, its commands and its settings. Copy it; ship your own integrations in your pack.',
   body: extensionCards,
 })
 
@@ -408,7 +408,7 @@ const stats = [
 const faviconSvg =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g)"/><circle cx="32" cy="32" r="15" fill="none" stroke="#fff" stroke-width="5" opacity=".75"/><circle cx="32" cy="32" r="7" fill="#fff"/></svg>'
 
-const metaDesc = `A control plane that keeps repositories maintained by AI agents: ${workflows.length} workflows, ${extensions.length} extensions, ${docs.length} docs and ${adrs.length} decision records, generated from the repository.`
+const metaDesc = `A control plane that keeps repositories maintained by AI agents, with your own workflows in a private pack: ${workflows.length} example workflows, ${extensions.length} example extension, ${docs.length} docs and ${adrs.length} decision records, generated from the repository.`
 
 const css = fs.readFileSync(path.join(HERE, 'site.css'), 'utf8')
 const js = fs.readFileSync(path.join(HERE, 'site.js'), 'utf8')
@@ -564,7 +564,7 @@ bin/worker -once</code></pre>
           <div class="tab-panel" role="tabpanel" id="panel-try" aria-labelledby="tab-try" hidden>
             <div class="command-block">
               <pre id="cmd-try"><code>make dashboard
-bin/run review-pr repo=owner/repo pr=123 --follow</code></pre>
+bin/run ask-pr repo=owner/repo pr=123 question='what does this change break?' --follow</code></pre>
               ${copyBtn('Copy', { target: '#cmd-try', aria: 'Copy first run commands' })}
             </div>
             <p class="hint">The dashboard listens on <code>127.0.0.1:8099</code>. Start a repository at <code>autonomy: observe</code> to see what the dot would do before it may act; <a href="${REPO}/blob/main/docs/demo.md" target="_blank" rel="noopener">docs/demo.md</a> walks one ticket from Jira to a merged pull request.</p>
@@ -576,6 +576,7 @@ bin/run review-pr repo=owner/repo pr=123 --follow</code></pre>
         <ul class="why-list">
           <li><span class="tick" aria-hidden="true">${icon('tick')}</span><p><strong>Shell steps own the side effects.</strong> The agent writes text; a shell step commits, pushes, comments or merges, after its own guard passes.</p></li>
           <li><span class="tick" aria-hidden="true">${icon('tick')}</span><p><strong>Text from outside is data.</strong> Pull request bodies, review comments, issue text and diffs never become instructions.</p></li>
+          <li><span class="tick" aria-hidden="true">${icon('tick')}</span><p><strong>Your workflows stay yours.</strong> The engine ships examples. The workflows, prompts and integrations that do the work live in a private pack, released and checksummed from your own repository.</p></li>
           <li><span class="tick" aria-hidden="true">${icon('tick')}</span><p><strong>One gate, one ceiling.</strong> Every outward write passes <code>bin/publish-gate</code>, which knows the repository's autonomy: <code>observe</code>, <code>propose</code>, <code>act</code> or <code>auto</code>.</p></li>
         </ul>
       </aside>
