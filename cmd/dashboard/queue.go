@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -56,7 +57,13 @@ func (d *dash) queueRun(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "inputs are required"})
 		return
 	}
-	j, err := d.queue.Enqueue(parts[0], parts[1], in.Inputs)
+	inputs := in.Inputs
+	assignees, err := d.resolveAssignment(inputs)
+	if err != nil {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		return
+	}
+	j, err := d.queue.Enqueue(parts[0], parts[1], inputs, assignees...)
 	if err != nil {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
@@ -65,17 +72,80 @@ func (d *dash) queueRun(w http.ResponseWriter, r *http.Request) {
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"body": map[string]string{"execution_id": j.ID}})
 }
 
-// queueCancel is DELETE /queue/api/executions/{id}: 204 whether or not the job is known, as awf does.
-func (d *dash) queueCancel(w http.ResponseWriter, r *http.Request) {
+// resolveAssignment reads a `for` input, or the repository's logins from repos.yaml, and
+// lowers the job's autonomy input to the tightest ceiling of those logins. It removes `for`
+// from inputs: the workflow must never see it.
+func (d *dash) resolveAssignment(inputs map[string]any) ([]string, error) {
+	explicit := ""
+	if v, ok := inputs["for"]; ok {
+		delete(inputs, "for")
+		s, _ := v.(string)
+		explicit = strings.TrimSpace(s)
+		if !repos.ValidLogin(explicit) {
+			return nil, errors.New("for must be a GitHub login")
+		}
+	}
+	var assignees []string
+	if explicit != "" {
+		assignees = []string{explicit}
+	} else if repo, _ := inputs["repo"].(string); repo != "" {
+		list, err := repos.AssignedLogins(filepath.Join(d.root, "repos.yaml"), repo)
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		assignees = list
+	}
+	if len(assignees) > 0 && d.wtokens != nil {
+		ceiling := ""
+		for _, login := range assignees {
+			ceiling = workertokens.ClampAutonomy(ceiling, d.wtokens.Ceiling(login))
+		}
+		if ceiling != "" {
+			current, _ := inputs["autonomy"].(string)
+			inputs["autonomy"] = workertokens.ClampAutonomy(current, ceiling)
+		}
+	}
+	return assignees, nil
+}
+
+// queueAssignees tells bin/run whether a repository's manual run belongs in the queue: the
+// logins whose workers may claim it, from repos.yaml.
+func (d *dash) queueAssignees(w http.ResponseWriter, r *http.Request) {
+	logins, err := repos.AssignedLogins(filepath.Join(d.root, "repos.yaml"), r.URL.Query().Get("repo"))
+	if err != nil && !os.IsNotExist(err) {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		return
+	}
+	if logins == nil {
+		logins = []string{}
+	}
+	writeJSON(w, map[string]any{"assignees": logins})
+}
+
+// queueExecution is GET or DELETE /queue/api/executions/{id}: GET answers like awf, so
+// bin/run --follow can watch a queued job; DELETE is 204 whether or not the job is known.
+func (d *dash) queueExecution(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/queue/api/executions/")
-	if r.Method != http.MethodDelete || id == "" {
+	if id == "" {
 		http.NotFound(w, r)
 		return
 	}
-	if j, ok := d.queue.Cancel(id); ok {
-		d.publish(j, "cancelled", j.By, "cancelled")
+	switch r.Method {
+	case http.MethodGet:
+		j, ok := d.queuedJob(id)
+		if !ok {
+			writeJSONStatus(w, http.StatusNotFound, map[string]string{"error": "no such job"})
+			return
+		}
+		writeJSON(w, map[string]any{"body": map[string]any{"execution_id": j.ID, "workflow_name": j.Workflow, "status": awfStatus(j.State), "target": jobTarget(j), "worker": j.By}})
+	case http.MethodDelete:
+		if j, ok := d.queue.Cancel(id); ok {
+			d.publish(j, "cancelled", j.By, "cancelled")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.NotFound(w, r)
 	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // queueList is the owner's view of every job.
@@ -169,7 +239,7 @@ func (d *dash) jobsPending(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.polling.note(workerName(t, r), workerAgents(r))
-	writeJSON(w, map[string]any{"jobs": d.queue.Pending(repos, workerAgents(r)...)})
+	writeJSON(w, map[string]any{"jobs": d.queue.PendingFor(t.Login, repos, workerAgents(r)...)})
 }
 
 func (d *dash) jobClaim(w http.ResponseWriter, r *http.Request) {
@@ -177,7 +247,7 @@ func (d *dash) jobClaim(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j, err := d.queue.Claim(r.PathValue("id"), workerName(t, r), repos, workerAgents(r)...)
+	j, err := d.queue.ClaimAs(r.PathValue("id"), workerName(t, r), t.Login, repos, workerAgents(r)...)
 	if err != nil {
 		jobError(w, err)
 		return
@@ -191,7 +261,7 @@ func (d *dash) jobHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	j, err := d.queue.Claim(r.PathValue("id"), workerName(t, r), repos, workerAgents(r)...)
+	j, err := d.queue.ClaimAs(r.PathValue("id"), workerName(t, r), t.Login, repos, workerAgents(r)...)
 	if err != nil {
 		jobError(w, err)
 		return
@@ -250,7 +320,7 @@ func jobError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, jobs.ErrNotFound):
 		code = http.StatusNotFound
-	case errors.Is(err, jobs.ErrTaken), errors.Is(err, jobs.ErrNotYours):
+	case errors.Is(err, jobs.ErrTaken), errors.Is(err, jobs.ErrNotYours), errors.Is(err, jobs.ErrAssignee):
 		code = http.StatusConflict
 	case errors.Is(err, jobs.ErrForbidden), errors.Is(err, jobs.ErrAgent):
 		code = http.StatusForbidden

@@ -65,19 +65,39 @@ export function mountHealth(el) {
   // last read it. A job that needs an agent no worker runs waits until it expires.
   async function loadQueueWorkers() {
     let list = [];
+    let jobs = [];
     try { list = (await getJSON("/api/queue/workers")).workers || []; } catch { return; }
-    if (!list.length) return;
-    mount(queueEl, h("div", { class: "card" },
-      h("div", { class: "card-head" }, h("h3", {}, t("health.queue_workers")),
-        h("span", { class: "badge ok" }, `${list.length}`)),
-      h("p", { class: "muted" }, t("health.queue_workers_hint")),
-      h("div", { class: "list" }, list.map((w) =>
-        h("div", { class: "item row between" },
-          h("div", {}, h("span", { class: "mono" }, w.name), " ",
-            (w.agents || []).length
-              ? (w.agents).map((a) => h("span", { class: "badge", style: { marginRight: "4px" } }, a))
-              : h("span", { class: "muted" }, t("health.queue_agents_unknown"))),
-          h("div", { class: "muted" }, t("health.queue_last_read", [ago(w.seen)])))))));
+    try { jobs = (await getJSON("/api/queue")).jobs || []; } catch { /* the jobs card is optional */ }
+    const active = jobs.filter((j) => j.state === "pending" || j.state === "taken");
+    const cards = [];
+    if (list.length) {
+      cards.push(h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h3", {}, t("health.queue_workers")),
+          h("span", { class: "badge ok" }, `${list.length}`)),
+        h("p", { class: "muted" }, t("health.queue_workers_hint")),
+        h("div", { class: "list" }, list.map((w) =>
+          h("div", { class: "item row between" },
+            h("div", {}, h("span", { class: "mono" }, w.name), " ",
+              (w.agents || []).length
+                ? (w.agents).map((a) => h("span", { class: "badge", style: { marginRight: "4px" } }, a))
+                : h("span", { class: "muted" }, t("health.queue_agents_unknown"))),
+            h("div", { class: "muted" }, t("health.queue_last_read", [ago(w.seen)])))))));
+    }
+    if (active.length) {
+      cards.push(h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h3", {}, t("health.queue_jobs")),
+          h("span", { class: "badge ok" }, `${active.length}`)),
+        h("div", { class: "list" }, active.map((j) => {
+          const who = j.assignee || (j.assignees || []).join(", ");
+          return h("div", { class: "item row between" },
+            h("div", {},
+              h("span", { class: "mono" }, j.repo), " ",
+              h("span", { class: "badge" }, j.workflow)),
+            h("div", { class: "muted" },
+              who ? t("health.queue_assignee", [who]) : t("health.queue_unassigned")));
+        }))));
+    }
+    if (cards.length) mount(queueEl, cards);
   }
 
   // A claim is a veto: the dot does not push to a branch a person holds (ADR 0026).

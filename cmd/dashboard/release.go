@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	"gopkg.in/yaml.v3"
+
+	"opencode-dots/internal/repos"
 )
 
 // A click on Release files an approval: it starts the publish-held workflow
@@ -22,7 +24,9 @@ import (
 //
 // Besides `id`, a file-issue record also passes `repo` (the repository it came
 // from) and `upstream` (that repository's upstream list), found from the record
-// and awf-gh.yaml (upstreamOf). Every other action passes `id` only.
+// and awf-gh.yaml (upstreamOf). Every other action passes the repository of the
+// record's `ref` when it names one, so the queue can assign the release to that
+// repository's assignee.
 
 var releaseMu sync.Mutex
 
@@ -63,10 +67,16 @@ func (d *dash) autonomyRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		ID string `json:"id"`
+		ID  string `json:"id"`
+		For string `json:"for"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil || !autonomyNameRE.MatchString(in.ID) {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "id must be the file name of a held record"})
+		return
+	}
+	in.For = strings.TrimSpace(in.For)
+	if in.For != "" && !repos.ValidLogin(in.For) {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "for must be a GitHub login"})
 		return
 	}
 	auditTarget(r, in.ID)
@@ -82,16 +92,23 @@ func (d *dash) autonomyRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	inputs := map[string]string{"id": in.ID}
 	if text, ok := readCapped(filepath.Join(d.state, "held", in.ID), autonomyNoteCap); ok {
-		if it, ok := parseGateFile(in.ID, "held", text); ok && it.Action == "file-issue" {
-			// The workflow repeats the checks of file-upstream, which needs the
-			// repository the record came from and that repository's upstream list.
-			repo, list := d.upstreamOf(text, it.Target)
-			if repo == "" || list == "" {
-				writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "cannot tell which repository this file-issue record belongs to, or its upstream list is not in awf-gh.yaml; run publish-held with repo and upstream"})
-				return
+		if it, ok := parseGateFile(in.ID, "held", text); ok {
+			if it.Action == "file-issue" {
+				// The workflow repeats the checks of file-upstream, which needs the
+				// repository the record came from and that repository's upstream list.
+				repo, list := d.upstreamOf(text, it.Target)
+				if repo == "" || list == "" {
+					writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "cannot tell which repository this file-issue record belongs to, or its upstream list is not in awf-gh.yaml; run publish-held with repo and upstream"})
+					return
+				}
+				inputs["repo"], inputs["upstream"] = repo, list
+			} else if repo, _, _ := strings.Cut(it.Ref, "#"); repoNameRE.MatchString(repo) {
+				inputs["repo"] = repo
 			}
-			inputs["repo"], inputs["upstream"] = repo, list
 		}
+	}
+	if in.For != "" {
+		inputs["for"] = in.For
 	}
 	id, err := d.startRun("publish-held", inputs)
 	if err != nil {

@@ -41,6 +41,7 @@ var (
 	ErrPaused    = errors.New("jobs: this repository is stopped (an emergency stop)")
 	ErrAgent     = errors.New("jobs: this worker does not run the agent the job needs")
 	ErrNotYours  = errors.New("jobs: this job is held by another worker")
+	ErrAssignee  = errors.New("jobs: this job is assigned to another login")
 )
 
 // MaxAttempts is how many times a job is handed out before the queue gives up on it (ADR 0064): a
@@ -49,19 +50,21 @@ const MaxAttempts = 3
 
 // Job is one run to do.
 type Job struct {
-	ID       string         `json:"id"`
-	Repo     string         `json:"repo"` // lower-cased owner/name, from the run's `repo` input
-	Scope    string         `json:"scope"`
-	Workflow string         `json:"workflow"`
-	Inputs   map[string]any `json:"inputs"`
-	Created  time.Time      `json:"created"`
-	State    State          `json:"state"`
-	Attempts int            `json:"attempts,omitempty"` // how many times it was claimed
-	By       string         `json:"by,omitempty"`
-	Lease    time.Time      `json:"lease,omitzero"` // a taken job whose lease has passed is claimable again
-	Finished time.Time      `json:"finished,omitzero"`
-	Note     string         `json:"note,omitempty"`
-	Cost     float64        `json:"cost_usd,omitempty"` // what the run spent, reported by the worker
+	ID        string         `json:"id"`
+	Repo      string         `json:"repo"` // lower-cased owner/name, from the run's `repo` input
+	Scope     string         `json:"scope"`
+	Workflow  string         `json:"workflow"`
+	Inputs    map[string]any `json:"inputs"`
+	Created   time.Time      `json:"created"`
+	State     State          `json:"state"`
+	Attempts  int            `json:"attempts,omitempty"` // how many times it was claimed
+	By        string         `json:"by,omitempty"`
+	Assignee  string         `json:"assignee,omitempty"`  // login whose worker may claim; empty: any listed worker
+	Assignees []string       `json:"assignees,omitempty"` // when several logins may claim
+	Lease     time.Time      `json:"lease,omitzero"`      // a taken job whose lease has passed is claimable again
+	Finished  time.Time      `json:"finished,omitzero"`
+	Note      string         `json:"note,omitempty"`
+	Cost      float64        `json:"cost_usd,omitempty"` // what the run spent, reported by the worker
 }
 
 // Queue holds the jobs, in memory and in a private file.
@@ -160,8 +163,9 @@ func (q *Queue) settle() {
 }
 
 // Enqueue stores a run. The repository comes from the `repo` input: a run without one cannot be
-// scoped to a worker, so it is refused.
-func (q *Queue) Enqueue(scope, workflow string, inputs map[string]any) (Job, error) {
+// scoped to a worker, so it is refused. assignees, when given, are the logins whose workers may
+// claim the job; none keeps the unassigned rule.
+func (q *Queue) Enqueue(scope, workflow string, inputs map[string]any, assignees ...string) (Job, error) {
 	repo, _ := inputs["repo"].(string)
 	repo = strings.ToLower(strings.TrimSpace(repo))
 	if !strings.Contains(repo, "/") || scope == "" || workflow == "" {
@@ -189,6 +193,16 @@ func (q *Queue) Enqueue(scope, workflow string, inputs map[string]any) (Job, err
 		}
 	}
 	j := &Job{ID: "job-" + hex.EncodeToString(raw), Repo: repo, Scope: scope, Workflow: workflow, Inputs: inputs, Created: q.Now(), State: Pending}
+	for _, login := range assignees {
+		login = strings.TrimSpace(login)
+		if login == "" || slices.ContainsFunc(j.Assignees, func(s string) bool { return strings.EqualFold(s, login) }) {
+			continue
+		}
+		j.Assignees = append(j.Assignees, login)
+	}
+	if len(j.Assignees) == 1 {
+		j.Assignee = j.Assignees[0]
+	}
 	q.jobs[j.ID] = j
 	q.save()
 	return *j, nil
@@ -231,15 +245,33 @@ func runnable(j *Job, agents []string) bool {
 	return len(agents) == 0 || needs(j) == "" || slices.Contains(agents, needs(j))
 }
 
+// assigned says whether login may claim j. No assignee allows every listed worker.
+func assigned(j *Job, login string) bool {
+	if j.Assignee == "" && len(j.Assignees) == 0 {
+		return true
+	}
+	matches := func(want string) bool { return strings.EqualFold(want, login) }
+	if j.Assignee != "" && matches(j.Assignee) {
+		return true
+	}
+	return slices.ContainsFunc(j.Assignees, matches)
+}
+
 // Pending lists the jobs a worker may claim now, oldest first, for the repositories it may serve
-// and the agents it runs (none given: every agent).
+// and the agents it runs (none given: every agent). It hides jobs assigned to another login.
 func (q *Queue) Pending(repos map[string]bool, agents ...string) []Job {
+	return q.PendingFor("", repos, agents...)
+}
+
+// PendingFor is Pending for one worker login: it also hides jobs assigned to
+// another login.
+func (q *Queue) PendingFor(login string, repos map[string]bool, agents ...string) []Job {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.settle()
 	var out []Job
 	for _, j := range q.jobs {
-		if repos[j.Repo] && q.claimable(j) && !q.paused(j.Repo) && runnable(j, agents) {
+		if repos[j.Repo] && q.claimable(j) && !q.paused(j.Repo) && runnable(j, agents) && assigned(j, login) {
 			out = append(out, *j)
 		}
 	}
@@ -253,6 +285,12 @@ func (q *Queue) Pending(repos map[string]bool, agents ...string) []Job {
 // the run: the worker must then stop it. A job handed out MaxAttempts times ends failed instead and
 // the claim that finds it so gets ErrTaken (ADR 0064).
 func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (Job, error) {
+	return q.ClaimAs(id, by, by, repos, agents...)
+}
+
+// ClaimAs is Claim for a worker token whose login is separate from the holder
+// name: a job assigned to another login answers ErrAssignee.
+func (q *Queue) ClaimAs(id, by, login string, repos map[string]bool, agents ...string) (Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.settle()
@@ -262,6 +300,9 @@ func (q *Queue) Claim(id, by string, repos map[string]bool, agents ...string) (J
 	}
 	if !repos[j.Repo] {
 		return Job{}, ErrForbidden
+	}
+	if !assigned(j, login) {
+		return Job{}, ErrAssignee
 	}
 	if j.By != by && !runnable(j, agents) {
 		return Job{}, ErrAgent // a holder renewing its claim has already shown it can run it

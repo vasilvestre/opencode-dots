@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Start one workflow through awf serve, so the run lands in its history and the
-# dashboard records it. The dashboard's buttons do the same call from the page;
-# this is that call for a conversation or a script.
+# Start one workflow through awf serve, or the dashboard's job queue when the
+# repository has an assignee or the run names for=<login>, so the run lands in
+# the history and the dashboard records it. The dashboard's buttons do the same
+# call from the page; this is that call for a conversation or a script.
 #
 #   bin/run WORKFLOW [key=value ...] [--follow]
 #   bin/run review-pr repo=owner/repo pr=123 --follow
@@ -11,6 +12,7 @@
 # A pull request workflow needs the head commit: pass `pr` and `sha` is filled
 # from GitHub. With --here, repo, pr and sha come from the open pull request of
 # the current branch. Other inputs take the workflow's own defaults.
+# DOTS_DASHBOARD_URL changes where the queue is looked up (default http://127.0.0.1:8099).
 set -euo pipefail
 start_dir=$PWD   # --here reads the caller's checkout, before the cd below
 cd "$(dirname "$0")/.."
@@ -39,7 +41,7 @@ for pair in "${args[@]:1}"; do
   key=${pair%%=*}
   given="$given$key "
   case "$key" in
-    repo|pr|issue|sha|ticket|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|self_review|upstream|advisory|provider|channel|role|item|why|theory|frame) ;;
+    repo|pr|issue|sha|ticket|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|self_review|upstream|advisory|provider|channel|role|item|why|theory|frame|for) ;;
     *) echo "run: unknown input: $key (see docs/workflows.md)" >&2; exit 2 ;;
   esac
   # An agent that reads a workflow's documentation can mistake prose for an input and post it.
@@ -61,6 +63,8 @@ for pair in "${args[@]:1}"; do
       || { echo "run: sha must be a commit id, got '$value'" >&2; exit 2; } ;;
     self_review) [[ $value =~ ^(on|off)?$ ]] \
       || { echo "run: self_review must be on or off, got '$value'" >&2; exit 2; } ;;
+    for) [[ $value =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]] \
+      || { echo "run: for must be a GitHub login, got '$value'" >&2; exit 2; } ;;
   esac
   inputs=$(printf '%s' "$inputs" | jq -c --arg k "$key" --arg v "${pair#*=}" '. + {($k): $v}')
 done
@@ -79,7 +83,7 @@ if [ "$wf" = fix-issue ] && [ "$(printf '%s' "$inputs" | jq -r 'has("self_review
   inputs=$(printf '%s' "$inputs" | jq -c '. + {self_review:"on"}')
 fi
 
-api=${AWF_URL:-http://127.0.0.1:2511}
+awf_api=${AWF_URL:-http://127.0.0.1:2511}
 
 # gh must reach GitHub to read the head commit. .env carries the token the
 # compose services already use (same block as bin/tend).
@@ -166,10 +170,26 @@ if [ -f tend.list ]; then
   done
 fi
 
+# A repository with an assignee, or an explicit for=<login>, belongs in the job queue so the
+# coordinator applies the assignment; everything else goes straight to awf serve.
+dashboard=${DOTS_DASHBOARD_URL:-http://127.0.0.1:8099}
+send_api=$awf_api
+for_login=$(printf '%s' "$inputs" | jq -r '.for // ""')
+if [ -n "$for_login" ]; then
+  send_api="$dashboard/queue"
+else
+  repo=$(printf '%s' "$inputs" | jq -r '.repo // ""')
+  if [ -n "$repo" ]; then
+    assigned=$(curl -sf -m 2 --get --data-urlencode "repo=$repo" "$dashboard/api/queue/assignees" 2>/dev/null \
+      | jq -r '.assignees // [] | length' 2>/dev/null || echo 0)
+    [ "${assigned:-0}" -gt 0 ] && send_api="$dashboard/queue"
+  fi
+fi
+
 body=$(jq -nc --argjson in "$inputs" '{inputs: $in}')
 # awf is the authority on where a workflow lives: a local one sits under global, an installed
 # pack under the pack's scope. Asking it also names an unknown workflow before spending a run.
-scope=$(curl -sf "$api/api/workflows" | jq -r --arg w "$wf" '[.body.workflows[]? | select(.name == $w)][0].scope // empty' 2>/dev/null || true)
+scope=$(curl -sf "$awf_api/api/workflows" | jq -r --arg w "$wf" '[.body.workflows[]? | select(.name == $w)][0].scope // empty' 2>/dev/null || true)
 # awf serve runs a pack workflow but does not list it: on v0.13.1 a pack run completed while the
 # list held the global workflows only. A pack also repeats the global names, so the list alone would
 # answer `global` for `review-pr` and the tuned copy would never run. `bin/pack path` says which
@@ -183,19 +203,23 @@ case $packpath in
     [ -f "$packs/$pack/workflows/${wf#_}.yaml" ] && scope=$pack
     ;;
 esac
-[ -n "$scope" ] || { echo "run: awf does not list workflow $wf: is awf serve running (curl -s $api/api/workflows), or is it in the pack DOTS_PACK names?" >&2; exit 1; }
+[ -n "$scope" ] || { echo "run: awf does not list workflow $wf: is awf serve running (curl -s $awf_api/api/workflows), or is it in the pack DOTS_PACK names?" >&2; exit 1; }
 
-if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$api/api/workflows/$scope/$wf/run" \
+if ! resp=$(curl -s -w '\n%{http_code}' -X POST "$send_api/api/workflows/$scope/$wf/run" \
     -H 'Content-Type: application/json' -d "$body"); then
-  echo "run: cannot reach awf at $api: is awf serve running (systemctl --user status dots-awf, or make up)?" >&2
+  if [ "$send_api" = "$awf_api" ]; then
+    echo "run: cannot reach awf at $awf_api: is awf serve running (systemctl --user status dots-awf, or make up)?" >&2
+  else
+    echo "run: cannot reach the dashboard queue at $send_api: is the dashboard running and listening on its loopback?" >&2
+  fi
   exit 1
 fi
 code=${resp##*$'\n'}
 resp=${resp%$'\n'*}
 case "$code" in
   2??) ;;
-  *) echo "run: awf answered HTTP $code: $resp" >&2
-     echo "run: for 404 or 422, check the workflow's inputs: curl -s $api/api/workflows" >&2
+  *) echo "run: $send_api answered HTTP $code: $resp" >&2
+     echo "run: for 404 or 422, check the workflow's inputs: curl -s $awf_api/api/workflows" >&2
      exit 1 ;;
 esac
 id=$(printf '%s' "$resp" | jq -r '.body.execution_id // empty')
@@ -207,7 +231,7 @@ echo "$wf $id"
 deadline=$(( $(date +%s) + ${RUN_TIMEOUT:-3600} ))
 final=""
 while :; do
-  status=$(curl -sf "$api/api/executions/$id" | jq -r '.body.status // empty')
+  status=$(curl -sf "$send_api/api/executions/$id" | jq -r '.body.status // empty')
   case "$status" in
     completed) final=completed; break ;;
     running|pending) ;;

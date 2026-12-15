@@ -88,7 +88,12 @@ profiles:
 
 repos:
   # The same engine under two profiles (ADR 0035).
+  # A worker token's login names the job's assignee here: only workers with that
+  # login claim this repository's queued jobs. `assignee: ada` names one login,
+  # `assignees: [ada, bob]` names several; absent lets any worker whose token
+  # lists the repository claim it.
   your-org/personal-tool:
+    assignee: ada
     use: [personal]
   company-org/service:
     use: [company]
