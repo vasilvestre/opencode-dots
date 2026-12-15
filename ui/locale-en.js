@@ -463,7 +463,7 @@ export default {
   "repos.trust_hint": "how far this repository's code may travel (set in repos.yaml)",
   "repos.group_sources": "Work sources",
   "repos.source_github_on": "GitHub events feed: {0}. Set in the blocks above.",
-  "repos.source_github_off": "No GitHub event is followed: switch on Review, Reply or a fix above.",
+  "repos.source_github_off": "No GitHub event is followed: switch on Review, Reply, a fix or Showcase above.",
   "repos.source_active": "Active",
   "repos.source_inactive": "Inactive",
   "repos.source_jira_hint": "Jira project keys whose tickets become tasks of this repository; several projects can feed one repository (read only)",

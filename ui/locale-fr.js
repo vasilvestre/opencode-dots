@@ -463,7 +463,7 @@ export default {
   "repos.trust_hint": "jusqu'où le code de ce dépôt peut voyager (se règle dans repos.yaml)",
   "repos.group_sources": "Sources de travail",
   "repos.source_github_on": "Les événements GitHub alimentent : {0}. Réglé dans les blocs ci-dessus.",
-  "repos.source_github_off": "Aucun événement GitHub n'est suivi : activez Revue, Réponse ou Correction ci-dessus.",
+  "repos.source_github_off": "Aucun événement GitHub n'est suivi : activez Revue, Réponse, une correction ou Vitrine ci-dessus.",
   "repos.source_active": "Actif",
   "repos.source_inactive": "Inactif",
   "repos.source_jira_hint": "clés des projets Jira dont les tickets deviennent des tâches de ce dépôt ; plusieurs projets peuvent alimenter un même dépôt (lecture seule)",

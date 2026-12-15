@@ -389,10 +389,10 @@ export function mountRepos(el, arg) {
         h("span", { class: "badge warn" }, row.trust)) : null);
   }
 
-  // Where work comes from. GitHub is the watcher: its events feed the four switches above, so the
+  // Where work comes from. GitHub is the watcher: its events feed the switches above, so the
   // row summarises them. Jira, Sentry and the advisories each name what to poll.
   function sourcesCard(row) {
-    const github = ["review", "reply", "fix_issue", "fix_ci"].filter((k) => row.features[k]?.on).map(labelOf);
+    const github = ["review", "reply", "fix_issue", "fix_ci", "showcase"].filter((k) => row.features[k]?.on).map(labelOf);
     return h("div", { class: "card feat-group" },
       h("h3", { class: "muted" }, t("repos.group_sources")),
       h("div", { class: "feat-row on" },
