@@ -26,16 +26,22 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/repos ./cmd/repos 
 # test programs in GOTMPDIR, and some tests run scripts from TMPDIR: both must be executable, and /tmp
 # of the sandbox is not, /work is. The test command creates the directory: `mkdir -p /work/.gotmp`.
 FROM golang:1.24-bookworm AS dev
-RUN apt-get update && apt-get install -y --no-install-recommends jq \
+RUN apt-get update && apt-get install -y --no-install-recommends jq curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-# The push check (the sandbox block in repos.yaml) runs go vet, go test and
-# deslop in this image with no network, so the linter is installed here, where
-# the build still has one. Unpinned on purpose, as in CI: take the new lints.
-RUN GOBIN=/usr/local/bin go install github.com/vasilvestre/deslop-please-go/cmd/deslop-please@latest
-ENV GOFLAGS=-mod=mod GOPROXY=off GOCACHE=/work/.gocache GOTMPDIR=/work/.gotmp TMPDIR=/work/.gotmp CGO_ENABLED=0
+# The push check (the sandbox block in repos.yaml) runs go vet, go test,
+# golangci-lint and deslop in this image with no network, so the linters are
+# installed here, where the build still has one. golangci-lint is the release
+# binary, as CI installs it: v2.13.1 asks for Go 1.26 and this image carries
+# Go 1.24. It is pinned to the version of ci.yml; deslop is unpinned on
+# purpose, as in CI: take the new lints.
+RUN arch=$(dpkg --print-architecture) \
+ && curl -fsSL "https://github.com/golangci/golangci-lint/releases/download/v2.13.1/golangci-lint-2.13.1-linux-${arch}.tar.gz" \
+    | tar -xz -C /usr/local/bin --strip-components=1 "golangci-lint-2.13.1-linux-${arch}/golangci-lint" \
+ && GOBIN=/usr/local/bin go install github.com/vasilvestre/deslop-please-go/cmd/deslop-please@latest
+ENV GOFLAGS=-mod=mod GOPROXY=off GOCACHE=/work/.gocache GOTMPDIR=/work/.gotmp TMPDIR=/work/.gotmp GOLANGCI_LINT_CACHE=/work/.golangci-lint CGO_ENABLED=0
 
 FROM debian:stable-slim
 
