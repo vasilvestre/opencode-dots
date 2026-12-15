@@ -6,6 +6,7 @@ package models
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -235,15 +236,58 @@ func validateModel(value, pattern string) error {
 	return nil
 }
 
-// LoadCatalog asks the local opencode for its model IDs; any failure yields an empty list.
+// LoadCatalog asks the local opencode for its model IDs and their variants; any failure yields
+// an empty list. `opencode api GET /api/model` names every variant the model accepts, so the
+// Config view offers `provider/model#variant` beside the plain model; `opencode models` is the
+// plain fallback when the server does not answer.
 func LoadCatalog(ctx context.Context) []string {
 	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 	defer cancel()
+	if output, err := exec.CommandContext(ctx, "opencode", "api", "GET", "/api/model").Output(); err == nil {
+		if ids := parseCatalogJSON(output); len(ids) > 0 {
+			return ids
+		}
+	}
 	output, err := exec.CommandContext(ctx, "opencode", "models").Output()
 	if err != nil {
 		return []string{}
 	}
 	return parseCatalog(output)
+}
+
+// parseCatalogJSON reads the /api/model list: each model, then one entry per variant with the
+// `#variant` suffix idRE accepts.
+func parseCatalogJSON(data []byte) []string {
+	var body struct {
+		Data []struct {
+			ProviderID string `json:"providerID"`
+			ID         string `json:"id"`
+			Variants   []struct {
+				ID string `json:"id"`
+			} `json:"variants"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil {
+		return nil
+	}
+	models := []string{}
+	seen := map[string]bool{}
+	add := func(id string) {
+		if !idRE.MatchString(id) || seen[id] {
+			return
+		}
+		seen[id] = true
+		models = append(models, id)
+	}
+	for _, m := range body.Data {
+		base := m.ProviderID + "/" + m.ID
+		add(base)
+		for _, v := range m.Variants {
+			add(base + "#" + v.ID)
+		}
+	}
+	slices.Sort(models)
+	return models
 }
 
 func parseCatalog(data []byte) []string {

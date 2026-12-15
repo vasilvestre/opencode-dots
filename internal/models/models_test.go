@@ -106,6 +106,21 @@ func TestParseCatalogKeepsValidIDsOnce(t *testing.T) {
 	}
 }
 
+func TestParseCatalogJSONListsEachVariant(t *testing.T) {
+	got := parseCatalogJSON([]byte(`{"data":[
+		{"providerID":"b","id":"x","variants":[{"id":"high"},{"id":"fast"}]},
+		{"providerID":"a","id":"y"},
+		{"providerID":"a","id":"y","variants":[{"id":"high"}]},
+		{"providerID":"c","id":"z","variants":[{"id":"b ad"},{"id":"low"}]}
+	]}`))
+	if !slices.Equal(got, []string{"a/y", "a/y#high", "b/x", "b/x#fast", "b/x#high", "c/z", "c/z#low"}) {
+		t.Fatalf("catalog = %v", got)
+	}
+	if got := parseCatalogJSON([]byte("not json")); got != nil {
+		t.Fatalf("bad json gave %v", got)
+	}
+}
+
 // The workflows ask bin/model for their role and the preset it is assigned to: that is where the
 // assignment is written, so it must be the table's.
 func TestWorkflowsAskForTheRolesOfTheTable(t *testing.T) {
