@@ -52,7 +52,7 @@ check "--here refuses an answer that is not a pull request" test "$?" = 2
 contains "--here names what gh answered" "not a pull request number and a commit" "$out"
 
 # A typed input keeps its shape check.
-out=$("$root/bin/run" rebase-pr repo=akawaka/la-procure pr=hint: 2>&1)
+out=$("$root/bin/run" rebase-pr repo=example-org/example-repo pr=hint: 2>&1)
 check "a typed pr must be a number" test "$?" = 2
 contains "a typed pr names the value" "pr must be a number, got 'hint:'" "$out"
 

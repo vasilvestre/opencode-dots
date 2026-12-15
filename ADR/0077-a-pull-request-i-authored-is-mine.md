@@ -13,7 +13,7 @@ issue. It listed "allow every non-`main` branch of mine" as an alternative and
 rejected it.
 
 That proxy does not survive a normal workday. Branches are `feat/`, `chore/`,
-`fix/`. A review of `feat/bap-13-book-offers` wrote four findings, ran a fix
+`fix/`. A review of `feat/abc-13-book-offers` wrote four findings, ran a fix
 round, and threw the edits away as "Proposed fix, not pushed", because the branch
 carried no `fix/` prefix. `autonomy: act` did not help: autonomy is a ceiling on
 what a run may do, not a right to write to a branch.

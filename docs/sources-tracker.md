@@ -114,7 +114,7 @@ request link and any answer go back as a ticket comment (internal on Jira Servic
 `JIRA_LANGUAGE` (`auto` by default: the answer on the ticket follows the ticket's own language; `fr`, `en`, ...
 force one) reaches the agent through `source-note.md`; the pull request text stays English.
 The activity page finds that ticket for a pull request from its `Source: jira:KEY` line, else from the
-branch name (`feat/bap-11-...`) and the title (`BAP-13 : ...`): `bin/pr-states` records it, and the
+branch name (`feat/abc-11-...`) and the title (`ABC-13 : ...`): `bin/pr-states` records it, and the
 page draws the key beside the pull request with a button that starts `fix-issue` again, `issue` and
 `ticket` filled in.
 `JIRA_QUEUE=http://127.0.0.1:8099/queue` puts the run in the job queue (`docs/remote.md`) instead of this

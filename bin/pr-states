@@ -59,8 +59,8 @@ while read -r repo n; do
   # The ticket the run worked on: fix-issue writes `Source: jira:KEY` in the body it pushes, and
   # the activity page shows the key beside the pull request and starts fix-issue from it. The body
   # is not kept: bin/source-ref reads the one reference, and only a jira one is shown. A branch
-  # names the ticket (`feat/bap-11-...`, made by hand, lower case), and a hand written title does
-  # too (`BAP-13 : ...`), so both are read when the body names none. source is always written, empty
+  # names the ticket (`feat/abc-11-...`, made by hand, lower case), and a hand written title does
+  # too (`ABC-13 : ...`), so both are read when the body names none. source is always written, empty
   # when there is no ticket: its presence marks the record final.
   # One word the dashboard acts on: failing, pending, passing, or empty when no check ran.
   checks='([.statusCheckRollup[]? | if has("status") then {done: (.status == "COMPLETED"), bad: (.status == "COMPLETED" and .conclusion != "SUCCESS" and .conclusion != "NEUTRAL" and .conclusion != "SKIPPED"), ok: (.conclusion == "SUCCESS" or .conclusion == "NEUTRAL" or .conclusion == "SKIPPED")} else {done: (.state == "SUCCESS"), bad: (.state == "FAILURE" or .state == "ERROR"), ok: (.state == "SUCCESS")} end] as $c | if ($c | length) == 0 then "" elif any($c[]; .bad) then "failing" elif any($c[]; .done | not) then "pending" elif all($c[]; .ok) then "passing" else "" end)'

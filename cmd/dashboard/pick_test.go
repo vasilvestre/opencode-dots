@@ -27,7 +27,7 @@ esac
 	}
 	r.d.gh = gh
 	if err := os.WriteFile(filepath.Join(r.d.root, "repos.yaml"),
-		[]byte("version: 1\nrepos:\n  "+openRepo+":\n    jira: BAP\n"), 0o644); err != nil {
+		[]byte("version: 1\nrepos:\n  "+openRepo+":\n    jira: QRS\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -43,7 +43,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ref := range []string{"jira:BAP-11", "jira:BAP-13", "jira:SMSP-140"} {
+	for _, ref := range []string{"jira:QRS-11", "jira:QRS-13", "jira:XYZ-140"} {
 		_, _, err := st.RecordSourced(ctx, store.Sourced{ProjectID: project.ID, Ref: ref, Title: "T " + ref,
 			Payload: json.RawMessage(`{}`), SourceEvent: ref, Kind: "jira", ActorID: actor.ID})
 		if err != nil {
@@ -80,7 +80,7 @@ esac
 	for _, tk := range got.Targets[:2] {
 		seen[tk.Ref] = true
 	}
-	if !seen["BAP-11"] || !seen["BAP-13"] || seen["SMSP-140"] {
+	if !seen["QRS-11"] || !seen["QRS-13"] || seen["XYZ-140"] {
 		t.Fatalf("tickets = %+v", got.Targets[:2])
 	}
 	if got.Targets[2].Ref != "#12" || got.Targets[2].Num != 12 || got.Targets[2].Title != "Broken checkout" {

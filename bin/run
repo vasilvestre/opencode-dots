@@ -6,7 +6,7 @@
 #
 #   bin/run WORKFLOW [key=value ...] [--follow]
 #   bin/run review-pr repo=owner/repo pr=123 --follow
-#   bin/run fix-issue repo=owner/repo issue=BAP-17 --follow   # a tracker key fills ticket too
+#   bin/run fix-issue repo=owner/repo issue=ABC-17 --follow   # a tracker key fills ticket too
 #   bin/run review-pr --here          # repo, pr, sha from the current checkout
 #
 # A pull request workflow needs the head commit: pass `pr` and `sha` is filled
@@ -52,11 +52,11 @@ for pair in "${args[@]:1}"; do
     pr) [[ $value =~ ^[0-9]+$ ]] \
       || { echo "run: pr must be a number, got '$value'" >&2; exit 2; } ;;
     # A tracker key stands in for the issue number when a workflow reads the item from Jira or
-    # another tracker (`ticket`), so fix-issue accepts issue=BAP-17 as well as issue=17.
+    # another tracker (`ticket`), so fix-issue accepts issue=ABC-17 as well as issue=17.
     issue) [[ $value =~ ^[0-9]+$ || $value =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ ]] \
       || { echo "run: issue must be a number or a tracker key, got '$value'" >&2; exit 2; } ;;
     ticket) [[ $value =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ ]] \
-      || { echo "run: ticket must be a tracker key like BAP-17, got '$value'" >&2; exit 2; } ;;
+      || { echo "run: ticket must be a tracker key like ABC-17, got '$value'" >&2; exit 2; } ;;
     repo) [[ $value =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
       || { echo "run: repo must be owner/name, got '$value'" >&2; exit 2; } ;;
     sha) [[ $value =~ ^[0-9a-fA-F]{7,40}$ ]] \

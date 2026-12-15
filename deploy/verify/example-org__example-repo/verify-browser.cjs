@@ -18,7 +18,7 @@ async function main() {
   }
 
   const admin = {
-    email: process.env.SYLIUS_ADMIN_EMAIL || "admin@akawaka.fr",
+    email: process.env.SYLIUS_ADMIN_EMAIL || "admin@example.com",
     password: process.env.SYLIUS_ADMIN_PASSWORD || "admin",
   };
 

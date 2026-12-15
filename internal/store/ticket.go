@@ -10,7 +10,7 @@ type Ticket struct {
 	State string `json:"state"`
 }
 
-// Tickets lists the tickets of a tracker project (BAP for jira:BAP-11), the most recently updated
+// Tickets lists the tickets of a tracker project (ABC for jira:ABC-11), the most recently updated
 // first. A project nothing recorded yet returns an empty list, not an error.
 func (s *Store) Tickets(ctx context.Context, project string, limit int) ([]Ticket, error) {
 	if limit <= 0 || limit > 200 {

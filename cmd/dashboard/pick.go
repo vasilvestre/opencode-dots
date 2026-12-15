@@ -24,7 +24,7 @@ import (
 // pickTarget is one line of the list: a ticket key, an issue or a pull request.
 type pickTarget struct {
 	Kind  string `json:"kind"` // ticket, issue or pr
-	Ref   string `json:"ref"`  // BAP-11, #27
+	Ref   string `json:"ref"`  // ABC-11, #27
 	Num   int    `json:"num,omitempty"`
 	Title string `json:"title"`
 }

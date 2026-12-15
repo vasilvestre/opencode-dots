@@ -86,9 +86,11 @@ function yamlSummary(text) {
   return para.join(' ')
 }
 
+// Hidden helpers (`_name`) stay out of the public catalog: another workflow
+// calls them and the dashboard hides them by convention (ADR 0021).
 const workflows = fs
   .readdirSync(path.join(ROOT, 'workflows'))
-  .filter((f) => f.endsWith('.yaml'))
+  .filter((f) => f.endsWith('.yaml') && !f.startsWith('_'))
   .sort()
   .map((f) => {
     const name = f.replace(/\.yaml$/, '')
@@ -96,7 +98,6 @@ const workflows = fs
     return {
       file: f,
       name,
-      hidden: name.startsWith('_'),
       desc: plainMd(summary.split(/(?<=\.)\s+/).slice(0, 2).join(' ')),
       ...workflowMeta.get(name),
     }
@@ -226,12 +227,7 @@ const card = ({ kind, search, head, desc, foot, cls = '' }) => `<article class="
 const workflowCards = workflows
   .map((w) => {
     const href = `${REPO}/blob/main/workflows/${w.file}`
-    const pills = [
-      w.hidden ? '<span class="pill pill-warn">hidden helper</span>' : '',
-      w.agent === 'no' ? '<span class="pill pill-neutral">shell only</span>' : '',
-    ]
-      .filter(Boolean)
-      .join('')
+    const pills = w.agent === 'no' ? '<span class="pill pill-neutral">shell only</span>' : ''
     const head = `<h3 class="card-title"><a href="${href}" target="_blank" rel="noopener"><code>${esc(w.name)}</code></a></h3>${
       pills ? `<span class="card-tags">${pills}</span>` : ''
     }`
@@ -328,7 +324,7 @@ const workflowSection = section({
   tone: 'indigo',
   iconName: 'grid',
   heading: 'Workflows',
-  subtitle: 'Fixed <code>awf</code> state machines you can read and run by hand. Hidden helpers start with an underscore and are called by another workflow.',
+  subtitle: 'Fixed <code>awf</code> state machines you can read and run by hand.',
   body: workflowCards,
 })
 

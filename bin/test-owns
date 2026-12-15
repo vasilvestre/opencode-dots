@@ -19,8 +19,8 @@ meta() { # meta <file> <author> <head owner/name> <branch>
 }
 
 me=vasilvestre
-org=$(meta org "$me" akawaka/la-procure feat/book-offers)
-check "an organization's branch I authored is mine" bin/owns "$org" akawaka/la-procure "$me"
+org=$(meta org "$me" example-org/example-repo feat/book-offers)
+check "an organization's branch I authored is mine" bin/owns "$org" example-org/example-repo "$me"
 fork=$(meta fork "$me" "$me"/demo feat/x)
 check "my fork of an upstream repository is mine" bin/owns "$fork" acme/demo "$me"
 base=$(meta base "$me" acme/demo fix/7-20261208-1010)
@@ -49,7 +49,7 @@ case $out in *"author is somebody"*) echo "ok    the refusal names the author" ;
 # for the owner, and a login outside the list speaks for nobody.
 delegates=$me,dots-bot
 check "a delegate's branch is mine when the token is another account's" \
-  bin/owns "$org" akawaka/la-procure "$delegates"
+  bin/owns "$org" example-org/example-repo "$delegates"
 check "a delegate's fork is mine" bin/owns "$fork" acme/demo "$delegates"
 check "an author outside the delegate list is refused" \
   test "$(bin/owns "$stranger" acme/demo "$delegates" >/dev/null 2>&1; echo $?)" = 3

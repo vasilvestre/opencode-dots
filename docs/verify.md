@@ -55,7 +55,7 @@ and keeps the last report, a single one, in the pull request text.
   `fix.md`: nothing is run, and the report asks it to finish).
 - A `timeout` is not retried: it points at the machine or the script, not at the change.
 - A `skip` (no script) ends the loop at once.
-- Each round costs one agent run and one verification. On the La Procure stack that is about a minute of
+- Each round costs one agent run and one verification. On a shop stack that is about a minute of
   verification once the caches are warm, and a few cents of model time.
 - The classification is not redone: the loop re-enters at `route`, after it.
 - With `rounds: 1` there is no retry, and a failed report is only added to the pull request text.
@@ -70,7 +70,7 @@ where they are run in a container.
 
 A project that should not carry our tooling keeps the script here instead: set `command` to an absolute path, or one
 starting with `~`, and `bin/verify-run` reads that file from this machine rather than from the repository's HEAD.
-`akawaka/la-procure` does this, with `deploy/verify/akawaka__la-procure/verify`. Two things follow. The file is not
+`example-org/example-repo` does this, with `deploy/verify/example-org__example-repo/verify`. Two things follow. The file is not
 versioned with the project, so it changes with the dot, and a worker runs it only if the same path holds the same
 file. And the agent cannot edit it at all, which the HEAD rule gives for a script inside the tree.
 
@@ -79,7 +79,7 @@ A missing file is a `skip`, like a repository with no script.
 The export holds only tracked and unignored files: no `vendor/`, no built assets. A stack that must be installed
 therefore cannot live in it. `bin/verify-run` also exports `DOTS_VERIFY_SOURCE`, the checkout the run works on, which
 keeps its dependencies between rounds; a script whose app needs an install points its stack there and says so in its
-report. `akawaka/la-procure` runs `ddev` in that checkout, logs in to the admin with the fixture account, and
+report. `example-org/example-repo` runs `ddev` in that checkout, logs in to the admin with the fixture account, and
 screenshots each page it checks.
 
 The script is trusted code that you wrote. The tests and checks the agent adds are not: run them in a container.
