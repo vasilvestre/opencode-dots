@@ -84,7 +84,8 @@ The dashboard is on <http://127.0.0.1:8099>, awf on `127.0.0.1:2511`. Nothing bi
   entry) and [docs/team-ui.md](docs/team-ui.md) (the dashboard over SSH). The server is installed from
   `deploy/` ([ADR 0028](ADR/0028-deployment-is-code-in-two-layers.md)).
 - **A worker for a team's server:** put the token in `~/.config/dots/worker-token`, `DOTS_WORKER_URL` in
-  `~/.config/dots/worker.env`, then `bin/dots-units install --role workstation` (or `worker`).
+  `~/.config/dots/worker.env`, then `bin/dots-units install --role workstation` (or `worker`). The steps and
+  the checks are in [docs/join.md](docs/join.md).
 - **Where your projects live on the machine:** [docs/paths.md](docs/paths.md) (`~/.config/dots/paths`, the card
   on the Home page).
 

@@ -43,6 +43,7 @@ what is not.
 | --- | --- |
 | [remote.md](remote.md) | A server, the job queue, the Mercure hub, worker tokens and the one public entry |
 | [workers.md](workers.md) | The workers a server knows, and how they are listed |
+| [join.md](join.md) | A developer who joins a team's dot as a worker: what the owner gives, what to install, analysis first, and what the worker does not see |
 | [team-ui.md](team-ui.md) | The dashboard for developers over an SSH forward, without a VPN |
 | [dashboard-auth.md](dashboard-auth.md) | Sign-in with GitHub, and what a visitor may see |
 | [colleagues.md](colleagues.md) | What the dot looks like to a colleague on a shared repository |
