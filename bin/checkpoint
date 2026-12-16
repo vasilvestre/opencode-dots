@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Save and restore the worktree of a dots run at a shell boundary, so a relaunched run can continue
+# from the last completed stage instead of starting over (ADR 0080).
+#
+# A checkpoint is two things: a commit snapshot of the worktree held under a hidden ref in the
+# repository's own object store, and a plain key=value manifest at <dir>/checkpoint that only
+# shell steps write. The worktree is left untouched by save. Restore puts the snapshot back with
+# HEAD at the snapshot's base commit and the changes unstaged, as the run had left them.
+#
+# Usage:
+#   checkpoint save <dir> <stage>   snapshot <dir>/work and write <dir>/checkpoint
+#   checkpoint restore <dir>        reset <dir>/work to the snapshot in <dir>/checkpoint
+#   checkpoint stage <dir>          print "stage=<name>" when a checkpoint exists, nothing otherwise
+#   checkpoint clear <dir>          forget the checkpoint (the snapshot stays in the object store)
+set -euo pipefail
+
+cmd=${1:-}
+d=${2:-}
+fail() { echo "checkpoint: $*" >&2; exit 1; }
+[ -n "$cmd" ] && [ -n "$d" ] || fail "usage: checkpoint save <dir> <stage> | restore <dir> | stage <dir> | clear <dir>"
+man="$d/checkpoint"
+
+field() { sed -n "s/^$1=//p" "$man" | head -1; }
+
+ref_for() {
+  local id
+  id=$(printf '%s' "$(cd "$d" && pwd -P)" | sha1sum | cut -c1-12)
+  printf 'refs/dots/wip/%s' "$id"
+}
+
+case "$cmd" in
+  save)
+    stage=${3:-}
+    [ -n "$stage" ] || fail "save needs a stage name"
+    work="$d/work"
+    [ -e "$work/.git" ] || fail "no worktree at $work"
+    idx=$(mktemp)
+    rm -f "$idx"
+    trap 'rm -f "$idx"' EXIT
+    GIT_INDEX_FILE=$idx git -C "$work" read-tree HEAD
+    GIT_INDEX_FILE=$idx git -C "$work" add -A -- .
+    tree=$(GIT_INDEX_FILE=$idx git -C "$work" write-tree)
+    base=$(git -C "$work" rev-parse HEAD)
+    snap=$(printf 'dots checkpoint %s\n' "$(date -u +%FT%TZ)" |
+      GIT_AUTHOR_NAME=dots GIT_AUTHOR_EMAIL=dots@localhost \
+      GIT_COMMITTER_NAME=dots GIT_COMMITTER_EMAIL=dots@localhost \
+      git -C "$work" commit-tree "$tree" -p "$base")
+    git -C "$work" update-ref "$(ref_for)" "$snap"
+    tmp="$man.tmp.$$"
+    printf 'stage=%s\nbase=%s\nsnap=%s\nsaved=%s\n' "$stage" "$base" "$snap" "$(date -u +%FT%TZ)" > "$tmp"
+    mv "$tmp" "$man"
+    ;;
+  stage)
+    [ -s "$man" ] || exit 0
+    printf 'stage=%s\n' "$(field stage)"
+    ;;
+  restore)
+    [ -s "$man" ] || fail "no checkpoint in $d"
+    work="$d/work"
+    [ -e "$work/.git" ] || fail "no worktree at $work"
+    snap=$(field snap)
+    base=$(field base)
+    [ -n "$snap" ] && [ -n "$base" ] || fail "checkpoint at $d is incomplete"
+    git -C "$work" cat-file -e "$snap^{commit}" 2>/dev/null || fail "snapshot $snap is gone"
+    git -C "$work" checkout -q --detach "$base"
+    git -C "$work" reset -q --hard "$base"
+    git -C "$work" clean -fdq
+    git -C "$work" read-tree --reset -u "$snap"
+    git -C "$work" reset -q
+    ;;
+  clear)
+    rm -f "$man"
+    ;;
+  *)
+    fail "unknown command $cmd"
+    ;;
+esac

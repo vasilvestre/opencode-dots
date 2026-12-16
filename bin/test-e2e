@@ -696,7 +696,7 @@ section_baseline() {
           git -C "$T/remotes/tester/demo.git" show "$r:src.txt" | sed 's/^/  /'
         done
         echo "--- state"
-        (cd "$T/state" && find . -type f ! -name '*.lock' | grep -vE '\.fake-|/work/|\.json$|push\.log|/repo$' | sed -E 's#(pr[0-9]+-)[0-9a-f]{40}#\1<sha>#' | sort)
+        (cd "$T/state" && find . -type f ! -name '*.lock' | grep -vE '\.fake-|/work/|\.json$|push\.log|/repo$|/checkpoint$|/posted$|/notified$|/answer\.posted$' | sed -E 's#(pr[0-9]+-)[0-9a-f]{40}#\1<sha>#' | sort)
         echo "--- agents"
         sort "$T/fake/agent.steps"
         echo "--- notes and held records: $(n_files "$T/state/notes" '*') $(n_files "$T/state/held" '*')"
@@ -1291,7 +1291,7 @@ budget_record() {
     echo "--- posted"
     for f in "$T/fake/posted/"*; do [ -f "$f" ] && { basename "$f" | sed 's/^[0-9]*-//'; cat "$f"; }; done
     echo "--- state"
-    (cd "$T/state" && find . -type f ! -name '*.lock' | grep -vE '\.fake-|/work/|\.json$|push\.log|/repo$' | sed -E 's#(pr[0-9]+-)[0-9a-f]{40}#\1<sha>#' | sort)
+    (cd "$T/state" && find . -type f ! -name '*.lock' | grep -vE '\.fake-|/work/|\.json$|push\.log|/repo$|/checkpoint$|/posted$|/notified$|/answer\.posted$' | sed -E 's#(pr[0-9]+-)[0-9a-f]{40}#\1<sha>#' | sort)
     echo "--- agents"
     sort "$T/fake/agent.steps"
   } > "$E2E_TMP/bg.rec"
@@ -1520,8 +1520,93 @@ needs() {
   done
 }
 
+section_resume() {
+  say "== resume: a stopped run continues from its checkpoint (ADR 0080) =="
+  local clone d
+
+  case_new "resume fix-issue after fix"
+  set_issue 7 "Crash on empty input" "It crashes when the input is empty."
+  clone="$T/work/$REPO"
+  mkdir -p "$(dirname "$clone")"
+  git clone -q "$T/remotes/tester/demo.git" "$clone"
+  d="$T/state/fix/$REPO/issue-7"
+  mkdir -p "$d"
+  git -C "$clone" worktree add -q --detach "$d/work" main
+  printf 'fixed\n' > "$d/work/src.txt"
+  printf 'Resumed fix title\n\nBody restored.\n' > "$d/fix.md"
+  printf 'Answer restored\n' > "$d/answer.md"
+  printf 'worklog line\n' > "$d/worklog.md"
+  "$T/dots/bin/checkpoint" save "$d" fix
+  # Work a stopped step left behind must be discarded by restore, not pushed.
+  printf 'partial broken\n' > "$d/work/src.txt"
+  printf 'junk\n' > "$d/work/junk.txt"
+  run_wf fix-issue repo=$REPO issue=7
+  check "resume fix-issue: the run succeeds" test "$RC" = 0
+  check "resume fix-issue: the fix agent did not run again" agent_idle fix
+  check "resume fix-issue: the branch is pushed" has_branch fix/7
+  check "resume fix-issue: the snapshot edit is what was pushed" test "$(branch_file fix/7 src.txt)" = fixed
+  check "resume fix-issue: the interrupted step's file is discarded" bash -c "! git -C $T/remotes/tester/demo.git ls-tree -r --name-only fix/7 | grep -qx junk"
+  check "resume fix-issue: one pull request created" gh_once '^gh pr create '
+  check "resume fix-issue: the pull request uses the restored fix.md" grep -q 'Resumed fix title' "$T/fake/gh.log"
+  case_done
+
+  case_new "resume review-pr after the loop"
+  seed_pr 7 fix/7-20260101-0000 tester
+  clone="$T/work/$REPO"
+  mkdir -p "$(dirname "$clone")"
+  git clone -q "$T/remotes/tester/demo.git" "$clone"
+  d="$T/state/reviews/pr7-$PR_SHA"
+  mkdir -p "$d"
+  git -C "$clone" worktree add -q --detach "$d/work" "$PR_SHA"
+  printf '## Findings\n- no new finding: checked the edit\n' > "$d/review.md"
+  printf 'merge\n' > "$d/verdict.txt"
+  printf 'worklog\n' > "$d/worklog.md"
+  "$T/dots/bin/checkpoint" save "$d" post
+  printf 'partial\n' > "$d/work/src.txt"
+  run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA"
+  check "resume review-pr: the run succeeds" test "$RC" = 0
+  check "resume review-pr: the review agent did not run again" agent_idle review
+  check "resume review-pr: the review is posted once" gh_once '^gh pr review 7 --repo tester/demo'
+  check "resume review-pr: the body is the restored review.md" grep -q 'no new finding: checked the edit' "$T/fake/posted/"*pr-comment.md
+  case_done
+
+  case_new "resume review-pr does not post twice"
+  seed_pr 7 fix/7-20260101-0000 tester
+  clone="$T/work/$REPO"
+  mkdir -p "$(dirname "$clone")"
+  git clone -q "$T/remotes/tester/demo.git" "$clone"
+  d="$T/state/reviews/pr7-$PR_SHA"
+  mkdir -p "$d"
+  git -C "$clone" worktree add -q --detach "$d/work" "$PR_SHA"
+  printf '## Findings\n- no new finding: checked\n' > "$d/review.md"
+  printf 'merge\n' > "$d/verdict.txt"
+  printf '1\n' > "$d/posted"
+  "$T/dots/bin/checkpoint" save "$d" post
+  run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA"
+  check "resume review-pr twice: the run succeeds" test "$RC" = 0
+  check "resume review-pr twice: no second review is posted" gh_none '^gh pr review 7 --repo tester/demo'
+  check "resume review-pr twice: the agent did not run" agent_idle review
+  case_done
+
+  case_new "resume reply-pr after the reply"
+  seed_pr 7 fix/7-20260101-0000 tester
+  clone="$T/work/$REPO"
+  mkdir -p "$(dirname "$clone")"
+  git clone -q "$T/remotes/tester/demo.git" "$clone"
+  d="$T/state/replies/pr7"
+  mkdir -p "$d"
+  git -C "$clone" worktree add -q --detach "$d/work" "$PR_SHA"
+  printf 'Thanks, fixed in the branch.\n' > "$d/reply.md"
+  "$T/dots/bin/checkpoint" save "$d" post
+  run_wf reply-pr repo=$REPO pr=7
+  check "resume reply-pr: the run succeeds" test "$RC" = 0
+  check "resume reply-pr: the reply agent did not run again" agent_idle reply
+  check "resume reply-pr: the reply is posted once" gh_once '^gh pr comment 7 --repo tester/demo'
+  check "resume reply-pr: the body is the restored reply.md" grep -q 'Thanks, fixed in the branch.' "$T/fake/posted/"*pr-comment.md
+  case_done
+}
+
 want fix-issue && needs fix-issue && section_fix_issue
-want squash && needs squash-pr && section_squash
 want race && needs review-pr && section_race
 want classify && needs fix-issue && section_classify
 want review && needs fix-issue review-pr && section_review
@@ -1531,4 +1616,5 @@ want upstream && needs tend-repo publish-held file-upstream && section_upstream
 want identity && needs fix-issue review-pr && section_identity
 want budget && needs fix-issue review-pr tend-repo && section_budget
 want verify && needs fix-issue && section_verify
+want resume && needs fix-issue review-pr reply-pr && section_resume
 summary

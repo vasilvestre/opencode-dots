@@ -135,9 +135,10 @@ and the token in `~/.config/dots/worker-token` (or `DOTS_WORKER_TOKEN`), and doe
    gives the job back (`release`): it returns to `pending` and the next claim starts it again (ADR 0064).
 
 A claim is a lease of two minutes: a worker that vanishes gives the job back to the others. A job nobody
-takes within 24 hours expires, so a worker that comes back after days runs no stale work. A job claimed three
-times without finishing ends `failed` with the note "gave up after 3 attempts", whether the worker released it
-or its lease expired. A worker only sees the jobs of the repositories its token names. Each event is also
+takes within 24 hours expires, so a worker that comes back after days runs no stale work. A job whose lease
+expires three times without finishing ends `failed` with the note "gave up after 3 attempts"; a worker that
+releases its job on purpose does not spend an attempt (ADR 0079). A worker only sees the jobs of the
+repositories its token names. Each event is also
 published on the repository's private topic (`job`, `taken`, `finished`, `released`, `cancelled`) for whoever
 follows the hub.
 

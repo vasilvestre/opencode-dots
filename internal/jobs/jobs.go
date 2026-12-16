@@ -44,8 +44,9 @@ var (
 	ErrAssignee  = errors.New("jobs: this job is assigned to another login")
 )
 
-// MaxAttempts is how many times a job is handed out before the queue gives up on it (ADR 0064): a
-// release and an expired lease both count, so a job that itself kills its worker cannot loop.
+// MaxAttempts is how many expired leases a job may leave before the queue gives up on it (ADR 0064,
+// ADR 0079): a worker that stops releases its job politely and that does not count, so a reboot never
+// burns an attempt. A lease that runs out still counts, so a job that kills its worker cannot loop.
 const MaxAttempts = 3
 
 // Job is one run to do.
@@ -334,10 +335,12 @@ func (q *Queue) ClaimAs(id, by, login string, repos map[string]bool, agents ...s
 // costs a second run and not a lost job. Like Claim, it is refused for a repository the worker does
 // not serve, and the job's age restarts so the pending expiry does not count the run that was cut.
 // The price of the run that was cut is kept, so it still counts when the job ends later.
+// A polite release does not count as an attempt (ADR 0079): the claim incremented Attempts, so it
+// goes back down here. Release does not call settle first, because a long run whose lease expired
+// on its last allowed claim must still be able to give the job back instead of being failed.
 func (q *Queue) Release(id, by string, repos map[string]bool, cost ...float64) (Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.settle()
 	j, err := q.held(id, by, Taken)
 	if err != nil {
 		return Job{}, err
@@ -350,11 +353,8 @@ func (q *Queue) Release(id, by string, repos map[string]bool, cost ...float64) (
 			j.Cost += c
 		}
 	}
-	if j.Attempts >= MaxAttempts {
-		j.State, j.By, j.Lease, j.Finished = Failed, "", time.Time{}, q.Now()
-		j.Note = fmt.Sprintf("gave up after %d attempts", MaxAttempts)
-		q.save()
-		return *j, nil
+	if j.Attempts > 0 {
+		j.Attempts--
 	}
 	j.State, j.By, j.Lease, j.Note, j.Created = Pending, "", time.Time{}, "", q.Now()
 	q.save()
