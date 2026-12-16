@@ -74,12 +74,20 @@ opencode run --model ok/a hi >/dev/null 2>&1
 if ! grep -q -- "--standalone" "$STUB_LOG"; then echo "ok    no --standalone by default"; else echo "FAIL  --standalone added without being asked"; fail=1; fi
 : >"$STUB_LOG"
 DOTS_OPENCODE_STANDALONE=1 opencode run --model ok/a hi >/dev/null 2>&1
-if grep -q -- "--agent dots-worker --standalone" "$STUB_LOG"; then echo "ok    --standalone on a plain run"; else echo "FAIL  --standalone missing from a plain run"; cat "$STUB_LOG"; fail=1; fi
+if grep -q -- "--agent dots-worker --archived --standalone" "$STUB_LOG"; then echo "ok    --standalone on a plain run"; else echo "FAIL  --standalone missing from a plain run"; cat "$STUB_LOG"; fail=1; fi
 : >"$STUB_LOG"
 DOTS_OPENCODE_STANDALONE=1 opencode run hi >/dev/null 2>&1
 if grep -q -- "--standalone" "$STUB_LOG"; then echo "ok    --standalone on a run with no model"; else echo "FAIL  --standalone missing when there is no model argument"; fail=1; fi
 : >"$STUB_LOG"
 DOTS_OPENCODE_STANDALONE=1 DOTS_MODEL_FALLBACKS=ok/b opencode run --model quota/a hi >/dev/null 2>&1
 if [ "$(grep -c -- "--standalone" "$STUB_LOG")" = 2 ]; then echo "ok    --standalone on every fallback attempt"; else echo "FAIL  --standalone missing from a fallback attempt"; cat "$STUB_LOG"; fail=1; fi
+
+# Scripted sessions stay out of session lists: --archived by default, once when the caller asks.
+: >"$STUB_LOG"
+opencode run --model ok/a hi >/dev/null 2>&1
+if grep -q -- "--archived" "$STUB_LOG"; then echo "ok    --archived on a plain run"; else echo "FAIL  --archived missing from a plain run"; cat "$STUB_LOG"; fail=1; fi
+: >"$STUB_LOG"
+opencode run --archived --model ok/a hi >/dev/null 2>&1
+if [ "$(grep -o -- "--archived" "$STUB_LOG" | wc -l)" = 1 ]; then echo "ok    --archived not repeated"; else echo "FAIL  --archived repeated"; cat "$STUB_LOG"; fail=1; fi
 
 if [ "$fail" = 0 ]; then echo "shim test: all checks passed"; else echo "shim test: failures above" >&2; exit 1; fi

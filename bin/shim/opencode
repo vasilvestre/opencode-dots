@@ -3,6 +3,7 @@
 # runs the user's default one (an orchestrator that delegates and loops).
 # `opencode run` becomes `opencode run --agent dots-worker`, unless the step already
 # chose an agent with `options.agent` (awf 0.13 and later): a repeated flag is refused.
+# Each scripted run also gets `--archived` so its session stays out of session lists.
 #
 # Optional fallback (P3). With DOTS_MODEL_FALLBACKS="provider/model,provider/model" in the
 # environment, a run that fails because the model is out of quota or rate limited is run
@@ -36,8 +37,12 @@ if [ "${DOTS_OPENCODE_STANDALONE:-0}" = 1 ]; then private=(--standalone); fi
 for a in "$@"; do
   if [ "$a" = --standalone ]; then private=(); fi
 done
+archived_arg=(--archived)
+for a in "$@"; do
+  if [ "$a" = --archived ]; then archived_arg=(); fi
+done
 if [ -z "$fallbacks" ]; then
-  exec "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${private[@]+"${private[@]}"} "$@"
+  exec "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${archived_arg[@]+"${archived_arg[@]}"} ${private[@]+"${private[@]}"} "$@"
 fi
 
 # Find the model of this run: `--model X`, `-m X` or `--model=X`. With none, there is
@@ -52,7 +57,7 @@ for i in "${!args[@]}"; do
   esac
 done
 if [ "$idx" -lt 0 ] || [ "$idx" -ge "${#args[@]}" ]; then
-  exec "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${private[@]+"${private[@]}"} "$@"
+  exec "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${archived_arg[@]+"${archived_arg[@]}"} ${private[@]+"${private[@]}"} "$@"
 fi
 if [ "$kind" = joined ]; then first=${args[$idx]#--model=}; else first=${args[$idx]}; fi
 
@@ -71,7 +76,7 @@ for n in "${!models[@]}"; do
   if [ "$kind" = joined ]; then args[idx]="--model=${models[$n]}"; else args[idx]=${models[$n]}; fi
   # A failing opencode must not stop the script here: its status is read from PIPESTATUS.
   set +eo pipefail
-  "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${private[@]+"${private[@]}"} "${args[@]}" 2>"$err" | tee "$out"
+  "$real" run ${agent_arg[@]+"${agent_arg[@]}"} ${archived_arg[@]+"${archived_arg[@]}"} ${private[@]+"${private[@]}"} "${args[@]}" 2>"$err" | tee "$out"
   rc=${PIPESTATUS[0]}
   set -eo pipefail
   cat "$err" >&2

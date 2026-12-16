@@ -15,7 +15,7 @@ Environment=DOTS_HOME=%h/projects/perso/opencode-dots
 # The tower memory a role reads and writes belongs to one workspace; pin it to the checkout so
 # every turn and every role share one store, whatever its working directory.
 Environment=TOWER_WORKSPACE=%h/projects/perso/opencode-dots
-# Shim first on PATH: adds --agent dots-worker to every `opencode run`.
+# Shim first on PATH: adds --agent dots-worker and --archived to every `opencode run`.
 Environment=PATH=%h/projects/perso/opencode-dots/bin/shim:%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
 # The shared opencode server loads agents from the working directory.
 ExecStartPre=/bin/sh -c 'mkdir -p .opencode/agents && ln -sf ../../../agent/agents/dots-worker.md .opencode/agents/dots-worker.md'

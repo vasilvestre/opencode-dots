@@ -134,7 +134,8 @@ quota, an empty balance. `DOTS_MODEL_FALLBACKS` in `.env` lists the models to tr
 DOTS_MODEL_FALLBACKS=mistral/mistral-small-latest,opencode-go/<model>
 ```
 
-The shim `bin/shim/opencode`, which awf already uses for every `opencode run`, runs the same
+The shim `bin/shim/opencode`, which awf already uses for every `opencode run`, also adds
+`--archived` so a scripted turn stays out of the TUI and web session lists. It runs the same
 task again on the next model when a run fails with a quota or rate-limit error. It retries only
 a run that wrote nothing to stdout, so work that already started is never repeated, and it never
 hides another kind of error (`Model unavailable`, a crash). Unset, nothing changes.
