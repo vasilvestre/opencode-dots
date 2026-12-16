@@ -126,6 +126,10 @@ func routes(d *dash, ui string, proxy *httputil.ReverseProxy) *http.ServeMux {
 	awfProxy := http.StripPrefix("/awf", proxy)
 	d.ownerWrite(mux, "/awf/", "", func(w http.ResponseWriter, r *http.Request) {
 		auditTarget(r, r.URL.Path)
+		if r.Method == http.MethodGet && r.URL.Path == "/awf/api/workflows" {
+			d.workflowsList(w, r)
+			return
+		}
 		awfProxy.ServeHTTP(w, r)
 	})
 	return mux

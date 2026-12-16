@@ -367,9 +367,14 @@ func (d *dash) targetOf(id, text string) map[string]string {
 	return in
 }
 
-// scopeOf asks awf where a workflow lives, falling back to global: every local
-// workflow of this repository is registered there.
+// scopeOf names the scope of a workflow: the installed pack when it holds the
+// workflow, else the scope awf lists, else global. awf v0.13.1 lists global
+// workflows only, so a pack workflow is invisible there; the pack file
+// decides, as in bin/pack and bin/run.
 func (d *dash) scopeOf(name string) string {
+	if scope := packScope(name); scope != "" {
+		return scope
+	}
 	client := &http.Client{Timeout: 900 * time.Millisecond}
 	resp, err := client.Get(d.awf + "/api/workflows")
 	if err != nil {
@@ -391,6 +396,43 @@ func (d *dash) scopeOf(name string) string {
 		}
 	}
 	return "global"
+}
+
+// packScope returns the scope of a workflow the machine's pack holds, or "".
+// DOTS_PACK comes from the environment, else ~/.config/dots/pack.env; the pack
+// only wins when its installed folder holds the YAML file.
+func packScope(name string) string {
+	pack := os.Getenv("DOTS_PACK")
+	if pack == "" {
+		pack = packEnv("DOTS_PACK")
+	}
+	if pack == "" {
+		return ""
+	}
+	packs := workflowPacksDir()
+	if packs == "" {
+		return ""
+	}
+	if exists(filepath.Join(packs, pack, "workflows", strings.TrimPrefix(name, "_")+".yaml")) {
+		return pack
+	}
+	return ""
+}
+
+// packEnv reads one variable from pack.env, the file bin/pack also reads.
+func packEnv(key string) string {
+	conf := os.Getenv("DOTS_PACK_CONF")
+	if conf == "" {
+		home, _ := os.UserHomeDir()
+		conf = filepath.Join(home, ".config", "dots", "pack.env")
+	}
+	for line := range strings.SplitSeq(readFile(conf, 64<<10), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if ok && strings.TrimSpace(k) == key {
+			return strings.Trim(strings.TrimSpace(v), `"'`)
+		}
+	}
+	return ""
 }
 
 func (d *dash) replay(w http.ResponseWriter, r *http.Request) {

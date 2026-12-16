@@ -4,6 +4,7 @@ import { openModal } from "./modal.js";
 import { openWorkflowByName } from "./run.js";
 import { toast } from "./toast.js";
 import { t } from "./i18n.js";
+import { isHelper } from "./format.js";
 
 // One floating button, one window: a repository, a task, and what the task works on. The window
 // lists the tickets the jira extension (bin/ext jira jira-poll) recorded, the open issues and the open pull requests; picking a
@@ -117,9 +118,11 @@ export async function openLaunch() {
   }).catch(() => {});
 
   getJSON("/awf/api/workflows").then((res) => {
-    const names = (res.body?.workflows || []).map((w) => w.name)
-      .filter((name) => name && !name.startsWith("_")).sort();
-    task.append(...names.map((name) => h("option", { value: name }, name)));
-    if (!names.length) note.textContent = t("launch.no_tasks");
+    const entries = (res.body?.workflows || []).filter((w) => w.name && !isHelper(w.name));
+    task.append(...entries.map((w) => {
+      const value = w.scope ? `${w.scope}/${w.name}` : w.name;
+      return h("option", { value }, value);
+    }));
+    if (!entries.length) note.textContent = t("launch.no_tasks");
   }).catch((err) => { note.textContent = err.message; });
 }

@@ -975,7 +975,9 @@ export function mountActivity(el) {
 }
 
 function runKey(workflow, startedAt) {
-  return `${workflow}|${Math.floor(Date.parse(startedAt) / 1000)}`;
+  // awf history drops the pack scope while the recorder keeps it (pack/name).
+  const name = String(workflow || "").split("/").pop();
+  return `${name}|${Math.floor(Date.parse(startedAt) / 1000)}`;
 }
 
 function trimLines(text, max) {

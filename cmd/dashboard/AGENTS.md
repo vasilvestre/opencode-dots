@@ -3,7 +3,7 @@
 The activity page over `state/`, a reverse proxy to the awf API, and the editor
 for local config files. One Go package, `main`: `main.go` holds the shared
 types, `main()` and the route wiring; handlers sit in `runs.go`, `cost.go`,
-`timeline.go`, `ask.go`, `repos.go`, `models.go` (HTTP glue only; the logic is in
+`timeline.go`, `packs.go`, `ask.go`, `repos.go`, `models.go` (HTTP glue only; the logic is in
 `../../internal/models`), `notifications.go`, `files.go`, `security.go`,
 `auth.go` and `visibility.go` (GitHub sign-in for visitors, `routes.go` wires them; the device flow, sessions and rights live in `../../internal/auth`),
 `util.go`, with a `*_test.go` per file. The frontend is `../../ui/`, served from
@@ -43,7 +43,7 @@ disk as ES modules, with no build step.
 | `/api/health` | `state/health.json` written by `bin/health --json`, with its modification time; read only |
 | `/api/notifications` (GET) | reads the Discord webhook setting from `notifications.json`, or the disabled defaults |
 | `/api/notifications` (PUT) | saves the Discord webhook setting under the same write lock and keeps a `.bak` |
-| `/awf/*` | proxied to `AWF_URL`, default `http://127.0.0.1:2511` |
+| `/awf/*` | proxied to `AWF_URL`, default `http://127.0.0.1:2511`; `GET /awf/api/workflows` also merges the installed pack workflows (`packs.go`) |
 | `/auth/device/start`, `/auth/device/poll`, `/auth/logout` (POST), `/api/session` (GET) | GitHub sign-in of a visitor, only when `DOTS_GITHUB_CLIENT_ID` is set, else 404; see the section below |
 | `/api/features` (GET) | always 200, `{team: bool}`: which optional parts are on; safe for a visitor |
 

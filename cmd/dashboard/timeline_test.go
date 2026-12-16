@@ -102,3 +102,42 @@ func TestRunInfo(t *testing.T) {
 		t.Fatalf("missing state = %+v, want nothing", got)
 	}
 }
+
+// scopeOf prefers the installed pack's workflow over awf's list, which on
+// v0.13.1 holds global workflows only; a missing pack file falls back to awf.
+func TestScopeOfUsesTheInstalledPack(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	conf := filepath.Join(home, "dots", "pack.env")
+	packDir := filepath.Join(data, "awf", "workflow-packs", "acme", "workflows")
+	for _, dir := range []string{packDir, filepath.Dir(conf)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(conf, []byte("DOTS_PACK=acme\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"review-pr", "classify-item"} {
+		if err := os.WriteFile(filepath.Join(packDir, name+".yaml"), []byte("name: "+name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("DOTS_PACK_CONF", conf)
+	t.Setenv("DOTS_PACK", "")
+	t.Setenv("XDG_DATA_HOME", data)
+	d := &dash{awf: "http://127.0.0.1:1"}
+	if got := d.scopeOf("review-pr"); got != "acme" {
+		t.Fatalf("scopeOf(review-pr) = %q, want acme", got)
+	}
+	if got := d.scopeOf("_classify-item"); got != "acme" {
+		t.Fatalf("scopeOf(_classify-item) = %q, want acme", got)
+	}
+	if got := d.scopeOf("ask-pr"); got != "global" {
+		t.Fatalf("scopeOf(ask-pr) = %q, want global fallback", got)
+	}
+	t.Setenv("DOTS_PACK", "not-installed")
+	if got := d.scopeOf("review-pr"); got != "global" {
+		t.Fatalf("scopeOf with a pack that does not hold it = %q, want global fallback", got)
+	}
+}

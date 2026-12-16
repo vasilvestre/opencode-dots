@@ -72,7 +72,8 @@ export function openPalette() {
   // Workflows and files arrive later; the palette is usable meanwhile.
   awf("/api/workflows").then((res) => {
     const wf = (res.body?.workflows || []).map((w) => ({
-      label: w.name, hint: "workflow", href: `#workflows/${encodeURIComponent(w.name)}`,
+      label: w.name, hint: w.scope || "workflow",
+      href: `#workflows/${encodeURIComponent(w.scope || "")}/${encodeURIComponent(w.name)}`,
     }));
     items = [...items, ...wf];
     paint();

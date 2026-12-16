@@ -17,6 +17,9 @@ export function mountWorkflows(el, arg) {
   let mode = "split";
   let editor = null;
   const detailCache = new Map();
+  const wfKey = (w) => `${w.scope}/${w.name}`;
+  const wfArg = (w) => `${encodeURIComponent(w.scope)}/${encodeURIComponent(w.name)}`;
+  const fileOf = (w) => (w.source === "pack" ? null : editable.get(`workflows/${w.name}.yaml`));
 
   const search = h("input", {
     class: "search",
@@ -59,7 +62,7 @@ export function mountWorkflows(el, arg) {
     // unless the box is ticked or the filter itself starts with an underscore.
     const rows = workflows.filter((w) =>
       (!isHelper(w.name) || showHidden.checked || q.startsWith("_")) &&
-      (!q || w.name.toLowerCase().includes(q) || (w.description || "").toLowerCase().includes(q)));
+      (!q || w.name.toLowerCase().includes(q) || (w.scope || "").toLowerCase().includes(q) || (w.description || "").toLowerCase().includes(q)));
     const count = el.querySelector("#wf-count");
     if (count) count.textContent = `${rows.length}`;
     if (!rows.length) {
@@ -67,20 +70,20 @@ export function mountWorkflows(el, arg) {
       return;
     }
     mount(listEl, rows.map((w) => {
-      const file = editable.get(`workflows/${w.name}.yaml`);
+      const file = fileOf(w);
       return h("a", {
         class: "side-item",
-        href: `#workflows/${encodeURIComponent(w.name)}`,
-        "aria-current": w.name === selected ? "true" : null,
+        href: `#workflows/${wfArg(w)}`,
+        "aria-current": wfKey(w) === selected ? "true" : null,
         onclick: async (ev) => {
           if (ev.metaKey || ev.ctrlKey) return;
           ev.preventDefault();
-          navigate("workflows", w.name);
+          navigate("workflows", wfArg(w));
         },
       },
       h("b", {},
         w.name,
-        !file?.exists ? h("span", { class: "warn-dot", title: t("workflows.no_yaml_file_in_this") }, " ●") : null,
+        w.source !== "pack" && !file?.exists ? h("span", { class: "warn-dot", title: t("workflows.no_yaml_file_in_this") }, " ●") : null,
       ),
       h("span", {}, `${w.scope}${w.description ? ` · ${w.description}` : ""}`),
       );
@@ -93,7 +96,7 @@ export function mountWorkflows(el, arg) {
         awf("/api/workflows"),
         getJSON("/api/files").catch(() => []),
       ]);
-      workflows = (wfRes.body?.workflows || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+      workflows = (wfRes.body?.workflows || []).slice().sort((a, b) => a.name.localeCompare(b.name) || (a.scope || "").localeCompare(b.scope || ""));
       editable = new Map(files.map((f) => [f.path, f]));
       renderList();
       if (arg) open(arg);
@@ -108,16 +111,16 @@ export function mountWorkflows(el, arg) {
     mount(mainEl, h("div", { class: "empty" }, t("workflows.pick_a_workflow_on_the")));
   }
 
-  async function open(name) {
-    selected = name;
+  async function open(arg) {
+    const wf = workflows.find((w) => wfKey(w) === arg) || workflows.find((w) => w.name === arg);
+    selected = wf ? wfKey(wf) : arg;
     renderList();
-    const wf = workflows.find((w) => w.name === name);
     if (!wf) {
-      mount(mainEl, h("div", { class: "empty" }, t("workflows.no_workflow_named", [name])));
+      mount(mainEl, h("div", { class: "empty" }, t("workflows.no_workflow_named", [arg])));
       return;
     }
-    document.title = `${name} · dots`;
-    const key = `${wf.scope}/${wf.name}`;
+    document.title = `${wf.name} · dots`;
+    const key = wfKey(wf);
     const tabs = h("div", { class: "seg", role: "tablist", "aria-label": t("workflows.view") },
       h("button", { role: "tab", "aria-selected": String(mode === "editor"), onclick: () => setMode("editor") }, t("workflows.editor")),
       h("button", { role: "tab", "aria-selected": String(mode === "split"), onclick: () => setMode("split") }, t("workflows.split")),
@@ -132,7 +135,7 @@ export function mountWorkflows(el, arg) {
             h("div", { class: "file-meta" },
               h("span", { class: "badge" }, wf.scope),
               wf.version ? h("span", {}, t("common.version", [wf.version])) : null,
-              h("span", { class: "mono" }, `workflows/${wf.name}.yaml`),
+              h("span", { class: "mono" }, wf.source === "pack" ? `${wf.scope}/workflows/${wf.name}.yaml` : `workflows/${wf.name}.yaml`),
             ),
           ),
           tabs,
@@ -159,7 +162,7 @@ export function mountWorkflows(el, arg) {
   // moving the cursor into a step selects it in the graph. Saving refreshes
   // the graph from awf, which re-reads the file.
   async function showSplit(container, wf, cacheKey) {
-    const file = editable.get(`workflows/${wf.name}.yaml`);
+    const file = fileOf(wf);
     if (!file?.exists) {
       await showGraph(container, cacheKey);
       return;
@@ -209,14 +212,14 @@ export function mountWorkflows(el, arg) {
         if (step) flow?.selectStep(step);
       },
     });
-    if (destroyed || selected !== wf.name || !editorEl.isConnected) { ed.destroy(); return; }
+    if (destroyed || selected !== wfKey(wf) || !editorEl.isConnected) { ed.destroy(); return; }
     editor = ed;
     mount(editorEl, ed.el);
     await paintGraph(false);
   }
 
   async function showEditor(container, wf) {
-    const file = editable.get(`workflows/${wf.name}.yaml`);
+    const file = fileOf(wf);
     if (!file?.exists) {
       mount(container, h("div", { class: "empty" },
         t("workflows.this_workflow_comes_from_the", [wf.scope])));
@@ -231,7 +234,7 @@ export function mountWorkflows(el, arg) {
       scope: wf.scope,
       name: wf.name,
     });
-    if (destroyed || selected !== wf.name) { ed.destroy(); return; }
+    if (destroyed || selected !== wfKey(wf)) { ed.destroy(); return; }
     editor = ed;
     if (!container.isConnected) return;
     mount(container, ed.el);

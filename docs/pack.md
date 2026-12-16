@@ -49,7 +49,14 @@ install` is not used: it sends no token when it downloads, so a private reposito
 run completed while the list held `global` alone. A pack also repeats the global names, so a path
 that trusts the list answers `global` for `review-pr` and the tuned copy never runs. `bin/run` asks
 `bin/pack path` first: when the machine names a pack that holds `workflows/NAME.yaml`, that scope
-wins. A workflow the pack does not hold is still refused, by name.
+wins. A workflow the pack does not hold is still refused, by name. The dashboard's scope lookup does the
+same: it reads `DOTS_PACK` (the environment, else `pack.env`) and checks the installed pack's
+`workflows/NAME.yaml` before asking awf.
+
+The dashboard's `/awf/api/workflows` answer also merges the workflows of every pack
+installed under `DOTS_PACK_DIR` (default `~/.local/share/awf/workflow-packs`): it
+reads each pack's `manifest.yaml` and workflow YAML headers. The Workflows page opens
+a pack entry as `<pack>/<name>` because names repeat across packs.
 
 ## What is not done
 

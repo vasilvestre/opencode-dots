@@ -139,7 +139,8 @@ export function openRunModal({ scope, name, inputs, prefill = {}, note = "", que
 export async function openWorkflowByName(name, prefill = {}, note = "") {
   try {
     const list = await getJSON("/awf/api/workflows");
-    const wf = (list.body?.workflows || []).find((w) => w.name === name);
+    const workflows = list.body?.workflows || [];
+    const wf = workflows.find((w) => `${w.scope}/${w.name}` === name) || workflows.find((w) => w.name === name);
     if (!wf) {
       toast(t("run.awf_has_no_workflow_named", [name]), { tone: "err" });
       return;
