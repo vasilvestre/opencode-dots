@@ -23,6 +23,7 @@ what is not.
 | [retention.md](retention.md) | `bin/prune-state`: delete finished run folders older than N days; what it does not cover |
 | [decisions-to-take.md](decisions-to-take.md) | What is decided, what is open, what only the owner can do |
 | [workflows.md](workflows.md) | Each workflow: trigger, inputs, steps, a skeleton to write your own |
+| [checkpoint.md](checkpoint.md) | `bin/checkpoint`: how a stopped run keeps its worktree and resumes past the expensive steps |
 | [store.md](store.md) | The control-plane database: work items, claims, links, audit, workers |
 | [team.md](team.md) | A team of roles that talk in one channel, and the page that shows a day of it |
 | [memory.md](memory.md) | Why the memory is split in three, with the measurements |

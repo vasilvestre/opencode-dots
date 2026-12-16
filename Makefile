@@ -78,6 +78,7 @@ script-tests: ## run bin/test-publish-gate, bin/test-classify, bin/test-sandbox,
 	bin/test-dots-units
 	bin/test-source-ref bin/test-weekly-report bin/test-prune-state bin/test-pr-states bin/test-repo-move bin/test-weekly-reports bin/test-verify-run bin/test-evidence
 	bin/test-wipe
+	bin/test-checkpoint
 
 deploy-offline-test: ## test mcp.sh, skills.sh and the opencode config offline (no docker, no network)
 	deploy/test/offline.sh

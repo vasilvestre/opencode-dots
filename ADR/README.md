@@ -71,7 +71,7 @@ your mind by writing a new one that supersedes it.
 | [0061](0061-runs-on-one-switch.md) | One switch decides where a repository's tasks run | accepted | 2026-12-03 |
 | [0062](0062-take-delegates-merge.md) | /dots take also delegates the merge | accepted | 2026-12-03 |
 | [0063](0063-worker-fills-an-open-agent-from-its-own-choices.md) | A worker fills an open agent from its owner's own choices | accepted | 2026-12-03 |
-| [0064](0064-a-stopped-worker-gives-its-job-back.md) | A stopped worker gives its job back instead of failing it | accepted | 2026-12-03 |
+| [0064](0064-a-stopped-worker-gives-its-job-back.md) | A stopped worker gives its job back instead of failing it | superseded by 0079 | 2026-12-03 |
 | [0065](0065-evidence-export-lists-what-a-repository-sent.md) | An evidence export lists what one repository sent to which model | proposed | 2026-12-03 |
 | [0066](0066-purge-of-a-person-deletes-the-runs-that-name-them.md) | A purge of a person deletes the runs that name them | proposed | 2026-12-03 |
 | [0067](0067-the-delegates-of-settings-speak-for-the-owner.md) | The delegates of settings speak for the owner | proposed | 2026-12-14 |
@@ -86,6 +86,8 @@ your mind by writing a new one that supersedes it.
 | [0076](0076-the-repos-page-reconciles-instances.md) | the repos page reconciles instances | accepted | 2026-12-14 |
 | [0077](0077-a-pull-request-i-authored-is-mine.md) | A pull request I authored is mine to push to | proposed | 2026-12-08 |
 | [0078](0078-a-sensitive-change-is-held-on-its-diff.md) | A sensitive change is held on its diff, not on the words of the item | accepted | 2026-12-15 |
+| [0079](0079-a-polite-release-does-not-spend-an-attempt.md) | A polite release does not spend an attempt | accepted | 2026-12-16 |
+| [0080](0080-a-stopped-run-resumes-from-a-shell-written-checkpoint.md) | A stopped run resumes from a shell-written checkpoint | accepted | 2026-12-16 |
 
 ## When to write one
 

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Offline test for bin/checkpoint: save a worktree at a stage, change and break it, restore, and
+# check the checkpoint output, HEAD and unstaged changes match what was saved.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_SYSTEM=/dev/null
+cat > "$GIT_CONFIG_GLOBAL" <<EOF
+[user]
+	name = test
+	email = test@example.invalid
+[init]
+	defaultBranch = main
+EOF
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+repo=$tmp/repo
+git init -q "$repo"
+printf 'one\n' > "$repo/a.txt"
+printf 'keep\n' > "$repo/b.txt"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m base
+base=$(git -C "$repo" rev-parse HEAD)
+
+d=$tmp/run
+mkdir -p "$d"
+git -C "$repo" worktree add -q --detach "$d/work" "$base"
+printf 'edited\n' > "$d/work/a.txt"
+printf 'new\n' > "$d/work/c.txt"
+rm "$d/work/b.txt"
+
+[ -z "$(bin/checkpoint stage "$d")" ] || fail "stage printed before any save"
+bin/checkpoint save "$d" review
+[ "$(bin/checkpoint stage "$d")" = "stage=review" ] || fail "stage after save"
+[ "$(git -C "$d/work" rev-parse HEAD)" = "$base" ] || fail "save moved HEAD"
+grep -q '^snap=[0-9a-f]' "$d/checkpoint" || fail "manifest has no snapshot"
+
+# Break the worktree after the boundary: partial edits, an extra file and a swallowed file.
+printf 'broken\n' > "$d/work/a.txt"
+printf 'junk\n' > "$d/work/junk.txt"
+git -C "$d/work" reset -q --hard "$base"
+bin/checkpoint restore "$d"
+[ "$(git -C "$d/work" rev-parse HEAD)" = "$base" ] || fail "restore left HEAD away from base"
+[ "$(cat "$d/work/a.txt")" = "edited" ] || fail "restore lost the saved edit"
+[ "$(cat "$d/work/c.txt")" = "new" ] || fail "restore lost the saved new file"
+[ ! -e "$d/work/b.txt" ] || fail "restore kept a file deleted in the snapshot"
+[ ! -e "$d/work/junk.txt" ] || fail "restore kept a partial file from the failed step"
+git -C "$d/work" diff --quiet || true
+[ -n "$(git -C "$d/work" status --porcelain)" ] || fail "restored work should stay unstaged"
+
+bin/checkpoint clear "$d"
+[ -z "$(bin/checkpoint stage "$d")" ] || fail "stage printed after clear"
+[ ! -e "$d/checkpoint" ] || fail "clear kept the manifest"
+
+echo "bin/checkpoint: ok"

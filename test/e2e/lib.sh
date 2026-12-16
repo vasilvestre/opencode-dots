@@ -69,6 +69,7 @@ case_new() {
   ln -s "$REPO_ROOT/bin/source-ref" "$T/dots/bin/source-ref"
   ln -s "$REPO_ROOT/bin/verify-run" "$T/dots/bin/verify-run"
   ln -s "$REPO_ROOT/bin/owns" "$T/dots/bin/owns"
+  ln -s "$REPO_ROOT/bin/checkpoint" "$T/dots/bin/checkpoint"
   ln -s "${E2E_PACK_DIR:-$REPO_ROOT}/prompts" "$T/dots/prompts"
   ln -s "$REPO_ROOT/model-presets.yaml" "$T/dots/model-presets.yaml"
   ln -s "$E2E_DIR/fakes/held" "$T/dots/bin/held"

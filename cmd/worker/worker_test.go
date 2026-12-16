@@ -335,14 +335,14 @@ func TestAStoppedWorkerReleasesItsJobWhenThePriceLookupHangs(t *testing.T) {
 
 func TestAJobThatUsedItsAttemptsStartsNoRun(t *testing.T) {
 	srv, awf := newFakeServer(t), newFakeAWF(t, "completed")
+	now := time.Now()
+	srv.q.Now = func() time.Time { return now }
 	j, _ := srv.q.Enqueue("local", "review-pr", map[string]any{"repo": "org/app"})
-	for range jobs.MaxAttempts {
-		if _, err := srv.q.Claim(j.ID, "ada", srv.repos); err != nil {
+	for _, by := range []string{"ada", "bob", "ada"} {
+		if _, err := srv.q.Claim(j.ID, by, srv.repos); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := srv.q.Release(j.ID, "ada", srv.repos); err != nil {
-			t.Fatal(err)
-		}
+		now = now.Add(srv.q.Lease + time.Second) // the worker vanished without a word
 	}
 	fast(newWorker(srv.URL, tok, awf.URL)).drain(context.Background())
 	awf.mu.Lock()

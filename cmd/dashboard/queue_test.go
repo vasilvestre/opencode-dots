@@ -192,8 +192,8 @@ func TestQueueReleaseGivesAJobBack(t *testing.T) {
 		Cost     float64 `json:"cost_usd"`
 	}
 	json.Unmarshal(rec.Body.Bytes(), &rel)
-	if rel.State != "pending" || rel.By != "" || rel.Attempts != 1 || rel.Cost != 0.25 {
-		t.Fatalf("release = %+v, want pending with no owner and the price after one attempt", rel)
+	if rel.State != "pending" || rel.By != "" || rel.Attempts != 0 || rel.Cost != 0.25 {
+		t.Fatalf("release = %+v, want pending with no owner, no counted attempt and the price", rel)
 	}
 	if rec := workerDo(r, "POST", "/api/jobs/"+id+"/claim", ada, ""); rec.Code != 200 {
 		t.Fatalf("claim after the release = %d %s", rec.Code, rec.Body)

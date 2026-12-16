@@ -1,9 +1,9 @@
 # 0064. A stopped worker gives its job back instead of failing it
 
-- Status: accepted
+- Status: superseded by 0079
 - Date: 2026-12-03
 - Supersedes: none
-- Superseded by: none
+- Superseded by: 0079
 
 Relates to [0048](0048-workers-pull-jobs-from-a-queue.md). It changes one line of its worker protocol: how a worker
 that is told to stop ends the job it holds.

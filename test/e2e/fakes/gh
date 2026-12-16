@@ -42,6 +42,7 @@ snap() { # KIND: keep what a publishing call was given
 
 case "${1:-} ${2:-}" in
   "auth setup-git") exit 0 ;;
+  "api --paginate") : ;; # thread comments/reviews for reply-pr: an empty thread
   "api user")
     case "$*" in *.id*) echo 4242 ;; *) cat "$g/login" ;; esac ;;
   "api repos/"*"/commits"*) # tend-repo survey: the commit list, canned or empty
