@@ -15,7 +15,7 @@ make configure          # fits awf_url and state_path to local or docker mode
 ```
 
 A repository block holds feature keys: `review`, `reply`, `fix_issue`, `fix_ci`
-(the watcher rules), `showcase`, `tend`, `checkout`, `sync` and `provider`. `showcase` runs `showcase-repo` on every default-branch push. `defaults`
+(the watcher rules), `showcase`, `tend`, `checkout`, `sync` and `provider`. `showcase` runs `showcase-repo` on every default-branch push; `showcase: {agent: true}` adds an agent step that refreshes the README from the GitHub data the shell step fetched. `defaults`
 supply values to every repository that enables a feature (they never switch one
 on), and a `profiles` entry bundles keys a repository takes with `use`.
 `bin/repos features` lists the keys with what each does.

@@ -41,7 +41,7 @@ for pair in "${args[@]:1}"; do
   key=${pair%%=*}
   given="$given$key "
   case "$key" in
-    repo|pr|issue|sha|ticket|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|self_review|upstream|advisory|provider|channel|role|item|why|theory|frame|for) ;;
+    repo|pr|issue|sha|ticket|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|self_review|upstream|advisory|provider|channel|role|item|why|theory|frame|for|agent) ;;
     *) echo "run: unknown input: $key (see docs/workflows.md)" >&2; exit 2 ;;
   esac
   # An agent that reads a workflow's documentation can mistake prose for an input and post it.

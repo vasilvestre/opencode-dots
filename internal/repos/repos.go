@@ -337,6 +337,12 @@ func useList(v any) []string {
 // feature is on with its defaults), and `false` or null switches it off. A list
 // of blocks takes the inherited mapping under each of its items.
 func mergeValue(base, own any) any {
+	return merge(base, own, false)
+}
+
+// merge keeps a boolean option inside a mapping as a boolean, while a top-level
+// true still enables a feature with its inherited mapping defaults.
+func merge(base, own any, nested bool) any {
 	if own == nil || own == false {
 		return own
 	}
@@ -361,6 +367,9 @@ func mergeValue(base, own any) any {
 		if list, ok := base.([]any); ok {
 			return list
 		}
+		if nested {
+			return true
+		}
 		return map[string]any{}
 	}
 	ownMap, ownIsMap := own.(map[string]any)
@@ -368,7 +377,7 @@ func mergeValue(base, own any) any {
 	if ownIsMap && baseIsMap {
 		out := copyMap(baseMap)
 		for k, v := range ownMap {
-			out[k] = mergeValue(out[k], v)
+			out[k] = merge(out[k], v, true)
 		}
 		return out
 	}
