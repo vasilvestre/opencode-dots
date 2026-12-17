@@ -60,6 +60,12 @@ func EffectiveSettings(doc, previous, override Settings) Settings {
 			break
 		}
 	}
+	for _, n := range []int{override.MaxRunning, doc.MaxRunning, previous.MaxRunning} {
+		if n > 0 {
+			out.MaxRunning = n
+			break
+		}
+	}
 	return out
 }
 
@@ -177,6 +183,9 @@ func renderAwfGh(rules []Rule, s Settings) ([]byte, error) {
 	add(root, "awf_url", str(s.AwfURL))
 	add(root, "state_path", str(s.StatePath))
 	add(root, "max_per_run", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(s.MaxPerRun)})
+	if s.MaxRunning > 0 {
+		add(root, "max_running", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(s.MaxRunning)})
+	}
 	delegates := s.delegates()
 	list := &yaml.Node{Kind: yaml.SequenceNode}
 	for _, r := range rules {
@@ -287,6 +296,9 @@ func BuildDocument(doc *Document, dir string, override Settings) (map[string][]b
 	}
 	if err := checkHints(doc.Settings); err != nil {
 		return nil, err
+	}
+	if doc.Settings.MaxRunning < 0 {
+		return nil, errors.New("settings.max_running must not be negative")
 	}
 	if err := checkDot(doc.Settings); err != nil {
 		return nil, err

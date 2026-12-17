@@ -479,6 +479,8 @@ export default {
   "dot.group_run": "Pace",
   "dot.max_per_run": "Items per pass",
   "dot.max_per_run_hint": "how many pull requests or issues the watcher takes on each pass (1 to 50, 3 by default)",
+  "dot.max_running": "Runs in flight cap",
+  "dot.max_running_hint": "how many awf runs may run at once on this watcher's awf server, whoever started them (1 to 50, empty for no limit)",
   "dot.dot_id": "Dot id",
   "dot.dot_id_hint": "this server's name when several dots share repositories; a repository naming another dot is only observed here",
   "dot.none": "none",

@@ -479,6 +479,8 @@ export default {
   "dot.group_run": "Cadence",
   "dot.max_per_run": "Éléments par passe",
   "dot.max_per_run_hint": "combien de PR ou d'issues le watcher prend à chaque passage (1 à 50, 3 par défaut)",
+  "dot.max_running": "Runs en cours",
+  "dot.max_running_hint": "combien de runs awf peuvent tourner à la fois sur le serveur awf de ce watcher, quel que soit celui qui les a lancés (1 à 50, vide pour aucune limite)",
   "dot.dot_id": "Identifiant du dot",
   "dot.dot_id_hint": "nom de ce serveur quand plusieurs dots se partagent des dépôts ; un dépôt qui en nomme un autre n'est qu'observé ici",
   "dot.none": "aucun",

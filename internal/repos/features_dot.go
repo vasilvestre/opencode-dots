@@ -87,6 +87,16 @@ func (s *Settings) Set(key string, value any) error {
 			return errors.New("max_per_run is a whole number from 1 to 50")
 		}
 		s.MaxPerRun = int(n)
+	case "max_running":
+		if value == nil {
+			s.MaxRunning = 0
+			return nil
+		}
+		n, ok := value.(float64)
+		if !ok || n != float64(int(n)) || n < 1 || n > 50 {
+			return errors.New("max_running is a whole number from 1 to 50")
+		}
+		s.MaxRunning = int(n)
 	case "dot_id":
 		id, _ := value.(string)
 		id = strings.TrimSpace(id)

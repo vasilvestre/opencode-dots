@@ -71,6 +71,8 @@ export function dotPanel() {
         h("h3", { class: "muted" }, t("dot.group_run")),
         row(t("dot.max_per_run"), t("dot.max_per_run_hint"),
           numberField(s.max_per_run, "3", (n) => save({ op: "settings", key: "max_per_run", value: n }))),
+        row(t("dot.max_running"), t("dot.max_running_hint"),
+          numberField(s.max_running, "0", (n) => save({ op: "settings", key: "max_running", value: n }))),
         row(t("dot.dot_id"), t("dot.dot_id_hint"),
           textField(s.dot_id, t("dot.none"), (v) => save({ op: "settings", key: "dot_id", value: v })))),
       h("div", { class: "card feat-group" },

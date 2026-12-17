@@ -21,7 +21,10 @@ on), and a `profiles` entry bundles keys a repository takes with `use`.
 `bin/repos features` lists the keys with what each does.
 
 The `settings:` block holds what is the same for every repository: `max_per_run`,
-`dot_id`, `executors`, `trust` and `delegates`. `delegates` names the GitHub
+`max_running`, `dot_id`, `executors`, `trust` and `delegates`. `max_per_run`
+caps the items one watcher pass takes; `max_running` caps the runs in flight on
+the watcher's awf server, across passes, and counts runs any tool started
+(awf-gh, tend, the dashboard). Leave `max_running` empty for no limit. `delegates` names the GitHub
 logins whose `/dots take` counts, and whose branches the dot may push, when the
 token belongs to a bot account instead of the owner; `bin/repos` hands the list
 to `review-pr` as its `delegates` input, joined by commas, and adds the `command`
