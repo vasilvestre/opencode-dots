@@ -1,4 +1,5 @@
 import { h, mount } from "../dom.js";
+import { brandName } from "../brand.js";
 import { awf, getJSON } from "../api.js";
 import { createEditor } from "../editor.js";
 import { renderFlow } from "../flow.js";
@@ -119,7 +120,7 @@ export function mountWorkflows(el, arg) {
       mount(mainEl, h("div", { class: "empty" }, t("workflows.no_workflow_named", [arg])));
       return;
     }
-    document.title = `${wf.name} · dots`;
+    document.title = `${wf.name} · ${brandName()}`;
     const key = wfKey(wf);
     const tabs = h("div", { class: "seg", role: "tablist", "aria-label": t("workflows.view") },
       h("button", { role: "tab", "aria-selected": String(mode === "editor"), onclick: () => setMode("editor") }, t("workflows.editor")),
@@ -274,7 +275,7 @@ export function mountWorkflows(el, arg) {
       setLeaveGuard(null);
       editor?.destroy();
       editor = null;
-      document.title = "dots";
+      document.title = brandName();
     },
   };
 }

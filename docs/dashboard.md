@@ -53,7 +53,8 @@ It shows:
   because it posts to awf directly. Nothing starts before Run.
 - a Settings tab: the local configs in the same editor, plus Model defaults for
   global presets and per-role overrides, the Discord webhook, the desktop
-  notification switch and the theme
+  notification switch and the theme. A name, accent color and logo per instance
+  come from `branding.json` and `branding/` ([branding.md](branding.md))
 - a Cost tab: every pull request, issue and repository the runs touched, the
   total spent on it and which workflow spent what. The grouping comes from the
   run logs, so it covers the runs the dashboard recorded
@@ -81,6 +82,10 @@ The generic editor saves only `workflows/*.yaml`, `awf-gh.yaml`, `tend.list`,
 See [ADR 0004](../ADR/0004-dashboard-edits-local-config.md),
 [ADR 0052](../ADR/0052-workflows-read-model-presets-at-run-time.md) and
 [ADR 0017](../ADR/0017-dashboard-edits-completion-notifications.md).
+
+Branding is local to the instance: set the name, accent colors and logo files
+through `branding.json` and `branding/` (see [branding.md](branding.md)). Both
+are gitignored so a customer name or logo never enters the public repository.
 
 The Config view manages global presets in `model-presets.yaml` (version 1).
 `light` covers `ask-pr/model`, `fix-ci/model`, `reply-pr/model` and

@@ -1,5 +1,6 @@
 import { $, h } from "./dom.js";
 import { awf } from "./api.js";
+import { brandName, loadBranding } from "./brand.js";
 import { startRouter, navigate } from "./router.js";
 import { OWNER_ONLY, features, isVisitor, shapeNav } from "./session.js";
 import { toast } from "./toast.js";
@@ -53,7 +54,7 @@ function show(route) {
     if (a.dataset.view === route.view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  document.title = `${def.title} · dots`;
+  document.title = `${def.title} · ${brandName()}`;
   try {
     current = def.mount(viewEl, decodeURIComponent(route.arg));
   } catch (err) {
@@ -64,6 +65,7 @@ function show(route) {
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 
+await loadBranding();
 translatePage();
 shapeNav();
 // A view its feature flag turns off leaves the nav; its hash leads home in show().

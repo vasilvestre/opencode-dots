@@ -180,6 +180,7 @@ func TestOwnerListenerAndSignInOffAreUnchanged(t *testing.T) {
 func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 	visitorRoutes := map[string]bool{
 		"/": true, "/auth/device/start": true, "/auth/device/poll": true, "/auth/logout": true,
+		"/api/branding": true, "/branding/logo": true, "/branding/logo-light": true,
 		"/api/session": true, "/api/context": true, "/api/features": true, "/api/artifacts": true, "/api/file": true, "/api/log": true,
 		"/api/stream": true, "/api/cost": true, "/api/home": true, "/api/usage": true,
 		"/api/run": true, "/api/sessions": true, "/api/transcript": true, "/api/logs": true, "/api/remote-runs": true,
@@ -228,7 +229,7 @@ func TestNoRouteIsReachableAsOwnerThroughTheTeamListener(t *testing.T) {
 					if rec.Code != want {
 						t.Errorf("%s %s cookie=%v = %d, want %d: %s", method, path, ck != "", rec.Code, want, rec.Body)
 					}
-				case ck == "" && path != "/" && !strings.HasPrefix(path, "/auth/") && path != "/api/session" && path != "/api/context" && path != "/api/features":
+				case ck == "" && path != "/" && !strings.HasPrefix(path, "/auth/") && path != "/api/session" && path != "/api/context" && path != "/api/features" && path != "/api/branding" && !strings.HasPrefix(path, "/branding/"):
 					if rec.Code != 401 {
 						t.Errorf("anonymous %s %s = %d, want 401", method, path, rec.Code)
 					}

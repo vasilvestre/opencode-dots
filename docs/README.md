@@ -86,6 +86,7 @@ what is not.
 | Document | What it says |
 | --- | --- |
 | [dashboard.md](dashboard.md) | The pages of the dashboard |
+| [branding.md](branding.md) | A company name, accent color and logo for one dashboard instance |
 | [health.md](health.md) | Is the dot alive, and the alert |
 | [backup.md](backup.md) | Backing up a server, workstation or server |
 | [debug.md](debug.md) | Reading a run that went wrong |

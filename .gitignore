@@ -48,6 +48,9 @@ systemd/dots-dashboard.env
 # Local Discord webhook, editable from the dashboard Config page.
 notifications.json
 notifications.json.*.bak
+# Local name, colors and logo files for one dashboard instance (branding.md).
+branding.json
+branding/
 # /api/save backups (ADR 0004), pruned to the last twenty per file at runtime.
 *.*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].bak
 # OpenTofu: variables, state and provider cache stay local (ADR 0028).
