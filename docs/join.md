@@ -1,8 +1,16 @@
 # Join a team's dot as a worker
 
-A team's dot runs on one machine, the coordinator. That machine queues work for a set of repositories. Your
-machine can take that work as a worker: it runs the workflows on your own `awf`, with your own GitHub account,
-and your GitHub token never leaves your machine.
+A team's dot runs on one machine, the **coordinator**. That server watches GitHub for the repositories the team
+shares, decides what should run, and keeps one queue, one dashboard and one memory for everyone. It does not run
+the work itself.
+
+You join that server as a **worker**: your machine claims a job from the queue and runs the workflow there, on
+your own `awf`, with your own agent CLI and your own GitHub account. Your GitHub token never leaves your machine.
+
+Join a server to share the team's automations instead of running your own copy on each machine, to let your
+machine take part of the queue so the work does not all run on one server, and to read the shared dashboard for
+the repositories where you can push. Without a server, a dot runs on your machine alone and sees only the
+repositories you list there.
 
 This page is for the developer who joins. The owner reads [remote.md](remote.md) and [team-ui.md](team-ui.md).
 
