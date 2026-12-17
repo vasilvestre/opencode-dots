@@ -58,3 +58,27 @@ explicit `act` or `auto` in `repos.yaml` is kept. `bin/gh-mode` prints the mode 
 
 The mode is that of the process. The watcher's polling keeps the `.env` token; every workflow one `awf serve` runs shares
 the machine's mode. The agent step can still call `gh` itself, which in this mode is the person's sign-in.
+
+## An instance for a client: whose token
+
+When you run the dot for someone else (a client, another company), do not give that instance your personal
+`GH_TOKEN`. Your personal token spends your own rate limit next to your own work, everything the instance writes
+appears under your account, and revoking it at the end of the engagement means touching your own login.
+
+Give the instance an identity of its own instead:
+
+1. **The client's own token.** The client's organisation creates it with the rights the dot needs, and you store it
+   on the server with the encrypted store (`bin/gh-tokens set OWNER`, or the "GitHub tokens" card). The client
+   revokes it without touching you, and the attribution is theirs.
+2. **A machine account you dedicate to the instance.** Add it to the client's organisation with the rights the dot
+   needs, log it in on the server, and set `DOTS_GH_MODE=human` so the dot acts as that account
+   ([Acting as a person](#acting-as-a-person-human-mode)). A fine-grained token of that account in the map works
+   the same way.
+3. **A GitHub App.** Not built: ADR 0034 defers it until a team asks.
+
+Put one token per client organisation in the map, as [Set it up](#set-it-up) says. A token that covers two clients
+gives one client the rights of the other.
+
+`identity` in `repos.yaml` still marks what the dot writes, whichever account it acts with ([identity.md](identity.md)).
+The model quota is separate: [budget.md](budget.md) records the cost of each run, but it does not say whose card
+paid.

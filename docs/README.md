@@ -9,7 +9,7 @@ what is not.
 | Document | What it says |
 | --- | --- |
 | [verify.md](verify.md) | `verify`: run a repository's own script (tests, a stack, a browser) on a fix before a person reads it |
-| [gh-tokens.md](gh-tokens.md) | One GitHub token per organization on a server: the map, the shim, the watcher |
+| [gh-tokens.md](gh-tokens.md) | One GitHub token per organization on a server: the map, the shim, the watcher, and whose account an instance for a client uses |
 | [pack.md](pack.md) | The workflows as an awf pack: a private tuned pack beside the public engine, `DOTS_PACK`, `bin/pack` |
 | [extensions/README.md](../extensions/README.md) | Integrations as extension folders: public examples, private installs (`bin/ext`, `ext.env`), extensions inside a pack |
 | [join.md](join.md) | A developer who joins a team's dot as a worker, what the owner gives, what to install |
