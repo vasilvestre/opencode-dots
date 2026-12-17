@@ -43,6 +43,9 @@ certificate. The key on the server is added with
 one forward and run nothing. The hub refuses an anonymous subscriber (401); a subscriber token
 is the next step (the dashboard issuing one after the GitHub sign-in).
 
+When the server runs for someone else (a client, another company), the GitHub account it acts with must not be
+yours either: see [whose token an instance for a client uses](gh-tokens.md#an-instance-for-a-client-whose-token).
+
 The hub binds to loopback itself (`bind 127.0.0.1` in `deploy/hub/Caddyfile`) and accepts any
 Host, so the name the proxy forwards does not matter.
 
