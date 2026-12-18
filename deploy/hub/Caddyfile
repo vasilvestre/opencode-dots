@@ -10,8 +10,11 @@
 	# The site address matches any Host, so a proxy under another name works; without this line
 	# Caddy would listen on every interface.
 	bind 127.0.0.1
-	# The one public entry (docs/remote.md): the hub, and the exchange of a worker token for a hub
-	# token, which the dashboard serves on its own loopback listener. Nothing else is reachable.
+	# The one public entry (docs/remote.md): the hub, the worker listener and the GitHub webhook
+	# receiver. Nothing else is reachable.
+	handle /github/webhook {
+		reverse_proxy {$DOTS_WEBHOOK_UPSTREAM:127.0.0.1:8097}
+	}
 	handle /worker-token {
 		rewrite * /api/hub-token
 		reverse_proxy {$DOTS_WORKER_UPSTREAM:127.0.0.1:8096}

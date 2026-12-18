@@ -54,7 +54,7 @@ A machine has one of three roles, installed from one manifest ([units](docs/unit
 | Role | Runs | Typical machine |
 | --- | --- | --- |
 | `workstation` | `awf`, the dashboard, the watcher, the short recurring jobs (`bin/tick`), optionally a worker | your own computer: a personal dot |
-| `server` | the same, plus the Mercure hub and the job queue | a small always-on server: a team's dot |
+| `server` | the same, plus the Mercure hub, the job queue and the GitHub webhook receiver | a small always-on server: a team's dot |
 | `worker` | a local `awf`, `dots-worker` | a developer's laptop that runs the server's jobs |
 
 A server watches GitHub and queues the work. A worker (any machine with an `awf` and an agent CLI) claims a job,
@@ -70,7 +70,7 @@ workflow through the API only from that release), and an agent CLI (`opencode`, 
 ```bash
 git clone <this repository> && cd opencode-dots
 make hooks                              # once per clone: refuses a commit that adds a binary
-make go-build                           # bin/dashboard, bin/repos, bin/health, bin/worker, bin/dots
+make go-build                           # bin/dashboard, bin/repos, bin/health, bin/worker, bin/webhook, bin/dots
 cp repos.example.yaml repos.yaml        # edit: which repositories, and what the dot does on each
 make repos                              # generates awf-gh.yaml, tend.list, repos.map, ... from repos.yaml
 bin/dots-units install --role workstation --prune

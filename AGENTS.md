@@ -21,6 +21,7 @@ cmd/dashboard/ Go server: pages, sign-in, the job queue and worker listener, the
 cmd/worker/    dots-worker: follows the hub, claims jobs from the queue, runs them on the local awf
 cmd/health/    one-command health check, exit 0 healthy, 1 degraded, 2 down
 cmd/dots/      read-only CLI over run logs: runs, show, logs (docs/debug.md)
+cmd/webhook/   GitHub webhook receiver: verifies X-Hub-Signature-256 and nudges the watcher (docs/remote.md)
 cmd/repos/     CLI that generates awf-gh.yaml, tend.list, repos.map, sync.map from repos.yaml
 internal/      jobs/: the queue (leases, claims, pause); events/: the Mercure client and tokens; spend/: run cost; models/: the model presets file and its roles; auth/: visitor sign-in and sessions; workertokens/: worker tokens; runrecorder/: the event log of each awf run; atomicfile/: atomic file writes; repos/: the repository list and its features; store/: the control-plane database (SQLite); sources/: inbound adapters (advisory, jira, sentry) to envelopes
 model-presets.yaml  global model presets, read by the workflows at run time (bin/model)
@@ -60,6 +61,7 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
 | Stop the dot, or one repository | `bin/pause`, `docs/pause.md` | the gate, tend and the queue read `STATE_DIR/pause/` |
 | Install or check a machine | `bin/dots-units`, `docs/units.md` | roles: workstation, server, worker |
 | Add a short recurring job | `deploy/tick/<role>.tasks`, `bin/tick` | a task line, not a new timer |
+| Receive GitHub webhooks | `cmd/webhook/`, `systemd/dots-webhook.service`, `deploy/hub/Caddyfile` | `DOTS_WEBHOOK_SECRET` in `~/.config/dots/webhook.env`; nudge, polling stays the net; `docs/remote.md` |
 | Add an integration that runs on a schedule | `extensions/<name>/`, `extensions/README.md` | `tick.tasks` next to its code; a private one lives in `~/.config/dots/ext/` |
 | The job queue and workers | `internal/jobs`, `cmd/dashboard/queue.go`, `cmd/worker`, `docs/remote.md` | ADR 0048 |
 | Worker tokens, hub tokens | `cmd/dashboard/workertokens.go`, `hubtoken.go`, `bin/worker-token` | tokens kept only as hashes |

@@ -11,7 +11,8 @@
 # manifest and lists what is missing, not enabled, not running, or extra. prune only removes.
 #
 # Roles:   workstation  awf, dashboard, opencode, tick, worker (once worker.env exists), tend (opt-in)
-#          server       awf, dashboard, hub, opencode, tick, tend, worker (once worker.env exists: the server then also takes its own queue)
+#          server       awf, dashboard, hub, opencode, tick, tend, worker (once worker.env exists: the server then also takes its own queue),
+#                       webhook (once ~/.config/dots/webhook.env holds the GitHub webhook secret)
 #          worker       awf, worker, tick
 # Settings of a unit (client ids, the hub URL...) stay in drop-ins or env files, never here.
 set -euo pipefail
@@ -41,7 +42,7 @@ OBSOLETE=$(echo $OBSOLETE) # one line, so a name can be looked up with spaces ar
 units_for() { # role -> unit files, one per line
   case $1 in
     workstation) echo "dots-awf.service dots-dashboard.service dots-opencode.service dots-worker.service dots-tick.service dots-tick.timer" ;;
-    server) echo "dots-awf.service dots-dashboard.service dots-hub.service dots-opencode.service dots-worker.service dots-tick.service dots-tick.timer" ;;
+    server) echo "dots-awf.service dots-dashboard.service dots-hub.service dots-opencode.service dots-webhook.service dots-worker.service dots-tick.service dots-tick.timer" ;;
     worker) echo "dots-awf.service dots-worker.service dots-tick.service dots-tick.timer" ;;
     *) echo "dots-units: the role is workstation, server or worker, not '$1'" >&2; return 1 ;;
   esac | tr ' ' '\n'
@@ -76,6 +77,7 @@ enabled_for() { # the units to enable --now: timers and the long-running service
       *.timer) echo "$u" ;;
       dots-hub.service) [ -x "$HOME/.local/bin/mercure" ] && [ -f "$HOME/.config/dots/hub.env" ] && echo "$u" ;; # deploy/types/local/hub.sh sets it up
       dots-worker.service) [ -f "$HOME/.config/dots/worker.env" ] && echo "$u" ;; # needs DOTS_WORKER_URL
+      dots-webhook.service) [ -f "$HOME/.config/dots/webhook.env" ] && echo "$u" ;; # needs DOTS_WEBHOOK_SECRET
       dots-awf.service|dots-dashboard.service|dots-opencode.service) echo "$u" ;;
     esac
   done

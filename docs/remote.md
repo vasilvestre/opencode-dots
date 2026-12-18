@@ -153,6 +153,39 @@ DOTS_WORKER_URL=https://hub.example/worker bin/worker -once    # run what is pen
 The hub's Caddy relays `/worker/*` to the worker listener (prefix removed), next to the older
 `/worker-token`.
 
+## GitHub webhooks (optional)
+
+Polling stays the baseline. A repository webhook only nudges the watcher: GitHub does not retry
+a failed delivery, and the watcher's seen keys are what keep a delivery and a poll from
+dispatching the same event twice.
+
+The receiver is `bin/webhook` (`cmd/webhook`), a loopback listener (`-addr` or `DOTS_WEBHOOK_ADDR`,
+default `127.0.0.1:8097`). It reads `DOTS_WEBHOOK_SECRET` from `-env` (`DOTS_WEBHOOK_ENV`,
+default `~/.config/dots/webhook.env`, mode 0600). The hub Caddy relays `/github/webhook` to it
+(`DOTS_WEBHOOK_UPSTREAM`, default `127.0.0.1:8097`); expose that path through the public entry
+above. The hub answers only its four paths and 404s the rest.
+
+1. Write the shared secret in `~/.config/dots/webhook.env` with `chmod 600`:
+
+   ```
+   DOTS_WEBHOOK_SECRET=<64 hex characters from: openssl rand -hex 32>
+   ```
+
+2. Install the units with `bin/dots-units install --role server`. It enables `dots-webhook.service`
+   only once that file exists.
+3. In each repository, add a webhook as its admin: payload URL `https://<public-name>/github/webhook`,
+   content type `application/json`, the same secret, and the events `push`, `pull_request`,
+   `pull_request_review`, `pull_request_review_comment`, `issue_comment`, `issues`, `check_run`,
+   `check_suite` and `status`. An organization webhook needs an organization owner.
+
+The receiver checks `X-Hub-Signature-256` (HMAC-SHA256 of the raw body, compared in constant
+time) before reading anything from the payload. It answers 2xx in under 10 seconds, ignores
+`ping`, and starts at most one `bin/tick run awf-gh` pass every 30 seconds. A valid delivery
+whose action the watcher never uses (a star, a closed pull request, a pending check, a push to
+another branch) starts no pass. `bin/tick` keeps the task lock, so a pass already running is
+not doubled. Polling catches what a missed delivery carried; with webhooks in place, the server
+polls every 15 minutes (`deploy/tick/server.tasks`) instead of every 2 minutes.
+
 ## Watching other instances from the local dashboard
 
 One local dashboard can list the runs of every dot you run (a personal server, a company server), tagged

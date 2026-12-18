@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Pushes what a small server does not build (ADR 0028): bin/repos and bin/dashboard,
-# compiled here, and with --tower the tower binary and its agent_memory extension, which
-# have no Linux release archive. Run it on the workstation, from a checkout.
+# Pushes what a small server does not build (ADR 0028): bin/repos, bin/dashboard,
+# bin/webhook and bin/health, compiled here, and with --tower the tower binary and its
+# agent_memory extension, which have no Linux release archive. Run it on the workstation,
+# from a checkout.
 #
 #   deploy/types/local/push.sh dots@server [--tower] [--repos-yaml FILE] [--remote-dir DIR]
 #
@@ -31,6 +32,7 @@ trap 'rm -rf "$out"' EXIT
 log "building bin/repos and bin/dashboard here"
 CGO_ENABLED=0 go build -o "$out/repos" ./cmd/repos
 go build -ldflags "-X main.version=$(git describe --tags --always --dirty 2>/dev/null)" -o "$out/dashboard" ./cmd/dashboard
+go build -o "$out/webhook" ./cmd/webhook
 CGO_ENABLED=0 go build -o "$out/health" ./cmd/health
 
 ssh_opts=(-o BatchMode=yes)
@@ -45,6 +47,7 @@ log "copying to $host:$remote"
 ssh "${ssh_opts[@]}" "$host" "mkdir -p '$remote/bin'"
 send "$out/repos" "$remote/bin/repos"
 send "$out/dashboard" "$remote/bin/dashboard"
+send "$out/webhook" "$remote/bin/webhook"
 send "$out/health" "$remote/bin/health"
 
 if [ "$tower" = 1 ]; then

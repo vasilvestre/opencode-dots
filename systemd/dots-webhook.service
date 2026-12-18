@@ -1,0 +1,15 @@
+[Unit]
+Description=dots GitHub webhook receiver: verifies X-Hub-Signature-256 and nudges the watcher (docs/remote.md)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/projects/perso/opencode-dots
+# The nudged tick runs tasks the same way dots-tick does: gh shim first (ADR 0056).
+Environment=STATE_DIR=%h/projects/perso/opencode-dots/state
+Environment=PATH=%h/projects/perso/opencode-dots/bin/shim:%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/projects/perso/opencode-dots/bin/webhook
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

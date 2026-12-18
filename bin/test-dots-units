@@ -33,7 +33,12 @@ done
 grep -q "dots-worker" "$h/sc.log" && ko "worker: a worker with no worker.env must not be started" || ok "worker: not started without DOTS_WORKER_URL"
 echo "DOTS_WORKER_URL=https://x/worker" >"$h/.config/dots/worker.env"; : >"$h/sc.log"
 bin/dots-units install --role worker >/dev/null 2>&1; grep -q "enable --now dots-worker.service" "$h/sc.log" && ok "worker: started once worker.env exists" || ko "worker start"
-[ -f "$u/dots-hub.service" ] && ko "worker: no hub unit expected"
+[ -f "$u/dots-hub.service" ] && ko "worker: no hub unit expected" || ok "worker: no hub unit expected"
+rm -f "$u"/*; : >"$h/sc.log"; bin/dots-units install --role server >/dev/null 2>&1
+grep -q "enable --now dots-webhook.service" "$h/sc.log" && ko "webhook: must not start without webhook.env" || ok "webhook: not started without the secret"
+echo "DOTS_WEBHOOK_SECRET=x" >"$h/.config/dots/webhook.env"; : >"$h/sc.log"
+bin/dots-units install --role server >/dev/null 2>&1; grep -q "enable --now dots-webhook.service" "$h/sc.log" && ok "webhook: started once webhook.env exists" || ko "webhook start"
+rm -f "$h/.config/dots/webhook.env"
 rm -f "$u"/*; bin/dots-units install --role server >/dev/null 2>&1
 grep -q "enable --now dots-hub.service" "$h/sc.log" && ko "server: the hub must wait for its binary and keys" || ok "server: the hub unit is written but not started without its keys"
 

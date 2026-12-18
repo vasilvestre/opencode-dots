@@ -1,7 +1,7 @@
 # Tasks of a server, run by bin/tick. NAME EVERY TIMEOUT COMMAND...
 health         10m  120  bin/health-check
 workspace-sync 15m  120  [ -f "$HOME/.config/dots/workspace.env" ] || exit 0; set -a; . "$HOME/.config/dots/workspace.env"; set +a; bin/workspace sync
-awf-gh         2m   180  bin/awf-gh-run
+awf-gh         15m  180  bin/awf-gh-run
 pr-states      10m  300  bin/pr-states
 sandbox-prune  1d   300  bin/sandbox-prune
 prune-state    1d   120  bin/prune-state --apply
