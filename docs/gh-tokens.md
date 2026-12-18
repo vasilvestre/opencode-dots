@@ -39,7 +39,10 @@ file or backup is safe, a shell as that user is not.
   `bin/git-credential-dots`, which reads the owner from the repository path. A run never writes your
   `~/.gitconfig`. `bin/sync` runs on the host as you, so it keeps your own git config and helper.
 - The watcher: `bin/awf-gh-run` runs one pass per mapped owner, with its token and its repositories, then one for the
-  rest.
+  rest. When this machine is a worker of a remote server (`DOTS_WORKER_URL` in `~/.config/dots/worker.env` is not
+  loopback), it skips the repositories in `~/.config/dots/served`, the ones that worker serves: the server's watcher
+  dispatches them, and polling them here would dispatch every event twice and spend a second GitHub rate limit. A
+  worker of a loopback queue still watches its repositories, and so does a repository the server does not serve.
 
 Run `bin/test-gh-token` and `bin/test-awf-gh-run` to see each rule.
 

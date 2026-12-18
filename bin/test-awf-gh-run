@@ -26,7 +26,8 @@ repos:
     workflow: review-pr
 F
 printf 'tok-acme' > "$w/acme.tok"; chmod 600 "$w/acme.tok"; printf 'acme %s\n' "$w/acme.tok" > "$w/map"
-export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service LOG=$w/log DOTS_GH_TOKENS=$w/map; : > "$LOG"
+unset DOTS_WORKER_URL
+export DOTS_PACK_CONF=/nonexistent DOTS_GH_MODE=service LOG=$w/log DOTS_GH_TOKENS=$w/map DOTS_WORKER_CONF=$w/no-worker.env DOTS_SERVED=$w/no-served; : > "$LOG"
 "$w/bin/awf-gh-run" awf-gh.yaml
 check two-passes  test "$(wc -l < "$LOG")" = 2
 check acme-token  grep -q '^tok-acme acme/webapp acme/api $' "$LOG"
@@ -38,4 +39,23 @@ check unchanged   grep -q '^default-tok acme/webapp acme/api other/site vasilves
 : > "$LOG"
 printf 'repos:\n  - repo: acme/webapp\n    workflow: review-pr\n' > "$w/only.yaml"; "$w/bin/awf-gh-run" only.yaml
 check no-empty    test "$(wc -l < "$LOG")" = 1
+# A remote worker upstream: the repositories its server serves are not watched here.
+printf 'acme/webapp\nvasilvestre/tool\n' > "$w/served"
+printf 'DOTS_WORKER_URL=https://hub.example/worker\n' > "$w/worker.env"
+: > "$LOG"; DOTS_WORKER_CONF=$w/worker.env DOTS_SERVED=$w/served "$w/bin/awf-gh-run" awf-gh.yaml
+check served-passes test "$(wc -l < "$LOG")" = 2
+check served-gone   test -z "$(grep -E 'acme/webapp|vasilvestre/tool' "$LOG")"
+check served-kept   grep -q '^tok-acme acme/api $' "$LOG"
+check served-rest   grep -q '^default-tok other/site $' "$LOG"
+# Every rule served: no pass at all.
+: > "$LOG"; DOTS_WORKER_CONF=$w/worker.env DOTS_SERVED=$w/served "$w/bin/awf-gh-run" only.yaml
+check served-none   test ! -s "$LOG"
+# No served file yet: nothing is skipped.
+printf 'DOTS_WORKER_URL=https://hub.example/worker\n' > "$w/worker.env"
+: > "$LOG"; DOTS_WORKER_CONF=$w/worker.env DOTS_SERVED=$w/no-served "$w/bin/awf-gh-run" only.yaml
+check served-absent grep -q '^tok-acme acme/webapp $' "$LOG"
+# A worker of the local queue (loopback URL) watches everything, as before.
+printf 'DOTS_WORKER_URL=http://127.0.0.1:3901/worker\n' > "$w/worker-local.env"
+: > "$LOG"; DOTS_WORKER_CONF=$w/worker-local.env DOTS_SERVED=$w/served "$w/bin/awf-gh-run" only.yaml
+check local-queue   grep -q '^tok-acme acme/webapp $' "$LOG"
 exit $fail

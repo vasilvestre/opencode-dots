@@ -2,6 +2,8 @@
 # One polling pass of every awf-gh watcher this machine has: the awf-gh.yaml and each
 # awf-gh.<executor>.yaml that `bin/repos generate` wrote. GH_TOKEN comes from .env, which is the
 # only thing the watcher needs from it. A machine with none has nothing to watch.
+# When this machine works for a remote server, it skips the repositories that server serves
+# (~/.config/dots/served): the server's watcher dispatches them (docs/gh-tokens.md).
 #
 #   bin/awf-gh-run [CONFIG...]
 set -uo pipefail
@@ -16,6 +18,25 @@ bin=bin/awf-gh; [ -x "$bin" ] || bin=$(command -v awf-gh) || { echo "awf-gh-run:
 # An owner with its own token (bin/gh-token, ADR 0056) is watched by its own pass with that token, over only its
 # repositories; the rest is watched with the machine's GH_TOKEN, as before.
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+# A machine that works for a remote server does not poll the repositories that server serves:
+# the server's watcher dispatches them, and watching them here would dispatch every event twice
+# and spend the GitHub rate limit. A worker of a loopback queue (this machine's own server) still
+# polls its repositories, and repositories the server does not serve stay watched here.
+wurl=${DOTS_WORKER_URL:-$(sed -n 's/^DOTS_WORKER_URL=//p' "${DOTS_WORKER_CONF:-$HOME/.config/dots/worker.env}" 2>/dev/null | head -1)}
+wurl=$(printf '%s' "$wurl" | tr -d "\"' ")
+served=
+case $wurl in
+  ''|http://127.0.0.1:*|http://127.0.0.1/*|http://localhost:*|http://localhost/*|https://127.0.0.1:*|https://127.0.0.1/*|https://localhost:*|https://localhost/*) ;;
+  *) served=$(awk '/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/ { printf "%s ", $0 }' "${DOTS_SERVED:-$HOME/.config/dots/served}" 2>/dev/null) ;;
+esac
+# without_served CONFIG OUT: CONFIG with the served repositories' rules left out
+without_served() {
+  awk -v repos=" $served " '
+    /^repos:/ { print; inrules = 1; next }
+    !inrules { print; next }
+    /^  - repo: / { keep = index(repos, " " $3 " ") == 0 }
+    keep { print }' "$1" > "$2"
+}
 # subset CONFIG in|out OWNER...: the file with only the rules of these owners (in), or without them (out)
 subset() {
   local c=$1 mode=$2; shift 2
@@ -28,16 +49,22 @@ subset() {
 rc=0; n=0
 for c in "${configs[@]}"; do
   [ -f "$c" ] || continue
+  src=$c
+  if [ -n "$served" ]; then
+    src=$tmp/served.yaml
+    without_served "$c" "$src"
+    grep -q '^  - repo: ' "$src" || continue
+  fi
   mapped=()
-  for o in $(awk '/^  - repo: /{split($3,a,"/"); print a[1]}' "$c" | sort -u); do
+  for o in $(awk '/^  - repo: /{split($3,a,"/"); print a[1]}' "$src" | sort -u); do
     bin/gh-token "$o" >/dev/null 2>&1 && mapped+=("$o")
   done
-  if [ ${#mapped[@]} -eq 0 ]; then "$bin" --config "$c" || rc=1; continue; fi
+  if [ ${#mapped[@]} -eq 0 ]; then "$bin" --config "$src" || rc=1; continue; fi
   for o in "${mapped[@]}"; do
-    n=$((n + 1)); subset "$c" in "$o" > "$tmp/$n.yaml"
+    n=$((n + 1)); subset "$src" in "$o" > "$tmp/$n.yaml"
     GH_TOKEN=$(bin/gh-token "$o") "$bin" --config "$tmp/$n.yaml" || rc=1
   done
-  n=$((n + 1)); subset "$c" out "${mapped[@]}" > "$tmp/$n.yaml"
+  n=$((n + 1)); subset "$src" out "${mapped[@]}" > "$tmp/$n.yaml"
   grep -q '^  - repo: ' "$tmp/$n.yaml" && { "$bin" --config "$tmp/$n.yaml" || rc=1; }
 done
 exit $rc
