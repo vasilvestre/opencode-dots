@@ -90,7 +90,8 @@ are gitignored so a customer name or logo never enters the public repository.
 The Config view manages global presets in `model-presets.yaml` (version 1).
 `light` covers `ask-pr/model`, `fix-ci/model`, `reply-pr/model` and
 `review-pr/address_model`. `default` covers `_fix-issue-owned/model`, `_fix-issue-external/model`, `tend-repo/model`
-and `review-pr/review_model`. A role can set an optional custom override; an
+and `create-pr/model`. `heavy` is the reviewer preset: `review-pr/review_model`,
+`fix-issue/review_model` and `create-pr/review_model`. A role can set an optional custom override; an
 override wins over its preset.
 
 A repository routed to `provider: claude` cannot use those IDs: the `claude`
@@ -103,7 +104,8 @@ Workflows read the file when a run starts (`bin/model`), so a saved change
 applies to the next run without restarting awf or OpenCode, and nothing else is
 written. The Run dialog still overrides one run, and a running request keeps its
 started model. A `tend-repo` override does not change the resolved roles of its
-nested `review-pr` run. See [ADR 0052](../ADR/0052-workflows-read-model-presets-at-run-time.md).
+nested `review-pr` run. See [ADR 0052](../ADR/0052-workflows-read-model-presets-at-run-time.md) and
+[ADR 0081](../ADR/0081-a-heavy-model-preset.md).
 
 Prices come from awf itself: since v0.12.0 it records what each agent step cost
 (`cost_usd`) in the run log, and the page sums that per run. A run started by an

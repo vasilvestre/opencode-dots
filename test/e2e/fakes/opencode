@@ -73,6 +73,17 @@ case "$prompt" in
     esac
     ;;
 
+  "You open a pull request for "*)
+    repo=$(printf '%s' "$first" | sed -n 's/^You open a pull request for \([^,]*\), key \(.*\)\.$/\1/p')
+    key=$(printf '%s' "$first" | sed -n 's/^You open a pull request for \([^,]*\), key \(.*\)\.$/\2/p')
+    echo "agent create-pr $repo $key" >> "$FAKE_DIR/agent.steps"
+    d=$STATE_DIR/pr/$repo/$key
+    echo "changed" >> "$d/work/src.txt"
+    printf 'Add JSON support\n\nMakes src.txt handle JSON as the request asked.\n' > "$d/pr.md"
+    printf 'Changed src.txt for the request.\n' > "$d/answer.md"
+    printf 'canned worklog\n' > "$d/worklog.md"
+    ;;
+
   "You review your own fix for "*)
     repo=$(printf '%s' "$first" | sed -n 's/^You review your own fix for \([^,]*\), issue #\([0-9]*\)\.$/\1/p')
     iss=$(printf '%s' "$first" | sed -n 's/^You review your own fix for \([^,]*\), issue #\([0-9]*\)\.$/\2/p')

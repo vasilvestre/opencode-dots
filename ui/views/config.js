@@ -204,6 +204,7 @@ export function mountConfig(el, arg) {
       presetInputs = {
         light: modelField("model-preset-light", presets.light, { preset: "light" }, catalogID),
         default: modelField("model-preset-default", presets.default, { preset: "default" }, catalogID),
+        heavy: modelField("model-preset-heavy", presets.heavy, { preset: "heavy" }, catalogID),
       };
       if (hasClaude) {
         presetInputs.claude_light = modelField("model-preset-claude-light", presets.claude_light, { preset: "claude_light" }, "claude-catalog");
@@ -259,7 +260,8 @@ export function mountConfig(el, arg) {
           h("div", { class: "stack", style: { gap: "10px" } },
             h("h3", {}, "opencode"),
             preset("model-preset-light", t("config.light_preset"), presetInputs.light, t("config.ask_ci_fixes_replies_and")),
-            preset("model-preset-default", t("config.default_preset"), presetInputs.default, t("config.issue_fixes_daily_tending_and"))),
+            preset("model-preset-default", t("config.default_preset"), presetInputs.default, t("config.issue_fixes_daily_tending_and")),
+            preset("model-preset-heavy", t("config.heavy_preset"), presetInputs.heavy, t("config.reviews_before_publishing"))),
           hasClaude ? h("div", { class: "stack", style: { gap: "10px" } },
             h("h3", {}, "claude"),
             preset("model-preset-claude-default", t("config.claude_default_preset"), presetInputs.claude_default, t("config.reviews_when_a_repository_is")),

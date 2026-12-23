@@ -59,7 +59,7 @@ your mind by writing a new one that supersedes it.
 | [0049](0049-one-tick-timer-per-machine.md) | One tick timer per machine, installed by role | accepted | 2026-11-27 |
 | [0050](0050-trust-needs-europe-and-zero-retention.md) | From client up, the code stays in Europe and only zero-retention models read it | proposed | 2026-11-27 |
 | [0051](0051-read-access-shows-repository-names.md) | Read access shows repository names | proposed | 2026-11-27 |
-| [0052](0052-workflows-read-model-presets-at-run-time.md) | Workflows read the model presets when a run starts | accepted | 2026-11-27 |
+| [0052](0052-workflows-read-model-presets-at-run-time.md) | Workflows read the model presets when a run starts | superseded by 0081 | 2026-11-27 |
 | [0053](0053-sessions-slide-seven-hours.md) | A sign-in session slides for seven hours, up to a day | accepted | 2026-11-28 |
 | [0054](0054-classification-can-be-turned-off-per-repository.md) | Classification can be turned off for a repository | accepted | 2026-11-29 |
 | [0055](0055-workflows-are-a-pack.md) | Workflows ship as a pack; the tuned pack stays private | accepted | 2026-12-01 |
@@ -88,6 +88,7 @@ your mind by writing a new one that supersedes it.
 | [0078](0078-a-sensitive-change-is-held-on-its-diff.md) | A sensitive change is held on its diff, not on the words of the item | accepted | 2026-12-15 |
 | [0079](0079-a-polite-release-does-not-spend-an-attempt.md) | A polite release does not spend an attempt | accepted | 2026-12-16 |
 | [0080](0080-a-stopped-run-resumes-from-a-shell-written-checkpoint.md) | A stopped run resumes from a shell-written checkpoint | accepted | 2026-12-16 |
+| [0081](0081-a-heavy-model-preset.md) | A heavy model preset for the review roles | accepted | 2026-12-23 |
 
 ## When to write one
 

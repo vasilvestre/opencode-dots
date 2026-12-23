@@ -52,7 +52,7 @@ The team routes (`/api/team`, `/api/team/say`, `/api/team/prompts`, `/api/team/p
 ## MODEL PRESETS
 
 The Config view's Model defaults form uses `GET /api/models` and `PUT /api/models` (ADR 0052). The
-tracked root `model-presets.yaml` has `version: 1`, four required presets (`light`, `default`,
+tracked root `model-presets.yaml` has `version: 1`, five required presets (`light`, `default`, `heavy`,
 `claude_light`, `claude_default`) and optional per-role overrides. `internal/models` holds the role
 table, the validation and the file; this handler is the HTTP glue. Workflows read the file when a
 run starts (`bin/model`), so the dashboard writes nothing else and a save applies to the next run.
