@@ -7,6 +7,7 @@
 #   bin/run WORKFLOW [key=value ...] [--follow]
 #   bin/run review-pr repo=owner/repo pr=123 --follow
 #   bin/run fix-issue repo=owner/repo issue=ABC-17 --follow   # a tracker key fills ticket too
+#   bin/run create-pr repo=owner/repo key=jsonsc task="support jsonsc" --follow
 #   bin/run review-pr --here          # repo, pr, sha from the current checkout
 #
 # A pull request workflow needs the head commit: pass `pr` and `sha` is filled
@@ -41,7 +42,7 @@ for pair in "${args[@]:1}"; do
   key=${pair%%=*}
   given="$given$key "
   case "$key" in
-    repo|pr|issue|sha|ticket|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|self_review|upstream|advisory|provider|channel|role|item|why|theory|frame|for|agent) ;;
+    repo|pr|issue|sha|ticket|event|autonomy|identity|budget|model|sandbox|label|language|dry_run|classify|verify|self_review|upstream|advisory|provider|channel|role|item|why|theory|frame|for|agent|key|task) ;;
     *) echo "run: unknown input: $key (see docs/workflows.md)" >&2; exit 2 ;;
   esac
   # An agent that reads a workflow's documentation can mistake prose for an input and post it.
@@ -65,6 +66,11 @@ for pair in "${args[@]:1}"; do
       || { echo "run: self_review must be on or off, got '$value'" >&2; exit 2; } ;;
     for) [[ $value =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]] \
       || { echo "run: for must be a GitHub login, got '$value'" >&2; exit 2; } ;;
+    # create-pr names its branch pr/<key> and its run directory, so the key is a slug.
+    key) [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] \
+      || { echo "run: key must be a short slug (letters, digits, . _ -), got '$value'" >&2; exit 2; } ;;
+    task) [ -n "$value" ] \
+      || { echo "run: task must not be empty" >&2; exit 2; } ;;
   esac
   inputs=$(printf '%s' "$inputs" | jq -c --arg k "$key" --arg v "${pair#*=}" '. + {($k): $v}')
 done
@@ -77,9 +83,10 @@ if [ -n "$keyed" ]; then
   inputs=$(printf '%s' "$inputs" | jq -c --arg t "$keyed" '. + {ticket:$t}')
 fi
 
-# A fix run reviews its own change before publishing, unless the caller says otherwise; extensions/jira/bin/jira-take
-# asks the same way. `self_review=off` publishes what the agent wrote without the second pass.
-if [ "$wf" = fix-issue ] && [ "$(printf '%s' "$inputs" | jq -r 'has("self_review")')" = false ]; then
+# A fix or create-pr run reviews its own change before publishing, unless the caller says otherwise;
+# extensions/jira/bin/jira-take asks the same way. `self_review=off` publishes what the agent wrote
+# without the second pass.
+if { [ "$wf" = fix-issue ] || [ "$wf" = create-pr ]; } && [ "$(printf '%s' "$inputs" | jq -r 'has("self_review")')" = false ]; then
   inputs=$(printf '%s' "$inputs" | jq -c '. + {self_review:"on"}')
 fi
 

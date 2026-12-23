@@ -5,7 +5,7 @@
 # repository. See docs/e2e.md for the matrix, the fakes and the known defects.
 #
 #   bin/test-e2e                 everything
-#   bin/test-e2e fix-issue       one section: fix-issue review classify held baseline upstream identity budget
+#   bin/test-e2e fix-issue       one section: fix-issue review classify held baseline upstream identity budget create-pr
 #   E2E_KEEP=1 bin/test-e2e ...  keep the scratch trees (their paths are printed)
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -1520,6 +1520,48 @@ needs() {
   done
 }
 
+section_create_pr() {
+  say "== create-pr: opens a pull request with no existing issue =="
+
+  case_new "create-pr basic"
+  run_wf create-pr repo=$REPO key=jsonsc task="Support JSON output"
+  check "create-pr: the run succeeds" test "$RC" = 0
+  check "create-pr: the agent ran once" agent_ran create-pr
+  check "create-pr: the branch pr/jsonsc is pushed" has_branch pr/jsonsc
+  check "create-pr: the change is on the branch" bash -c "git -C $T/remotes/tester/demo.git show pr/jsonsc:src.txt | grep -qx changed"
+  check "create-pr: one pull request created" gh_once '^gh pr create '
+  check "create-pr: the body has no Closes line" bash -c "! grep -q 'Closes #' $T/fake/posted/*pr-create.md"
+  check "create-pr: no issue was touched" gh_none '^gh issue '
+  check "create-pr: the pull request URL is recorded" test -s "$T/state/pr/$REPO/jsonsc/pr-url"
+  case_done
+
+  case_new "create-pr rerun updates the open pull request"
+  run_wf create-pr repo=$REPO key=jsonsc task="Support JSON output"
+  check "create-pr rerun: the run succeeds" test "$RC" = 0
+  run_wf create-pr repo=$REPO key=jsonsc task="Support JSON output"
+  check "create-pr rerun: the second run succeeds" test "$RC" = 0
+  check "create-pr rerun: one pull request created in all" gh_once '^gh pr create '
+  check "create-pr rerun: the open pull request is updated" gh_once '^gh pr edit '
+  case_done
+
+  case_new "create-pr held at propose"
+  run_wf create-pr repo=$REPO key=jsonsc task="Support JSON output" autonomy=propose
+  check "create-pr propose: the run succeeds" test "$RC" = 0
+  check "create-pr propose: nothing pushed" no_branch pr/jsonsc
+  check "create-pr propose: no pull request" gh_none '^gh pr create'
+  check "create-pr propose: push held once" test "$(held_of push)" = 1
+  check "create-pr propose: open-pr held once too" test "$(held_of open-pr)" = 1
+  check "create-pr propose: no held record closes an issue" bash -c "! grep -l '^closes:' $T/state/held/* 2>/dev/null"
+  case_done
+
+  case_new "create-pr publishes at act"
+  run_wf create-pr repo=$REPO key=jsonsc task="Support JSON output" autonomy=act
+  check "create-pr act: the run succeeds" test "$RC" = 0
+  check "create-pr act: the branch is pushed" has_branch pr/jsonsc
+  check "create-pr act: one pull request created" gh_once '^gh pr create '
+  case_done
+}
+
 section_resume() {
   say "== resume: a stopped run continues from its checkpoint (ADR 0080) =="
   local clone d
@@ -1617,4 +1659,5 @@ want identity && needs fix-issue review-pr && section_identity
 want budget && needs fix-issue review-pr tend-repo && section_budget
 want verify && needs fix-issue && section_verify
 want resume && needs fix-issue review-pr reply-pr && section_resume
+want create-pr && needs create-pr && section_create_pr
 summary

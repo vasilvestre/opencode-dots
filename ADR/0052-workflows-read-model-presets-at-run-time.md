@@ -1,9 +1,9 @@
 # 0052. Workflows read the model presets when a run starts
 
-- Status: accepted
+- Status: superseded by 0081
 - Date: 2026-11-27
 - Supersedes: 0019
-- Superseded by: none
+- Superseded by: 0081
 
 ## Context
 

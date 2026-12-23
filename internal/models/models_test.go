@@ -13,6 +13,7 @@ const doc = `version: 1
 presets:
     light: acme/small
     default: acme/big
+    heavy: acme/heavy
     claude_light: haiku
     claude_default: sonnet
 overrides:
@@ -31,7 +32,9 @@ func load(t *testing.T, s string) *Configuration {
 func TestResolveTakesTheOverrideThenThePreset(t *testing.T) {
 	c := load(t, doc)
 	for key, want := range map[string]string{"ask-pr/model": "acme/small", "tend-repo/model": "acme/big",
-		"review-pr/address_model": "other/fixer", "review-pr/claude_review_model": "sonnet", "nope/model": ""} {
+		"review-pr/address_model": "other/fixer", "review-pr/claude_review_model": "sonnet",
+		"review-pr/review_model": "acme/heavy", "fix-issue/review_model": "acme/heavy",
+		"create-pr/model": "acme/big", "create-pr/review_model": "acme/heavy", "nope/model": ""} {
 		if got := c.Resolve(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
@@ -45,11 +48,12 @@ func TestParseRefusesWhatItCannotRead(t *testing.T) {
 		"unknown key":       doc + "extra: 1\n",
 		"version":           strings.Replace(doc, "version: 1", "version: 2", 1),
 		"missing preset":    strings.Replace(doc, "    claude_light: haiku\n", "", 1),
+		"missing heavy":     strings.Replace(doc, "    heavy: acme/heavy\n", "", 1),
 		"unknown preset":    strings.Replace(doc, "    light:", "    tiny: acme/x\n    light:", 1),
 		"bad model":         strings.Replace(doc, "acme/small", "small", 1),
 		"claude with slash": strings.Replace(doc, "haiku", "a/haiku", 1),
 		"unknown role":      doc + "    ghost/model: a/b\n",
-		"same reviewers":    strings.Replace(doc, "other/fixer", "acme/big", 1),
+		"same reviewers":    strings.Replace(doc, "other/fixer", "acme/heavy", 1),
 	} {
 		if _, err := Parse([]byte(s)); err == nil {
 			t.Errorf("%s was accepted", name)

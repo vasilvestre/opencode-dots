@@ -79,7 +79,7 @@ route that one repository to Claude Code instead with `inputs: {provider:
 claude}` (needs `DOT_CLAUDE` configured; see `bin/configure` and the root
 `README.md`).
 
-Single-agent workflows (`reply-pr`, `tend-repo`, `fix-issue`, `fix-ci` and
+Single-agent workflows (`reply-pr`, `tend-repo`, `fix-issue`, `create-pr`, `fix-ci` and
 `ask-pr`) use `model`. `review-pr` uses `review_model` for the reviewer and
 `address_model` for the fixer. Their effective models must differ so the
 reviewer does not approve its own work.
@@ -90,11 +90,13 @@ through `GET /api/models` and `PUT /api/models`. Its role mapping is fixed:
 | Preset | Roles |
 | --- | --- |
 | `light` | `ask-pr/model`, `fix-ci/model`, `rebase-pr/model`, `_classify-item/model`, `reply-pr/model`, `review-pr/address_model` |
-| `default` | `_fix-issue-owned/model`, `_fix-issue-external/model`, `tend-repo/model`, `review-pr/review_model`, `fix-issue/review_model` |
+| `default` | `_fix-issue-owned/model`, `_fix-issue-external/model`, `tend-repo/model`, `create-pr/model` |
+| `heavy` | `review-pr/review_model`, `fix-issue/review_model`, `create-pr/review_model` |
 | `claude_default` | `review-pr/claude_review_model` |
 | `claude_light` | `review-pr/claude_address_model` |
 
-All four presets are required. The claude pair uses claude names (`sonnet`,
+All five presets are required. `heavy` is the reviewer preset: the stronger model the
+review roles use. The claude pair uses claude names (`sonnet`,
 `claude-sonnet-4-5`, `sonnet[1m]`), because awf passes the model to the `claude`
 CLI unchanged. A role can set an optional custom override, which wins over its
 assigned preset.
@@ -105,7 +107,8 @@ one and otherwise `bin/model ROLE PRESET`, which reads `model-presets.yaml` when
 the run starts; the agent step reads `{{.states.pick_model.Output}}`.
 `review-pr` has two such steps, `pick_review_model` and `pick_address_model`,
 that also choose the opencode or the claude role by `inputs.provider`. See
-[ADR 0052](../ADR/0052-workflows-read-model-presets-at-run-time.md).
+[ADR 0052](../ADR/0052-workflows-read-model-presets-at-run-time.md) and
+[ADR 0081](../ADR/0081-a-heavy-model-preset.md).
 
 Automatic runs from `awf-gh`, Ask and `bin/tend` omit model inputs and use the
 saved presets. The Run dialog can override a model for one run.

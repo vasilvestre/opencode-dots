@@ -37,8 +37,8 @@ const (
 var (
 	idRE       = regexp.MustCompile(Pattern)
 	claudeIDRE = regexp.MustCompile(ClaudePattern)
-	// presetNames are the four presets the file holds, all required.
-	presetNames = []string{"claude_default", "claude_light", "default", "light"}
+	// presetNames are the five presets the file holds, all required.
+	presetNames = []string{"claude_default", "claude_light", "default", "heavy", "light"}
 )
 
 // Role is one model a workflow reads: the Input of Workflow, assigned to a preset. The workflow
@@ -63,11 +63,13 @@ var Roles = []Role{
 	role("_classify-item", "model", "light", "opencode"),
 	role("_fix-issue-owned", "model", "default", "opencode"),
 	role("_fix-issue-external", "model", "default", "opencode"),
-	role("fix-issue", "review_model", "default", "opencode"),
+	role("fix-issue", "review_model", "heavy", "opencode"),
+	role("create-pr", "model", "default", "opencode"),
+	role("create-pr", "review_model", "heavy", "opencode"),
 	role("reply-pr", "model", "light", "opencode"),
 	role("mail-recap", "model", "default", "opencode"),
 	role("fix-advisory", "model", "default", "opencode"),
-	role("review-pr", "review_model", "default", "opencode"),
+	role("review-pr", "review_model", "heavy", "opencode"),
 	role("review-pr", "address_model", "light", "opencode"),
 	role("review-pr", "claude_review_model", "claude_default", "claude"),
 	role("review-pr", "claude_address_model", "claude_light", "claude"),
@@ -132,7 +134,7 @@ func Parse(data []byte) (*Configuration, error) {
 	return &c, nil
 }
 
-// Validate checks the version, the four presets, every override and, for each provider, that the
+// Validate checks the version, the five presets, every override and, for each provider, that the
 // reviewer is not the model that fixes what it reviewed.
 func (c *Configuration) Validate() error {
 	if c.Version != version {

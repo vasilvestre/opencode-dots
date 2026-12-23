@@ -2,11 +2,11 @@ version: 1
 presets:
     claude_default: sonnet
     claude_light: haiku
-    default: opencode-go/deepseek-v4.1-flash
-    light: opencode-go/deepseek-v4.1-flash
+    default: litellm/deepseek-flash
+    heavy: litellm/heavy
+    light: litellm/deepseek-flash
 overrides:
-    fix-issue/review_model: opencode-go/deepseek-v4.1-flash#high
-    review-pr/address_model: opencode-go/deepseek-v4.1-flash#high
-    team-turn/back: opencode-go/deepseek-v4.1-flash
-    team-turn/front: opencode-go/deepseek-v4.1-flash
-    team-turn/lead: opencode-go/deepseek-v4.1-flash
+    review-pr/address_model: litellm/deepseek-flash#high
+    team-turn/back: litellm/deepseek-flash
+    team-turn/front: litellm/deepseek-flash
+    team-turn/lead: litellm/deepseek-flash

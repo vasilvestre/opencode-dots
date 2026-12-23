@@ -15,6 +15,7 @@ version: 1
 presets:
     light: acme/small
     default: acme/big#thinking
+    heavy: acme/heavy
     claude_light: haiku
     claude_default: "sonnet[1m]"
 overrides:
@@ -25,6 +26,7 @@ m() { MODEL_PRESETS=$tmp/presets.yaml bin/model "$@"; }
 check "a role takes its preset" test "$(m ask-pr/model light)" = acme/small
 check "a variant is kept" test "$(m tend-repo/model default)" = "acme/big#thinking"
 check "an override wins over the preset" test "$(m review-pr/address_model light)" = other/model-2
+check "a heavy role resolves the heavy preset" test "$(m create-pr/review_model heavy)" = acme/heavy
 check "a quoted claude name loses its quotes" test "$(m review-pr/claude_review_model claude_default)" = "sonnet[1m]"
 check "an unknown preset fails" bash -c "! MODEL_PRESETS=$tmp/presets.yaml bin/model ask-pr/model nope"
 check "a missing file fails" bash -c "! MODEL_PRESETS=$tmp/none bin/model ask-pr/model light"

@@ -17,6 +17,7 @@ const presetsDoc = `version: 1
 presets:
     light: acme/small
     default: acme/big
+    heavy: acme/heavy
     claude_light: haiku
     claude_default: sonnet
 overrides:

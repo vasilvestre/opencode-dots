@@ -34,11 +34,13 @@ workflows that do the work (`review-pr`, `reply-pr`, `fix-issue`, `fix-ci`, `ten
 
 ## MODEL PRESETS
 
-- The tracked root `model-presets.yaml` uses version 1. It holds four required presets (`light`,
-  `default`, `claude_light`, `claude_default`) plus optional per-role overrides (ADR 0052).
+- The tracked root `model-presets.yaml` uses version 1. It holds five required presets (`light`,
+  `default`, `heavy`, `claude_light`, `claude_default`) plus optional per-role overrides (ADR 0052,
+  0081).
 - The fixed mapping assigns `ask-pr/model`, `fix-ci/model`, `rebase-pr/model`, `_classify-item/model`, `reply-pr/model` and
   `review-pr/address_model` to `light`. It assigns `_fix-issue-owned/model`, `_fix-issue-external/model`,
-  `tend-repo/model` and `review-pr/review_model` to `default`. The claude pair covers
+  `tend-repo/model` and `create-pr/model` to `default`. `heavy` is the reviewer preset and covers
+  `review-pr/review_model`, `fix-issue/review_model` and `create-pr/review_model`. The claude pair covers
   `review-pr/claude_review_model` and `review-pr/claude_address_model`.
 - An override wins over its assigned preset. Workflows read the file when a run starts: a
   `pick_model` step prints the `model` input when the run gave one, else `bin/model ROLE PRESET`.
