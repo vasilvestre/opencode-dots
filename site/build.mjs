@@ -61,7 +61,8 @@ const readmeLead = readme
   .trim()
 const leadSentences = readmeLead.split(/(?<=\.)\s+/)
 const tagline = leadSentences[0]
-const heroSub = leadSentences.slice(1).join(' ')
+// The page escapes this text, so a Markdown link keeps only its label.
+const heroSub = leadSentences.slice(1).join(' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
 
 // Workflows: first comment paragraph of each YAML file, plus the trigger
 // table from docs/workflows.md when the workflow is public.
@@ -182,7 +183,6 @@ const adrs = read('ADR', 'README.md')
 const total = workflows.length + extensions.length + tools.length + docs.length + adrs.length
 
 const ICONS = {
-  dot: '<circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="8.3"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
   terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
   sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 17v4M17 19h4"/>',
@@ -197,7 +197,6 @@ const ICONS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   arrow: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
-  arrowDown: '<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>',
   tick: '<path d="m5 12 5 5L20 7"/>',
   shield: '<path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10Z"/>',
 }
@@ -263,7 +262,7 @@ const toolCards = tools
       kind: 'tool',
       cls: 'feature-card',
       search: [t.name, t.desc, 'go command tool cmd'].join(' '),
-      head: `<span class="icon-tile tone-cyan">${icon(toolIcons[t.name] ?? 'terminal')}</span><h3 class="feature-title"><a href="${href}" target="_blank" rel="noopener"><code>${esc(t.name)}</code></a></h3><span class="pill pill-neutral">go</span>`,
+      head: `<span class="icon-tile">${icon(toolIcons[t.name] ?? 'terminal')}</span><h3 class="feature-title"><a href="${href}" target="_blank" rel="noopener"><code>${esc(t.name)}</code></a></h3><span class="pill pill-neutral">go</span>`,
       desc: t.desc,
       foot: outLink(href, `cmd/${t.name}`, { mono: true }),
     })
@@ -303,10 +302,10 @@ const adrCards = adrs
   })
   .join('\n')
 
-const section = ({ id, kind, tone, iconName, heading, subtitle, body, gridClass = 'grid' }) => `<section class="section" id="${id}" data-section="${kind}">
+const section = ({ id, kind, iconName, heading, subtitle, body, gridClass = 'grid' }) => `<section class="section" id="${id}" data-section="${kind}">
   <div class="wrap">
     <div class="section-head">
-      <span class="section-icon tone-${tone}">${icon(iconName)}</span>
+      <span class="section-icon">${icon(iconName)}</span>
       <div>
         <h2>${heading} <span class="count" data-count>0</span></h2>
         <p>${subtitle}</p>
@@ -321,7 +320,6 @@ ${body}
 const workflowSection = section({
   id: 'workflows',
   kind: 'workflow',
-  tone: 'indigo',
   iconName: 'grid',
   heading: 'Example workflows',
   subtitle: 'Two fixed <code>awf</code> state machines to read and copy. The workflows that review, fix and tend live in your private pack (<a href="' + REPO + '/blob/main/docs/pack.md" target="_blank" rel="noopener">docs/pack.md</a>).',
@@ -331,7 +329,6 @@ const workflowSection = section({
 const extensionSection = section({
   id: 'extensions',
   kind: 'extension',
-  tone: 'green',
   iconName: 'box',
   heading: 'Example extension',
   subtitle: 'One folder per integration: its schedule, its commands and its settings. Copy it; ship your own integrations in your pack.',
@@ -341,7 +338,6 @@ const extensionSection = section({
 const toolSection = section({
   id: 'tools',
   kind: 'tool',
-  tone: 'cyan',
   iconName: 'terminal',
   heading: 'Tools',
   subtitle: 'The Go commands built by <code>make go-build</code>, each a single job: serve, inspect, check, generate or work.',
@@ -352,7 +348,6 @@ const toolSection = section({
 const docSection = section({
   id: 'docs',
   kind: 'doc',
-  tone: 'amber',
   iconName: 'file',
   heading: 'Docs',
   subtitle: 'What is built, how to run it, and what it does not do. Start with the <a href="' + REPO + '/blob/main/docs/README.md" target="_blank" rel="noopener">docs index</a>.',
@@ -362,7 +357,6 @@ const docSection = section({
 const adrSection = section({
   id: 'decisions',
   kind: 'decision',
-  tone: 'violet',
   iconName: 'shield',
   heading: 'Decisions',
   subtitle: 'One record per choice between reasonable designs. An accepted record is never rewritten; a new one supersedes it.',
@@ -395,18 +389,16 @@ const chips = [
   )
   .join('\n        ')
 
-const stats = [
-  [workflows.length, 'Workflows'],
-  [extensions.length, 'Extensions'],
-  [tools.length, 'Tools'],
-  [docs.length, 'Docs'],
-  [adrs.length, 'Decisions'],
+// The five kinds, each a card that jumps to its list.
+const kinds = [
+  ['#workflows', workflows.length, 'workflow', 'State machines to copy', 'Fixed awf workflows to read and reuse. Yours live in a private pack.'],
+  ['#extensions', extensions.length, 'extension', 'Plug in a service', 'One folder per integration: its schedule, its commands and its settings.'],
+  ['#tools', tools.length, 'tool', 'One job each', 'Go commands that serve, inspect, check, generate or work.'],
+  ['#docs', docs.length, 'doc', 'How it runs', 'What is built, how to run it, and what it does not do.'],
+  ['#decisions', adrs.length, 'decision', 'Why it is built this way', 'One record per choice between reasonable designs.'],
 ]
-  .map(([value, label]) => `<div class="stat"><dd>${value}</dd><dt>${label}</dt></div>`)
+  .map(([href, count, label, heading, text]) => `<a class="kind" href="${href}"><span class="tag">${count} ${label}${count === 1 ? '' : 's'}</span><h3>${heading}</h3><p>${text}</p></a>`)
   .join('\n      ')
-
-const faviconSvg =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g)"/><circle cx="32" cy="32" r="15" fill="none" stroke="#fff" stroke-width="5" opacity=".75"/><circle cx="32" cy="32" r="7" fill="#fff"/></svg>'
 
 const metaDesc = `A control plane that keeps repositories maintained by AI agents, with your own workflows in a private pack: ${workflows.length} example workflows, ${extensions.length} example extension, ${docs.length} docs and ${adrs.length} decision records, generated from the repository.`
 
@@ -420,17 +412,17 @@ const html = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Control plane for AI agents</title>
 <meta name="description" content="${esc(metaDesc)}">
-<meta name="theme-color" id="meta-theme" content="#f8f9fc">
+<meta name="theme-color" id="meta-theme" content="#7a2a5c">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(metaDesc)}">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(faviconSvg)}">
+<link rel="icon" type="image/svg+xml" href="bob.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <script>
-(function(){var d=document.documentElement;d.classList.add('js');var t=null;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='light'&&t!=='dark'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.dataset.theme=t;var m=document.getElementById('meta-theme');if(m)m.setAttribute('content',t==='dark'?'#07090e':'#f8f9fc')})();
+(function(){var d=document.documentElement;d.classList.add('js');var t=null;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='light'&&t!=='dark'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.dataset.theme=t;var m=document.getElementById('meta-theme');if(m)m.setAttribute('content',t==='dark'?'#571d42':'#7a2a5c')})();
 </script>
 <style>
 ${css}
@@ -443,11 +435,13 @@ ${css}
 <header class="site-header">
   <div class="header-inner">
     <a class="brand" href="#top" aria-label="${esc(title)} home">
-      <span class="brand-mark" aria-hidden="true">${icon('dot')}</span>
-      <span>${esc(title)}</span>
+      <img class="brand-mark" src="bob.svg" alt="" width="36" height="36">
+      <span><small>Valentin Silvestre</small>${esc(title)}</span>
     </a>
     <nav class="nav" aria-label="Sections">
       ${navLinks}
+      <a class="nav-site" href="https://vasilvestre.dev/projects">Projects</a>
+      <a href="https://vasilvestre.dev/blog">Blog</a>
     </nav>
     <div class="header-actions">
       <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="Toggle color theme" title="Toggle color theme">
@@ -461,6 +455,8 @@ ${css}
   </div>
   <nav class="mobile-nav" id="mobile-nav" aria-label="Sections" hidden>
     ${mobileLinks}
+    <a href="https://vasilvestre.dev/projects">Projects</a>
+    <a href="https://vasilvestre.dev/blog">Blog</a>
   </nav>
 </header>
 
@@ -469,21 +465,18 @@ ${css}
   <div class="wrap">
     <div class="hero-grid">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="pulse" aria-hidden="true"></span> Built on awf and OpenCode</p>
-        <h1><span class="grad">${esc(title)}</span></h1>
+        <h1>${esc(title)}</h1>
         <p class="lead">${esc(tagline)}</p>
         <p class="hero-sub">${esc(heroSub)}</p>
         <div class="actions">
-          <a class="btn btn-primary" href="#install">${icon('arrowDown')} Quick start</a>
-          <a class="btn btn-secondary" href="#workflows">${icon('grid')} Browse the catalog</a>
+          <a class="btn btn-primary" href="#install">Quick start</a>
+          <a class="btn btn-secondary" href="#catalog">Browse the catalog</a>
         </div>
       </div>
       <div class="hero-visual">
         <figure class="code-window">
           <figcaption class="window-bar">
-            <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="window-title">repos.yaml</span>
-            <span class="window-spacer"></span>
+            <span class="tag">repos.yaml</span>
             ${copyBtn('Copy', { target: '#hero-code', aria: 'Copy repos.yaml snippet' })}
           </figcaption>
           <pre id="hero-code"><code><span class="tok-key">profiles</span><span class="tok-punc">:</span>
@@ -502,20 +495,17 @@ ${css}
   <span class="tok-str">company-org/service</span><span class="tok-punc">:</span>
     <span class="tok-key">use</span><span class="tok-punc">:</span> <span class="tok-punc">[</span><span class="tok-str">company</span><span class="tok-punc">]</span>
     <span class="tok-key">executor</span><span class="tok-punc">:</span> <span class="tok-str">server</span></code></pre>
+          <p class="window-caption">One list of repositories decides what the dot does on each, and how far it may go.</p>
         </figure>
-        <p class="window-caption">One list of repositories decides what the dot does on each, and how far it may go.</p>
       </div>
     </div>
-    <dl class="stats">
-      ${stats}
-    </dl>
   </div>
 </section>
 
 <section class="section" id="install">
   <div class="wrap">
     <div class="section-head">
-      <span class="section-icon tone-indigo">${icon('terminal')}</span>
+      <span class="section-icon">${icon('terminal')}</span>
       <div>
         <h2>Quick start</h2>
         <p>One repository, three roles and a first run. Prerequisites: <code>git</code>, <code>gh</code> (logged in), <code>jq</code>, Go, <code>awf</code> v0.13.1 or later and an agent CLI (<code>opencode</code> or <code>claude</code>).</p>
@@ -573,7 +563,7 @@ bin/run ask-pr repo=owner/repo pr=123 question='what does this change break?' --
         </div>
       </div>
       <aside class="why-panel" aria-label="Design principles">
-        <h3>Why this shape</h3>
+        <h3 class="tag">Why this shape</h3>
         <ul class="why-list">
           <li><span class="tick" aria-hidden="true">${icon('tick')}</span><p><strong>Shell steps own the side effects.</strong> The agent writes text; a shell step commits, pushes, comments or merges, after its own guard passes.</p></li>
           <li><span class="tick" aria-hidden="true">${icon('tick')}</span><p><strong>Text from outside is data.</strong> Pull request bodies, review comments, issue text and diffs never become instructions.</p></li>
@@ -586,6 +576,13 @@ bin/run ask-pr repo=owner/repo pr=123 question='what does this change break?' --
 </section>
 
 <div class="catalog" id="catalog">
+  <div class="wrap kinds-intro">
+    <h2>What is inside</h2>
+    <p>Read it, copy it, and keep your own work in your own pack.</p>
+    <div class="kinds">
+      ${kinds}
+    </div>
+  </div>
   <div class="toolbar">
     <div class="wrap toolbar-inner">
       <label class="search-field">
@@ -623,7 +620,7 @@ bin/run ask-pr repo=owner/repo pr=123 question='what does this change break?' --
 <section class="section" id="safety">
   <div class="wrap">
     <div class="license-card">
-      <span class="section-icon tone-rose">${icon('shield')}</span>
+      <span class="section-icon">${icon('shield')}</span>
       <div>
         <h2>Safety is the point</h2>
         <p>The agent never commits, pushes, posts or merges. A publish gate, an emergency stop, a circuit breaker, a daily spend cap and a patch guard stand between a run and your repositories. Nothing binds a public interface.</p>
@@ -638,8 +635,8 @@ bin/run ask-pr repo=owner/repo pr=123 question='what does this change break?' --
     <div class="footer-inner">
       <div class="footer-brand">
         <a class="brand" href="#top" aria-label="${esc(title)} home">
-          <span class="brand-mark" aria-hidden="true">${icon('dot')}</span>
-          <span>${esc(title)}</span>
+          <img class="brand-mark" src="bob.svg" alt="" width="36" height="36">
+          <span><small>Valentin Silvestre</small>${esc(title)}</span>
         </a>
         <p>Generated from the repository by <code>site/build.mjs</code>, so the page never drifts from what ships.</p>
       </div>
@@ -671,6 +668,7 @@ ${js}
 fs.mkdirSync(OUT, { recursive: true })
 fs.writeFileSync(path.join(OUT, 'index.html'), html)
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '')
+fs.copyFileSync(path.join(ROOT, 'site', 'bob.svg'), path.join(OUT, 'bob.svg'))
 console.log(
   `site: ${total} cards -> site/dist/index.html (${workflows.length} workflows, ${extensions.length} extensions, ${tools.length} tools, ${docs.length} docs, ${adrs.length} decisions)`,
 )
