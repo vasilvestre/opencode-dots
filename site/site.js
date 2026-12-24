@@ -5,7 +5,7 @@
 
   function setTheme(theme) {
     root.dataset.theme = theme;
-    if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#07090e' : '#f8f9fc');
+    if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#571d42' : '#7a2a5c');
     if (themeBtn) {
       var label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
       themeBtn.setAttribute('aria-label', label);
