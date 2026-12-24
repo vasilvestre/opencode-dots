@@ -89,6 +89,7 @@ your mind by writing a new one that supersedes it.
 | [0079](0079-a-polite-release-does-not-spend-an-attempt.md) | A polite release does not spend an attempt | accepted | 2026-12-16 |
 | [0080](0080-a-stopped-run-resumes-from-a-shell-written-checkpoint.md) | A stopped run resumes from a shell-written checkpoint | accepted | 2026-12-16 |
 | [0081](0081-a-heavy-model-preset.md) | A heavy model preset for the review roles | accepted | 2026-12-23 |
+| [0082](0082-a-second-review-resumes-the-first-ones-session.md) | A second review resumes the first one's session | accepted | 2026-12-24 |
 
 ## When to write one
 

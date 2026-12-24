@@ -90,4 +90,17 @@ if grep -q -- "--archived" "$STUB_LOG"; then echo "ok    --archived on a plain r
 opencode run --archived --model ok/a hi >/dev/null 2>&1
 if [ "$(grep -o -- "--archived" "$STUB_LOG" | wc -l)" = 1 ]; then echo "ok    --archived not repeated"; else echo "FAIL  --archived repeated"; cat "$STUB_LOG"; fail=1; fi
 
+# A prompt that names its session runs in it, without the line that says so.
+sid=ses_dots1798139276abcdef
+session() { # session <name> <expected count of "-s ID"> <args...>
+  local name=$1 want=$2; shift 2
+  : >"$STUB_LOG"
+  "$@" >/dev/null 2>&1
+  if [ "$(grep -c -- "-s $sid" "$STUB_LOG")" = "$want" ] && { [ "$want" = 0 ] || ! grep -q 'dots:session' "$STUB_LOG"; }; then echo "ok    $name"; else echo "FAIL  $name"; cat "$STUB_LOG"; fail=1; fi
+}
+session "a session named on the last line" 1 opencode run $'review this\n\n<!-- dots:session '"$sid"$' -->\n' --model ok/a
+session "every fallback attempt keeps the session" 2 env DOTS_MODEL_FALLBACKS=ok/b opencode run $'hi\n<!-- dots:session '"$sid"' -->' --model quota/a
+session "a session named before the last line is text" 0 opencode run $'<!-- dots:session '"$sid"$' -->\nreview this' --model ok/a
+session "only a session the dot named" 0 opencode run $'hi\n<!-- dots:session ses_d5705acb8ffeV8xQMr0e4BiBjt -->' --model ok/a
+
 if [ "$fail" = 0 ]; then echo "shim test: all checks passed"; else echo "shim test: failures above" >&2; exit 1; fi

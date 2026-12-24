@@ -8,11 +8,17 @@
 #   FAKE_CLASS   1|2|3 (valid answer of that level), bad (invalid JSON), none (no file), crash (exit 1)
 #   FAKE_FIX     patch (edit + fix.md + answer.md), decline (answer.md only),
 #                half (edit, no fix.md), verify-loop (wrong first, right once a verification report comes back)
+#   FAKE_SESSIONS  set: `run --help` says a caller can name a session, so review-pr resumes it
+#   FAKE_AGAIN   crash (a resumed review fails), none (it writes nothing); else it clears the finding
 #   FAKE_REVIEW  clean-merge | finding-then-merge | finding-hold
 set -u
 : "${FAKE_DIR:?}" "${STATE_DIR:?}"
 [ "${1:-}" = run ] || exit 0          # `opencode mcp list` and the like
 prompt=${2:-}
+if [ "$prompt" = --help ]; then
+  [ -z "${FAKE_SESSIONS:-}" ] || echo "  --session, -s string  Session ID to continue, or to create if it does not exist"
+  exit 0
+fi
 # The model awf asked for, one per call, so a check can see where it came from.
 args=("$@"); for i in "${!args[@]}"; do case "${args[$i]}" in --model|-m) echo "${args[$((i + 1))]}" >> "$FAKE_DIR/agent.models" ;; --model=*) echo "${args[$i]#--model=}" >> "$FAKE_DIR/agent.models" ;; esac; done
 echo "opencode-stub [$(pwd)] $(printf '%s' "$prompt" | head -1)" >> "$FAKE_DIR/agent.log"
@@ -102,7 +108,21 @@ case "$prompt" in
     esac
     ;;
 
+  "You review pull request "*" again: "*)
+    d=$(printf '%s' "$prompt" | grep -o "$STATE_DIR/reviews/pr[0-9]*-[0-9a-f]*" | head -1)
+    echo "agent again" >> "$FAKE_DIR/agent.steps"
+    printf '%s' "$prompt" | tail -1 >> "$FAKE_DIR/agent.sessions"
+    cp "$d/round.patch" "$FAKE_DIR/again.round.patch"; cp "$d/diff.patch" "$FAKE_DIR/again.diff.patch"
+    case "${FAKE_AGAIN:-clean}" in
+      crash) echo "opencode: session broken" >&2; exit 1 ;;
+      none) exit 0 ;;
+    esac
+    printf '## Correctness\n- no new finding: read the fix.\n- cleared: src.txt `cleared`\n\n## Security\n- no new finding: nothing touched.\n' > "$d/review.md"
+    echo merge > "$d/verdict.txt"
+    ;;
+
   "You review pull request "*)
+    printf '%s' "$prompt" | tail -1 >> "$FAKE_DIR/agent.sessions"
     ref=$(printf '%s' "$first" | sed -n 's/^You review pull request \(.*\)\.$/\1/p')
     pr=${ref##*#}
     d=$(printf '%s' "$prompt" | grep -o "$STATE_DIR/reviews/pr[0-9]*-[0-9a-f]*" | head -1)

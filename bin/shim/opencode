@@ -15,6 +15,10 @@
 # starts a private server for that run and stops it with the run, instead of using the long-lived
 # background service. Whatever the run loaded (a project's index, its watchers) goes away with it,
 # so memory does not pile up over days on a small machine. The price is a start per run.
+#
+# Optional named session. A prompt whose last line is `<!-- dots:session ses_dotsXXXX -->` runs in
+# that session: opencode creates it the first time and continues it the next. awf cannot pass
+# `-s` and keep the run's cost, so review-pr says it here (ADR 0082). The line is taken off.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 real=$(PATH=${PATH//"$here:"/} command -v opencode)
@@ -23,6 +27,13 @@ if [ "${1:-}" != run ]; then
   exec "$real" "$@"
 fi
 shift
+mark='^(.*[^[:space:]])[[:space:]]+<!-- dots:session (ses_dots[0-9A-Za-z]{10,40}) -->[[:space:]]*$'
+argv=() session=
+for a in "$@"; do
+  if [ -z "$session" ] && [[ $a =~ $mark ]]; then a=${BASH_REMATCH[1]}; session=${BASH_REMATCH[2]}; fi
+  argv+=("$a")
+done
+if [ -n "$session" ]; then set -- "${argv[@]}" -s "$session"; fi
 agent=${DOTS_AGENT:-dots-worker}
 # awf can name the agent itself (options.agent): opencode refuses a repeated --agent,
 # so ours is added only when the caller gave none.

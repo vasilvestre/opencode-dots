@@ -323,6 +323,29 @@ section_review() {
     case_done
   done
 
+  # Only a pack with the resumed round has this prompt; an older one has nothing to check here.
+  if [ -f "${E2E_PACK_DIR:-/nonexistent}/prompts/review-pr-again.md" ]; then
+    say "== review-pr: the second review resumes the first one's session (ADR 0082) =="
+    local again label full
+    for again in clean crash none; do
+      label="review-pr resume, $again"
+      case_new "$label"
+      mkdir -p "$T/dots/bin/shim"; cp bin/shim/opencode "$T/dots/bin/shim/opencode"
+      seed_pr 7 fix/7-20260101-0000 "$LOGIN"
+      FAKE_SESSIONS=1 FAKE_AGAIN=$again FAKE_REVIEW=finding-then-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA"
+      check "$label: run succeeds" test "$RC" = 0
+      check "$label: one resumed round" test "$(grep -c '^agent again' "$T/fake/agent.steps")" = 1
+      check "$label: it names the first round's session" bash -c "head -1 $T/fake/agent.sessions | grep -qE '^<!-- dots:session ses_dots[0-9a-f]{26} -->\$' && [ \"\$(sed -n 1p $T/fake/agent.sessions)\" = \"\$(sed -n 2p $T/fake/agent.sessions)\" ]"
+      check "$label: it reads the fix" grep -q '^+cleared' "$T/fake/again.round.patch"
+      check "$label: the pull request diff is still there" grep -q '^+line2' "$T/fake/again.diff.patch"
+      full=2; [ "$again" != clean ] || full=1
+      check "$label: $full full review(s)" test "$(grep -c '^agent review' "$T/fake/agent.steps")" = "$full"
+      [ "$again" = clean ] || check "$label: the way out is a new session" test "$(sort -u "$T/fake/agent.sessions" | wc -l)" = 2
+      check "$label: the fix reached the pull request branch" bash -c "git -C $T/remotes/tester/demo.git show fix/7-20260101-0000:src.txt | grep -q cleared"
+      case_done
+    done
+  fi
+
   say "== review-pr: delegation on a repository owned by an organization =="
   case_new "review-pr delegated, org repository"
   # The base repository belongs to an organization and the dot's login is a

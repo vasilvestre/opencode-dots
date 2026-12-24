@@ -128,6 +128,12 @@ address models are equal for a provider.
 A `tend-repo` override changes only its own role. Its nested `review-pr` run uses
 `review-pr`'s own resolved `review_model` and `address_model`.
 
+### A prompt that names its session
+
+A prompt whose last line is `<!-- dots:session ses_dotsXXXX -->` runs in that opencode session: `bin/shim/opencode` takes
+the line off and adds `-s`. opencode creates the session the first time and continues it the next. `review-pr` uses it so
+the second review of a run keeps what the first one read ([ADR 0082](../ADR/0082-a-second-review-resumes-the-first-ones-session.md)).
+
 ### When a model runs out of quota
 
 A free or metered model can stop answering in the middle of the night: a rate limit, a spent
