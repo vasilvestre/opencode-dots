@@ -71,6 +71,16 @@ func TestDegradedAndDown(t *testing.T) {
 		{"unit inactive", func(c *Config, d *Deps) {
 			d.UnitsAvailable, d.UnitState = units(true, map[string]string{"a.service": "failed"})
 		}, 1},
+		{"timer armed, last run failed", func(c *Config, d *Deps) {
+			c.Units = []string{"a.timer"}
+			d.UnitsAvailable, d.UnitState = units(true, map[string]string{"a.timer": "active"})
+			d.TimerResult = func(string) (string, string) { return "a.service", "exit-code" }
+		}, 1},
+		{"timer armed, last run fine", func(c *Config, d *Deps) {
+			c.Units = []string{"a.timer"}
+			d.UnitsAvailable, d.UnitState = units(true, map[string]string{"a.timer": "active"})
+			d.TimerResult = func(string) (string, string) { return "a.service", "success" }
+		}, 0},
 		{"no systemd", func(c *Config, d *Deps) { d.UnitsAvailable, d.UnitState = units(false, nil) }, 0},
 		{"state read-only", func(c *Config, d *Deps) { d.Writable, d.FreeBytes = disk(errors.New("ro"), 5<<30) }, 2},
 		{"disk low", func(c *Config, d *Deps) { d.Writable, d.FreeBytes = disk(nil, 1<<20) }, 2},
