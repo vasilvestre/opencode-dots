@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Refuses a private name (a client, a private project, a ticket prefix) in the index: contents and
+# paths. The repository is public and a name in history cannot be taken back without rewriting it.
+#
+#   bin/check-private-names                 every file in the index, staged changes included
+#   bin/check-private-names message FILE    a commit message (the commit-msg hook)
+#
+# The names live outside the repository, in ~/.config/dots/private-names (DOTS_PRIVATE_NAMES changes
+# the path): one per line, `#` comments, matched anywhere and without regard to case.
+# ponytail: plain substrings, so list distinctive names; a short one would match ordinary words.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+list=${DOTS_PRIVATE_NAMES:-$HOME/.config/dots/private-names}
+if [ ! -e "$list" ]; then
+  echo "check-private-names: no $list, names are NOT checked" >&2
+  exit 0
+fi
+names=$(mktemp)
+trap 'rm -f "$names"' EXIT
+sed -e 's/[[:space:]]*$//' -e '/^[[:space:]]*#/d' -e '/^$/d' "$list" >"$names"
+if [ ! -s "$names" ]; then
+  echo "check-private-names: $list holds no name, names are NOT checked" >&2
+  exit 0
+fi
+
+# Runs a grep that prints what it finds. Found, or could not search: refuse.
+bad=0
+search() {
+  local rc=0
+  "$@" >&2 || rc=$?
+  case "$rc" in 0) bad=1 ;; 1) ;; *) echo "check-private-names: the search failed" >&2; bad=1 ;; esac
+}
+case "${1:-index}" in
+  index)
+    search git grep --cached -nIiF -f "$names"
+    search grep -iF -f "$names" <<<"$(git ls-files)"
+    ;;
+  message) search grep -niF -f "$names" -- "${2:?a file}" ;;
+  *) echo "usage: bin/check-private-names [message FILE]" >&2; exit 2 ;;
+esac
+if [ "$bad" = 1 ]; then
+  echo "check-private-names: private name above, use a generic one (the list is $list)." >&2
+  exit 1
+fi

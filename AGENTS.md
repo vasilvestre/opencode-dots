@@ -79,7 +79,8 @@ state/         runtime state, gitignored: reviews, replies, tend, logs, clones
 - Private names never enter git. `repos.yaml` is the one local list of
   repositories; `awf-gh.yaml`, `tend.list`, `repos.map` and `sync.map` are
   generated from it (`make repos`), gitignored and never edited by hand. Only
-  `repos.example.yaml` is tracked.
+  `repos.example.yaml` is tracked. `bin/check-private-names`, run by the hooks,
+  refuses the names listed in `~/.config/dots/private-names`.
 - Workflows read `model-presets.yaml` when a run starts (`bin/model`, ADR 0052).
   Edit presets through the Config view, not by hand.
 - `DOT_OPENCODE`, `DOT_AWF`, `DOT_GH`, `DOT_AWFGH`, `DOT_CLAUDE` are mode
@@ -155,7 +156,7 @@ make validate    # parse every workflow
 bin/test-e2e     # the workflows end to end, offline (needs awf and jq)
 make dashboard   # go build ./cmd/dashboard, then serve on 127.0.0.1:8099
 make go-build    # build the dashboard, repos, health and dots commands into bin/
-make hooks       # refuse a commit that adds a binary (once per clone)
+make hooks       # refuse a commit that adds a binary or a private name (once per clone)
 make health      # go build ./cmd/health, then run it: exit 0 healthy, 1 degraded, 2 down
 bin/tend         # one tend-repo run per repository with tend enabled (tend.list)
 bin/claim start OWNER/REPO#N BRANCH   # hold the branch: the dot stops pushing to it (ADR 0026)

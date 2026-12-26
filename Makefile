@@ -78,6 +78,7 @@ script-tests: ## run bin/test-publish-gate, bin/test-classify, bin/test-sandbox,
 	bin/test-dots-units
 	bin/test-source-ref bin/test-weekly-report bin/test-prune-state bin/test-pr-states bin/test-repo-move bin/test-weekly-reports bin/test-verify-run bin/test-evidence
 	bin/test-wipe
+	bin/test-check-private-names
 	bin/test-checkpoint
 
 deploy-offline-test: ## test mcp.sh, skills.sh and the opencode config offline (no docker, no network)
@@ -135,7 +136,7 @@ go-build: ## build every Go command into bin/ (a bare `go build` inside cmd/NAME
 	go build -o bin/webhook ./cmd/webhook
 	go build -o bin/dots ./cmd/dots
 
-hooks: ## use the tracked git hooks of this clone: refuses a commit that adds a binary
+hooks: ## use the tracked git hooks of this clone: refuses a commit that adds a binary or a private name
 	git config core.hooksPath .githooks
 
 tunnel: ## owner view of a server's dashboard on http://127.0.0.1:$(TUNNEL_PORT): make tunnel SERVER=user@host
