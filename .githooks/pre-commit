@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
-# Enabled by `make hooks`. Refuses a commit that adds a compiled binary or a file over 1 MiB.
+# Enabled by `make hooks`. Refuses a commit that adds a compiled binary, a file over 1 MiB or a private name.
 cd "$(git rev-parse --show-toplevel)" || exit 1
-exec bin/check-binaries staged
+bin/check-binaries staged || exit 1
+# A worktree on an older branch shares these hooks but may not have the script yet.
+[ ! -x bin/check-private-names ] || exec bin/check-private-names

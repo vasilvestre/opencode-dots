@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# bin/check-private-names through the real hooks, in a throwaway repository.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+fail=0
+ok() { echo "ok   $1"; }
+ko() { echo "FAIL $1"; fail=1; }
+export DOTS_PRIVATE_NAMES=$w/names
+mkdir -p "$w/repo/bin"
+cp bin/check-private-names bin/check-binaries "$w/repo/bin/"; cp -r .githooks "$w/repo/"
+cd "$w/repo" || exit 1
+git init -q . && git config core.hooksPath .githooks && git config user.name t && git config user.email t@example.org
+commit() { git add -A; git commit -qm "$1" 2>"$w/err"; }
+refused() { if commit "$2"; then ko "$1"; else grep -q 'private name above' "$w/err" && ok "$1" || ko "$1 (other reason)"; fi; }
+
+commit first && grep -q 'NOT checked' "$w/err" && ok "no list: passes, and says so" || ko "no list"
+printf '# clients\n\n  \nAcme-Corp\n' >"$DOTS_PRIVATE_NAMES"
+echo hello >a; commit clean && ok "blank and comment lines match nothing" || ko "clean commit"
+echo "for acme-corp" >a; refused "a name in a file, any case" work
+echo hello >a; mkdir acme-corp__shop; echo x >acme-corp__shop/f; refused "a name in a path" work
+rm -r acme-corp__shop; echo two >a; refused "a name in the message" "fix for ACME-CORP"
+commit "fix" && ok "the same change with a clean message passes" || ko "clean message"
+exit $fail

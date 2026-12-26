@@ -103,7 +103,7 @@ every 15 minutes, when `~/.config/dots/jira.env` exists. Tests: `bin/test-jira-p
 
 ## Trigger and write-back
 
-A person puts the label `dots` on a ticket of a mapped project (the model of the earlier tochiro agent:
+A person puts the label `dots` on a ticket of a mapped project (the model of an earlier agent:
 an opt-in label by a human, a second label by the machine as the dedupe). `extensions/jira/bin/jira-take` (one pass,
 runs every 5 minutes as the `jira-take` task of `deploy/tick/<role>.tasks`, when `~/.config/dots/jira.env` exists; autonomy defaults to `propose`) lists `labels = dots AND labels != dots-taken` per `jira.list` line,
 labels the ticket `dots-taken`, starts `fix-issue` through the awf API with `ticket: ABC-12` and

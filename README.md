@@ -69,7 +69,7 @@ workflow through the API only from that release), and an agent CLI (`opencode`, 
 
 ```bash
 git clone <this repository> && cd opencode-dots
-make hooks                              # once per clone: refuses a commit that adds a binary
+make hooks                              # once per clone: refuses a commit that adds a binary or a private name
 make go-build                           # bin/dashboard, bin/repos, bin/health, bin/worker, bin/webhook, bin/dots
 cp repos.example.yaml repos.yaml        # edit: which repositories, and what the dot does on each
 make repos                              # generates awf-gh.yaml, tend.list, repos.map, ... from repos.yaml
