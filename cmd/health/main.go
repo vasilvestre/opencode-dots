@@ -49,7 +49,7 @@ func main() {
 	client := &http.Client{Timeout: 5 * time.Second}
 	rep := Run(cfg, Deps{
 		Probe: probe(client), Token: githubToken(client, token),
-		UnitsAvailable: unitsAvailable, UnitState: unitState,
+		UnitsAvailable: unitsAvailable, UnitState: unitState, TimerResult: timerResult,
 		Writable: writable, FreeBytes: freeBytes, LatestRun: latestRun,
 		TowerState: towerState,
 	})
@@ -185,6 +185,22 @@ func unitState(unit string) (string, bool) {
 		return "", false
 	}
 	return p["ActiveState"], true
+}
+
+func timerResult(timer string) (string, string) {
+	service := showProperty(timer, "Unit")
+	if service == "" {
+		return "", ""
+	}
+	return service, showProperty(service, "Result")
+}
+
+func showProperty(unit, property string) string {
+	out, err := exec.Command("systemctl", "--user", "show", unit, "-p", property, "--value").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func writable(dir string) error {

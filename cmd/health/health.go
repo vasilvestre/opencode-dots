@@ -53,6 +53,9 @@ type Deps struct {
 	UnitsAvailable func() bool
 	// UnitState returns ("", false) when the unit is not installed or not enabled.
 	UnitState func(unit string) (active string, installed bool)
+	// TimerResult names the service a timer starts and how its last run ended,
+	// in systemd's words: "success", "exit-code", "timeout"...
+	TimerResult func(timer string) (service, result string)
 	// Writable checks the state directory can be written.
 	Writable func(dir string) error
 	// FreeBytes reports free disk space under dir.
@@ -186,6 +189,12 @@ func checkUnits(c Config, d Deps) []Result {
 			r.Status, r.Detail = OK, "active"
 		} else {
 			r.Status, r.Detail = Fail, "is "+state
+		}
+		// An armed timer proves nothing about the work: its service can fail every night.
+		if r.Status == OK && strings.HasSuffix(u, ".timer") {
+			if svc, res := d.TimerResult(u); res != "" && res != "success" {
+				r.Status, r.Detail = Fail, fmt.Sprintf("active, but the last run of %s failed (%s)", svc, res)
+			}
 		}
 		rs = append(rs, r)
 	}
