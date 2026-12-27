@@ -297,6 +297,36 @@ section_review() {
     case_done
   done
 
+  # gh event listen spares the 15 s poll while the checks still run: a pending
+  # check that completes while the listener is open lets the run go on.
+  say "== review-pr: a pending check settles through gh event listen =="
+  label="review-pr checks event"
+  case_new "$label"
+  seed_pr 7 fix/7-20260101-0000 "$LOGIN"
+  printf '[{"name":"ci","bucket":"pending"}]\n' > "$T/fake/gh/checks.json"
+  printf '[{"name":"ci","bucket":"pass"}]\n' > "$T/fake/gh/checks-after.json"
+  FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA"
+  check "$label: run succeeds" test "$RC" = 0
+  check "$label: the check wait listened once" gh_once '^gh event listen '
+  check "$label: merged once" gh_once '^gh pr merge 7 --repo tester/demo --squash --delete-branch'
+  check "$label: no network" no_net
+  case_done
+
+  # An account without Event Streams falls back to polling instead of waiting
+  # for a listener that never comes.
+  say "== review-pr: without Event Streams the check wait polls instead =="
+  label="review-pr checks fallback"
+  case_new "$label"
+  seed_pr 7 fix/7-20260101-0000 "$LOGIN"
+  printf '[{"name":"ci","bucket":"pending"}]\n' > "$T/fake/gh/checks.json"
+  : > "$T/fake/gh/event-fail"
+  FAKE_REVIEW=clean-merge run_wf review-pr repo=$REPO pr=7 "sha=$PR_SHA" autonomy=act
+  check "$label: run succeeds" test "$RC" = 0
+  check "$label: the wait warned and went on" grep -q 'still pending after the wait' "$T/out.log"
+  check "$label: no merge" gh_none '^gh pr merge'
+  check "$label: no network" no_net
+  case_done
+
   say "== review-pr: a fix round pushes, ceiling by ceiling =="
   for ceil in legacy $CEILINGS; do
     label="review-pr fixpush, $ceil"
