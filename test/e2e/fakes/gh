@@ -94,6 +94,16 @@ case "${1:-} ${2:-}" in
   "pr view") emit "$g/pr-$3.json" ;;
   "pr diff") cat "$g/diff.patch" ;;
   "pr checks") if [ -f "$g/checks.json" ]; then cat "$g/checks.json"; else echo '[]'; fi ;;
+  "event listen")
+    # Event Streams (gh 2.105, preview): event.json is the line the listener prints,
+    # and checks-after.json the settled checks it announces, moved into checks.json
+    # so the read that follows sees them. event-fail answers like an account without
+    # the preview, so the workflow falls back to polling.
+    [ ! -f "$g/event-fail" ] || { echo "gh: Event subscriptions are not enabled for this account" >&2; exit 1; }
+    [ ! -f "$g/checks-after.json" ] || mv "$g/checks-after.json" "$g/checks.json"
+    if [ -f "$g/event.json" ]; then cp "$g/event.json" "$g/.event.json"
+    else echo '{"specversion":"1.0","type":"com.github.pull_request.check_suite.status.changed.v1","data":{"conclusion":"success"}}' > "$g/.event.json"; fi
+    emit "$g/.event.json" ;;
   "pr comment") snap pr-comment ;;
   "pr review") snap pr-comment ;;   # the review API post: same body, same file
   "pr create")
